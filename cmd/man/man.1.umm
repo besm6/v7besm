@@ -45,8 +45,15 @@ The options are:
   directory is searched before the next is looked at. The environment variable *MANPATH* says
   the same thing.
 
-If the standard output is a terminal and the **-** flag is not given, *man* pipes the page
-through more(1), or through the pager named by the environment variable *PAGER*.
+If the standard output is a terminal and the **-** flag is not given, *man* formats the pages
+into a temporary file in `/tmp` and runs a pager on that file: more(1), or the program named by
+the environment variable *PAGER*. The pager is given a **file** and not a pipe, so a page that
+has scrolled by can be backed up over and `man -a` is one pager over all the pages. The file is
+removed when the pager exits. If it cannot be made or written -- no `/tmp`, no space, no
+process -- the page is written to the terminal instead and manview(1) pages it with a pager of
+its own.
+
+No shell is started for any of this: *man* execs the formatter and the pager itself.
 
 *Note:* **this program does not format; it runs a formatter.** There is no nroff(1) on this
 machine and none is coming, so the formatter is manview(1), which reads the dialect
@@ -60,12 +67,23 @@ all gone. This manual has one tree, one copy of each page, and no FORTRAN. The u
 **-f** and **-k**, which invoked whatis(1) and apropos(1), are gone with them: neither program
 is on this system, and there is no `whatis` database for one to read.
 
+## ENVIRONMENT
+
+**MANPATH**
+: The manual tree, as **-M** says it. The flag wins over the variable.
+
+**PAGER**
+: The pager to run on the formatted page. It is a program and not a command line: no shell is
+  started, and arguments and pipelines are not understood. The default is `/bin/more`.
+  manview(1) reads the same variable under the same rule.
+
 ## FILES
 
 | `/usr/man` the manual
 | `/usr/man/man?/*` the pages themselves
 | `/usr/bin/manview` what a page is formatted with
 | `/bin/more` what it is paged with
+| `/tmp/manXXXXXX` the formatted page, while the pager is reading it
 
 ## SEE ALSO
 
@@ -73,9 +91,12 @@ manview(1), more(1), cat(1)
 
 ## BUGS
 
-The command *man* builds is handed to sh(1), so a *title* that names a real page and also
-contains a shell metacharacter is re-interpreted by the shell. Every *man* of this lineage has
-this hole.
+Where the temporary file is not used -- a pipe, a file, or a `/tmp` that would not have it --
+the formatter **replaces** *man*, so the exit status is the formatter's: a *title* that was not
+found is diagnosed there but does not set the status. Under the pager the status is *man*'s own.
+
+A signal *man* does not ignore, a hangup among them, leaves the temporary file in `/tmp`. Only
+the interrupt and the quit are ignored, and only while a child holds the terminal.
 
 A section is recognised by its leading digit, so a page whose name begins with a digit could not
 be asked for by name alone. There is no such page.
@@ -83,4 +104,5 @@ be asked for by name alone. There is no such page.
 A subsection letter that no version of this program has seen -- `2v`, say -- is staged onto the
 disk correctly and cannot be found here until it is added to the table in the source.
 
-The exit status of the pager, and of the program that shows the page, is discarded.
+The exit status of the pager is discarded. The formatter's is not: a formatter that could not
+write the temporary file -- a full `/tmp` -- is what sends the page to the terminal instead.

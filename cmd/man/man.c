@@ -15,8 +15,17 @@
 //
 // THIS PROGRAM DOES NOT FORMAT: it finds a page and runs one formatter over it.  FORMATTER
 // below is the whole of what it knows about formatting, and nothing else in this file knows
-// anything -- it was `/bin/cat' until C25a and is ../manview now, and the file did not
-// otherwise change.  That is what the display path was arranged for.
+// anything -- it was `/bin/cat' until C25a and is ../manview now.  That is what the display
+// path was arranged for.
+//
+// THE PAGER IS HANDED A FILE AND NOT A PIPE: for a terminal the pages are rendered into
+// /tmp and the pager runs on that name, so `b' backs up and `man -a' is one pager over both
+// pages.  If the file cannot be had -- no /tmp, no space, no fork -- the formatter takes the
+// terminal and pages it itself (../manview's startpager()).
+//
+// NO SHELL IN EITHER PATH.  system(3) was here only so that $PAGER could be a pipeline; both
+// programs exec the pager now, and the metacharacter hole goes with the shell.  The price:
+// the fallback REPLACES this program, so its exit status is the formatter's.  See BUGS.
 //
 // WHICH IS ALSO WHY `-' MEANS THE PAGE SOURCE AND NOT `do not page'.  Upstream's `-' copied
 // the file out in-process, a reading that worked only while the formatter was cat; the day
@@ -51,16 +60,19 @@
 // NOT SETUID: it opens what its caller could open itself.
 //
 #include <fcntl.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #define MAXPATH   256                // a page path, terminator included
-#define CMDCHUNK  256                // the command string grows by this much at a time
+#define ARGCHUNK  16                 // the argument vector grows by this many slots
 #define FORMATTER "/usr/bin/manview" // C25a's renderer, and the only line that knew of cat
 #define DEFPAGER  "/bin/more"
 #define DEFPATH   "/usr/man"
+#define TMPFILE   "/tmp/manXXXXXX" // the rendered page, for the pager to seek over
 
 //
 // The sections, in search order: commands first, as v7 orders the manual itself.  The
@@ -81,9 +93,9 @@ static char fname[MAXPATH]; // the path probe() built, and the one found() consu
 static char elem[MAXPATH];  // one element of the colon-separated search path
 static char iobuf[BUFSIZ];  // 512 words, and static because the stack has 4096
 
-static char *cmd; // the display command: FORMATTER, the pages, maybe | pager
-static int cmdlen;
-static int cmdmax;
+static char **args; // the formatter's argument vector: FORMATTER, then the pages
+static int nargs;
+static int argmax;
 
 static void usage(void)
 {
@@ -98,32 +110,29 @@ static void nospace(void)
 }
 
 //
-// Append one word to the display command, starting it with the formatter.  v7's add() kept
-// a char * cursor and grew the buffer by one realloc that was not a loop; an index is a
-// register test where a pointer is a b$pdiff call (../README.md §2), and the loop is a loop.
+// Append one page to the formatter's argument vector, starting it with the formatter itself.
+// The path is COPIED: fname is the probe buffer and the next probe() overwrites it.  Room
+// for the terminating null is kept at every step.  v7 grew a command string here with one
+// realloc that was not a loop; an index is a register test where a pointer is a b$pdiff call
+// (../README.md §2), and the loop is a loop.
 //
-static void addcmd(const char *s)
+static void addarg(const char *s)
 {
-    int need;
+    char *p;
 
-    if (cmd == 0) {
-        cmdmax = CMDCHUNK;
-        cmd    = malloc(cmdmax);
-        if (cmd == 0)
+    if (nargs + 2 > argmax) {
+        argmax += ARGCHUNK;
+        args = realloc(args, argmax * sizeof(*args));
+        if (args == 0)
             nospace();
-        strcpy(cmd, FORMATTER);
-        cmdlen = strlen(cmd);
+        if (nargs == 0)
+            args[nargs++] = FORMATTER;
     }
-    need = cmdlen + strlen(s) + 2; // the space, and the terminator
-    while (need > cmdmax) {
-        cmdmax += CMDCHUNK;
-        cmd = realloc(cmd, cmdmax);
-        if (cmd == 0)
-            nospace();
-    }
-    cmd[cmdlen++] = ' ';
-    strcpy(cmd + cmdlen, s);
-    cmdlen += strlen(s);
+    p = strdup(s);
+    if (p == 0)
+        nospace();
+    args[nargs++] = p;
+    args[nargs]   = 0;
 }
 
 //
@@ -164,7 +173,7 @@ static void found(const char *path)
     else if (rawflg)
         copyout(path);
     else
-        addcmd(path);
+        addarg(path);
 }
 
 //
@@ -332,6 +341,72 @@ static int options(int argc, char **argv)
     return i;
 }
 
+// Wait for one child, discarding any other.  This kernel has wait(2) and no waitpid(2).
+static int waitfor(int pid)
+{
+    int status, w;
+
+    status = -1;
+    while ((w = wait(&status)) != pid && w != -1)
+        ;
+    return w < 0 ? -1 : status;
+}
+
+//
+// Render the pages into /tmp and page that file.  0 means the route was not taken and the
+// caller shows the page another way.  The two signals are ignored in the parent only and
+// after the fork -- system(3)'s shape: an interrupt at the pager's prompt is the pager's.
+//
+static int pagefile(void)
+{
+    char tmpl[] = TMPFILE;
+    void (*istat)(int);
+    void (*qstat)(int);
+    int fd, pid, status;
+
+    fd = mkstemp(tmpl);
+    if (fd < 0)
+        return 0;
+
+    // The formatter, writing the file: not a terminal, so manview does not page it too.
+    pid = fork();
+    if (pid == 0) {
+        dup2(fd, 1);
+        close(fd);
+        execv(FORMATTER, args);
+        perror(FORMATTER);
+        _exit(127);
+    }
+    istat = signal(SIGINT, SIG_IGN);
+    qstat = signal(SIGQUIT, SIG_IGN);
+    close(fd);
+    status = pid < 0 ? -1 : waitfor(pid);
+    if (status != 0) {
+        // No fork, or a formatter that could not write it all -- a full /tmp arrives here.
+        unlink(tmpl);
+        signal(SIGINT, istat);
+        signal(SIGQUIT, qstat);
+        return 0;
+    }
+
+    pid = fork();
+    if (pid == 0) {
+        signal(SIGINT, istat); // the pager's own business again
+        signal(SIGQUIT, qstat);
+        execlp(pager, pager, tmpl, (char *)0);
+        perror(pager);
+        _exit(127);
+    }
+    if (pid < 0)
+        copyout(tmpl); // no second fork: the page is shown unpaged rather than lost
+    else
+        waitfor(pid);
+    signal(SIGINT, istat);
+    signal(SIGQUIT, qstat);
+    unlink(tmpl);
+    return 1;
+}
+
 int main(int argc, char **argv)
 {
     int i;
@@ -350,18 +425,17 @@ int main(int argc, char **argv)
     dotitles(argc, argv, i);
 
     //
-    // One command for every page found, run through the shell -- which is what lets the
-    // pager be a pipeline of the caller's own.  The pager is appended only for a terminal:
-    // `man ls | grep foo' should not spend a third process on a pager that has nothing to
-    // page to.
+    // One formatter run over every page found.  For a terminal that goes through /tmp so
+    // the pager can seek; otherwise -- a pipe, a file, or a /tmp that would not have us --
+    // the formatter simply replaces this program.  `man ls | grep foo' spends no pager.
     //
-    if (cmd) {
-        if (isatty(1)) {
-            addcmd("|");
-            addcmd(pager);
-        }
+    if (args) {
         fflush(stdout);
-        system(cmd);
+        if (!(isatty(1) && pagefile())) {
+            execv(FORMATTER, args);
+            perror(FORMATTER);
+            return 1;
+        }
     }
     return notfound;
 }

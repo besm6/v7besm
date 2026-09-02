@@ -71,10 +71,10 @@ in `render.c` see — the fill rule and the banner's two — so a line block, a 
 over-long word still go past it, as they already went past 80.
 
 **Attributes are on by default and are not conditioned on `isatty(2)`.** This looks wrong until
-the pipeline is written out. `man` builds `manview page | /bin/more` and hands it to `system(3)`,
-and this program forks a pager of its own for a terminal, so its standard output is a **pipe**
-whenever a human is reading; an `isatty()` test over the attributes would suppress colour in
-exactly the case it is wanted and light it up in none. `isatty()` picks the pager and nothing
+the path is written out. `man` renders into a temporary file and pages **that**, and this program
+forks a pager of its own for a terminal, so its standard output is a **file or a pipe** whenever
+a human is reading; an `isatty()` test over the attributes would suppress colour in exactly the
+case it is wanted and light it up in none. `isatty()` picks the pager and nothing
 else. `-p` is the plain form, and `man - page` is the page source with no formatter at all —
 which is the meaning [`../man/README.md`](../man/README.md) gave `-` in C25b precisely so that it
 would survive this program's arrival.
@@ -108,8 +108,14 @@ the other.
 `manview` had none at first, on the argument that `/bin/more` is on the image and `man` already
 pipes into it. That is true of a page on the manual tree and of nothing else: a page is written
 before it is installed, and `manview draft.1.umm` at a shell put three hundred lines through the
-screen. It now forks `$PAGER`, or `/bin/more`, when `isatty(1)`, which is false under `man` — so
-nothing is paged twice — and false in a pipe or a redirection, which is what the tests are.
+screen. It now forks `$PAGER`, or `/bin/more`, when `isatty(1)`, which is false under `man` — a
+temporary file is on the standard output there, so nothing is paged twice — and false in a pipe
+or a redirection, which is what the tests are.
+
+That pager is also `man`'s **fallback**: where `man` cannot make its temporary file it execs
+this program straight onto the terminal, and this is the pager the reader gets. Which is why
+`endpager()` reports a write it could not finish: `man` reads that status to decide that the
+file did not work out ([`../man/README.md`](../man/README.md)).
 
 Four things about `startpager()` that are not free choices:
 
@@ -130,9 +136,10 @@ Four things about `startpager()` that are not free choices:
   what kills `manview` when the exec of a bad `$PAGER` fails, and the child's `perror()` before
   `_exit` is the only reason the reason is visible.
 
-`$PAGER` is a **program** and not a command line: `execlp()` and no shell, unlike
-[`../man/man.c`](../man/man.c), which builds a string for `system(3)` and so can take a pipeline.
-The two agree on `/bin/more` as the default and on reading the variable at all.
+`$PAGER` is a **program** and not a command line: `execlp()` and no shell. So is it in
+[`../man/man.c`](../man/man.c), which used to build a string for `system(3)` and could take a
+pipeline; it execs its pager now, for these reasons and on this file's model. The two agree on
+`/bin/more` as the default and on reading the variable at all.
 
 `$COLUMNS` arrived with the pager and is the same fact from the other side: `-w` is what a caller
 knows and this is what a user can say, since there is no `TIOCGWINSZ` to ask. It is `more`'s and
@@ -173,10 +180,11 @@ done
 
 | | const | text | data | bss | total |
 |---|---|---|---|---|---|
-| `manview` | 107 | 6,360 | 465 | 3,052 | **9,984** |
+| `manview` | 107 | 6,389 | 465 | 3,052 | **10,013** |
 
-Of the 28,672 available, and 46,458 bytes on the disk. The pager cost 496 words and one block,
-and it is a `/usr` block — `manview` is `/usr/bin` — where the build reports **1,183 free**.
+Of the 28,672 available, and 46,632 bytes on the disk. The pager cost 496 words and one block,
+and it is a `/usr` block — `manview` is `/usr/bin` — where the build reports **1,182 free** with
+`man`'s temporary-file path on the pack beside it.
 
 The bss is the design: 8,192 bytes of group buffer (1,366 words), 2,048 of line buffer, 128 line
 pointers, and ~1,030 that everything linking stdio carries. The deepest frame of this program's
@@ -193,10 +201,9 @@ shown as it stands rather than formatted.
 why these cases can say nearly everything. Everything but the pager is `open`, `read` and
 `write`, and there is nothing in *that* the booted kernel is needed for.
 
-The one thing asserted elsewhere is the **wiring**, and it is section 21 of
-`kernel/test/filters.sh`: `man ls` really forks `/bin/sh -c "/usr/bin/manview /usr/man/man1/ls.1"`
-there, and the oracle is `manview` run on the same file by hand rather than a checked-in copy of
-anything. `man - ls` is still `cmp`'d against the page file itself and is now the only
+The one thing not asserted here is the **wiring**, `man ls` really exec'ing this program; it is
+checked by hand under SIMH, and [`../man/README.md`](../man/README.md)'s "Testing" is the list of
+what that run showed. `man - ls` is `cmp`'d against the page file itself and is the only
 byte-identity assertion left.
 
 **The pager has no test and that is a deferral**, the same one, now doubled. Under `b6_progtest`
@@ -204,7 +211,9 @@ the standard output is a file, so `isatty(1)` is 0 and `startpager()` returns; f
 not help either, since `b6sim` resolves an exec path on the **host** and `/bin/more` there is a
 Mach-O. `nopager` asserts the flag that turns it off and nothing asserts the fork. A terminal
 whose output can be diffed is `kernel/test/console`, enabled again since kernel task 35 —
-[`../more/README.md`](../more/README.md)'s position, word for word.
+[`../more/README.md`](../more/README.md)'s position, word for word. What the hand run did reach
+is the fallback: with `/tmp` moved away, `man ls` came back as `--More--` with no percentage,
+which is this pager on its pipe rather than `man`'s on a file.
 
 What *was* done by hand, since a pty is a pty: `manview` under a pseudo-terminal with `$PAGER`
 pointed at the staged BESM-6 `/bin/more` pages a long page, prompts `--More--`, takes `q` off

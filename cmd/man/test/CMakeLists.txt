@@ -6,7 +6,7 @@
 # calls are the HOST's, so that path is the BUILD MACHINE's -- on this machine's builder it
 # is whatever the host installed, and a case that read it would assert something about
 # whoever ran the build.  The bare form, with no -M and no $MANPATH, is asserted under the
-# booted kernel in kernel/test/filters and nowhere else.
+# booted kernel by hand, and nowhere else -- ../README.md's "Testing" lists that run.
 #
 # THE -M PATHS ARE RELATIVE, which is forced rather than tidy: the working directory is this
 # binary directory, and `man -w' PRINTS THE PATH IT WAS GIVEN, so an absolute -M would put a
@@ -25,13 +25,12 @@
 #
 #   * THE DEFAULT /usr/man, above.
 #   * $MANPATH AND $PAGER.  ../../../scripts/run-prog-test.sh runs `env -i', so no variable
-#     reaches the guest; $MANPATH is asserted in kernel/test/filters and $PAGER in neither
-#     world, for the next reason.
-#   * EVERYTHING AFTER system(3), which is the whole display path -- the case where man is
-#     neither -w nor -.  b6sim forks, but the child's exec of /bin/sh would load the BUILD
-#     MACHINE's shell, which is not a BESM-6 a.out.  There is deliberately NO case asserting
-#     empty output for it: an empty .expected passes for a dozen wrong reasons.  The booted
-#     kernel runs it against /bin/cat and diffs the result against the page file itself.
+#     reaches the guest; both are asserted only under the booted kernel, for the next reason.
+#   * EVERYTHING AFTER THE FORK, which is the whole display path -- the case where man is
+#     neither -w nor -.  b6sim forks, but the child's exec resolves on the BUILD MACHINE,
+#     where /usr/bin/manview and /bin/more are not BESM-6 a.outs; nor is /tmp the guest's.
+#     There is deliberately NO case asserting empty output for it: an empty .expected passes
+#     for a dozen wrong reasons.
 #
 # What is left is the whole of man's decision-making -- which file, in which order, out of
 # which path element -- and that is where a manual browser is actually wrong when it is

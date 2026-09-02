@@ -6,13 +6,16 @@
 // Task C25a (../README.md), and the thing man(1) has been arranged around since C25b: the one
 // FORMATTER line in ../man/man.c is what puts this program between a page and the pager.
 //
-// A PAGER OF ITS OWN, for a terminal only -- $PAGER, or /bin/more.  Under man standard
-// output is the pipe man built, so startpager() does nothing there and nothing pages twice.
+// A PAGER OF ITS OWN, for a terminal only -- $PAGER, or /bin/more.  Under man standard output
+// is the temporary file man renders into, so startpager() does nothing there and nothing pages
+// twice; man pages that file, which is what lets its pager seek.  Man's OTHER path execs this
+// program straight onto the terminal, and then the pager below is the only one there is.
 //
 // ATTRIBUTES ARE ON BY DEFAULT AND ARE NOT CONDITIONED ON isatty(2).  isatty() decides the
-// PAGER and never the colour: standard output is a pipe whenever a human is reading, man's
-// or this program's own, so testing it over the attributes would suppress colour in exactly
-// the case it is wanted.  A caller who wants clean bytes says -p.
+// PAGER and never the colour: standard output is a pipe or a file whenever a human is reading
+// -- man's temporary file, or this program's own pipe -- so testing it over the attributes
+// would suppress colour in exactly the case it is wanted.  A caller who wants clean bytes
+// says -p.
 //
 // ONE BACK END, and it is ANSI.  Section 10 of the format calls backspace overstrike the
 // default and the fallback -- that is nroff's world, and ../col/col.c exists to undo it.
@@ -25,14 +28,14 @@
 // TIOCGWINSZ, so -w and $COLUMNS -- more(1)'s own second source -- are how it is said.  What
 // they say is the width of the TERMINAL: render.c leaves the rightmost column empty.
 //
+#include "manview.h"
+
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/wait.h>
 #include <unistd.h>
-
-#include "manview.h"
 
 #define DEFPAGER "/bin/more" // ../man/man.c's DEFPAGER, and for its reasons
 
@@ -99,13 +102,21 @@ static void startpager(void)
 // The last write, either way.  fclose() is the flush and the pager's end-of-file in one,
 // and the wait holds this program up until the reader is done with the screen.
 //
+// A FAILED WRITE IS AN EXIT STATUS, and not because anything here can recover: ../man/man.c
+// renders into /tmp and falls back to the terminal when this program says it failed, so a
+// full disk must not look like a page that fitted.
+//
 static void endpager(void)
 {
     if (pagerpid < 0) {
-        fflush(stdout);
+        if (fflush(stdout) == EOF || ferror(stdout))
+            status = 1;
         return;
     }
-    fclose(stdout);
+    if (ferror(stdout)) // before the fclose: the stream is gone after it
+        status = 1;
+    if (fclose(stdout) == EOF)
+        status = 1;
     while (wait((int *)0) > 0)
         ;
 }

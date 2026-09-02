@@ -24,8 +24,9 @@ If the standard output is a terminal, *manview* runs a pager and writes through 
 that a page may be read by naming it: that is how a page is read while it is being
 written, before it is on the manual tree that man(1) searches. The pager is `$PAGER`, or
 more(1) if that is unset. If the standard output is anything else, a pipe or a file, the
-formatted page goes to it unpaged; man(1) supplies its own pager, so nothing is paged
-twice.
+formatted page goes to it unpaged. Under man(1) it is a file -- the temporary file man
+formats into and then pages -- so nothing is paged twice; where man(1) cannot make that
+file it execs this program onto the terminal instead, and the pager here is the only one.
 
 A paragraph is filled to the output width and a word is never hyphenated. A line block, a
 fenced block and a heading keep the line structure the source gave them. A definition, a
@@ -96,7 +97,9 @@ man(1), more(1), col(1)
 
 ## DIAGNOSTICS
 
-The exit status is 1 if any *file* could not be opened, and 0 otherwise.
+The exit status is 1 if any *file* could not be opened, or if the formatted page could not be
+written -- a full disk, say -- and 0 otherwise. man(1) reads that second case: it is how a
+page that would not fit in `/tmp` is shown on the terminal instead.
 
 A pager that cannot be run draws the diagnostic of the failing exec, and the page is lost
 with it: the pipe has no reader left. A pipe or a fork that fails is not reported and the
@@ -110,9 +113,9 @@ within half of that.
 
 *Note:* colour and attributes are **on by default and are not conditioned on the output
 being a terminal**, which is the opposite of the modern habit and is forced by where the
-output goes: man(1)\&'s display command is `manview page | more`, and this program's own
-pager is a pipe as well, so the standard output is a pipe exactly when a person is reading.
-The terminal test picks the pager and never the colour. **-p** is the plain form and is
+output goes: man(1) formats into a temporary file and pages that, and this program's own
+pager is a pipe, so the standard output is a file or a pipe exactly when a person is
+reading. The terminal test picks the pager and never the colour. **-p** is the plain form and is
 what a script or a pipeline wants; **man -** shows the page source itself and formats
 nothing.
 

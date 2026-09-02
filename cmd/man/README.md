@@ -2,7 +2,7 @@
 
 Task C25b. Two hundred pages have been on the image since the manual went there, and until this
 nothing on the machine could find one. This finds one, and does not format it: it runs one
-formatter over what it found and pipes that into `/bin/more` when standard output is a terminal.
+formatter over what it found and pages the result when standard output is a terminal.
 That formatter was `/bin/cat` when this landed — the pages are in the dialect
 [`doc/Manual_Page_Format.md`](../../doc/Manual_Page_Format.md) describes and are legible as they
 stand — and is [`../manview`](../manview/) since task C25a. `man.c` did not otherwise change,
@@ -21,9 +21,9 @@ Four things are worth the file.
 #define FORMATTER "/usr/bin/manview"    // C25a's renderer, and the only line that knew of cat
 ```
 
-The display path builds a single command string — `FORMATTER page1 page2 …`, plus `| pager` when
-`isatty(1)` — and hands it to `system(3)`. There is no second implementation of "show a page"
-anywhere in the program, which is the whole reason `-` does something else.
+The display path builds a single argument vector — `FORMATTER page1 page2 …` — and execs it.
+There is no second implementation of "show a page" anywhere in the program, which is the whole
+reason `-` does something else.
 
 Upstream's `-` meant *do not page*, and it did so by copying the file out in-process. That
 reading worked only while the formatter was `cat`: the day `manview` landed, "do not page" and
@@ -32,12 +32,38 @@ silently have become the second, wrong one. So `-` is documented and implemented
 page source, unformatted and unpaged** — and that was written before C25a existed, which is why
 C25a cost one line. Everything without `-` goes through the formatter, terminal or no terminal.
 
-That split is also what makes the display testable at all. Under `b6sim` there is no exec of a
-BESM-6 `a.out`, so `system(3)` reaches nothing; under the booted kernel `man ls` really forks
-`/bin/sh -c "/usr/bin/manview /usr/man/man1/ls.1"`, and `kernel/test/filters` compares that
-against `manview` run on the same file by hand. `man - ls` is still `cmp`'d against the page file
-itself and is now the only byte-identity assertion left, so no checked-in copy of a page can go
-stale either way.
+That split is also what makes the display testable at all. Under `b6sim` an exec resolves on the
+**host**, where `/usr/bin/manview` is not a BESM-6 `a.out`, so the display path reaches nothing
+there and every one of the eighteen cases is a `-w` or a `-`. `man - ls` is `cmp`'d against the
+page file itself and is the only byte-identity assertion left, so no checked-in copy of a page
+can go stale.
+
+## The pager is handed a file, and that is the point of `/tmp`
+
+`manview` grew a pager of its own for a terminal (`../manview/README.md`, "The pager"), which
+made `man`'s own `| /bin/more` tail redundant the day it landed. Deleting the tail would have
+left the pager reading a **pipe**. It reads a file instead:
+
+```text
+mkstemp("/tmp/manXXXXXX") → fork: manview >tmp → wait → fork: $PAGER tmp → wait → unlink
+```
+
+`more --More--(12%)` is the whole argument: over a pipe there is no percentage, no `b`, and no
+second look at a page that has scrolled by. `man -a mount` is one pager over both pages rather
+than one pager reading a stream. And the terminal test is now made once, by `man`: `manview`
+writing the temporary file sees a file on its standard output, so it does not page it a second
+time.
+
+When the file cannot be had — no `/tmp`, no space, no process — `man` **execs the formatter onto
+the terminal** and `manview`'s own pager does the work. That is the whole fallback, and it is why
+`manview`'s `endpager()` had to start reporting a failed write: a full `/tmp` that looked like a
+page which fitted would have been paged as a truncated page rather than fetched again.
+
+Two things follow. The shell is gone — `system(3)` was here only so that `$PAGER` could be a
+pipeline, and both programs exec their pager now, so the shell metacharacter hole every `man` of
+this lineage has is not in this one. And in the fallback path `man` is *replaced* by the
+formatter, so the exit status there is the formatter's: `man ls nosuch >/tmp/o` diagnoses the
+miss and exits 0, where `man ls nosuch` at a terminal still exits 1. Both are in BUGS.
 
 ## The section search is an ordered table, and the reason is not the one you would guess
 
@@ -116,11 +142,13 @@ renderer.
 
 | | const | text | data | bss | total |
 |---|---|---|---|---|---|
-| `man` | 83 | 3,442 | 382 | 1,642 | **5,549** |
+| `man` | 97 | 3,867 | 396 | 1,650 | **6,010** |
 
-Of the 28,672 words available, and 26,860 bytes on the disk — 9 blocks, plus 2 for the page, out
-of the 216 the image had free before this. The deepest frame is `dotitles()` at 43 words of
-4,096; `iobuf[BUFSIZ]` is 512 words and is `static` for that reason, as is the path buffer.
+Of the 28,672 words available, and 29,990 bytes on the disk — 10 blocks of the `/usr` pack, plus
+2 for the page, and the pack has 1,182 free with them on it. The temporary file and the two forks
+cost 461 words over the `system(3)` call they replace. The deepest frame is `dotitles()` at 43
+words of 4,096; `iobuf[BUFSIZ]` is 512 words and is `static` for that reason, as is the path
+buffer.
 
 A stdio-free build — `write(2)` for the paths and the diagnostics, no `printf` — would have come
 in near `basename`'s size and saved perhaps five blocks. It was weighed and not taken: `perror`
@@ -131,12 +159,28 @@ short of.
 
 `ctest -R cmd_man_` runs the eighteen `b6sim` cases; [`test/CMakeLists.txt`](test/CMakeLists.txt)
 states the three things they structurally cannot reach — the default `/usr/man`, the
-environment, and everything after `system(3)`. The other half is section 21 of
-`kernel/test/filters.sh`, which is where the default path, `$MANPATH` and the fork are asserted,
-and it is labelled `weekly`: `make run` sees the cases and none of the boot.
+environment, and everything after the fork.
 
-**The pager tail has no test and that is a deferral, not an oversight.** `| /bin/more` is
-appended only when standard output is a terminal, and a terminal whose output can still be
-diffed is `kernel/test/console`, enabled again now that the dropped-`send` bug is fixed. It goes in when that
-comes back — which is word for word [`../more/README.md`](../more/README.md)'s position, and the
-same task is why.
+**The display path has no test and that is a deferral, not an oversight.** It needs a terminal
+whose output can be diffed, which is `kernel/test/console`; it goes in when that comes back —
+word for word [`../more/README.md`](../more/README.md)'s position, and the same task is why.
+
+What was done by hand, under SIMH at the single-user prompt with the `/usr` pack mounted, and is
+what the section above reports:
+
+- `man ls` prompts `--More--(12%)`; `b` answers `...back 1 page` and redisplays it. The
+  percentage and the `b` are both the file.
+- `ls /tmp` afterwards is empty, `q` or no `q`.
+- `man -a mount` is one pager over `mount(1M)` and `mount(2)`.
+- `PAGER=/bin/cat man ls` dumps the page and prompts nothing.
+- With `/tmp` moved out of the way, `man ls` still shows the page and `--More--` comes back
+  *without* a percentage: that is `manview`'s own pager on a pipe, which is the fallback.
+- `man ls | tail -2` and `man ls >/tmp/o` page nothing; the second leaves 171 lines in the file.
+- `man ls nosuch` exits 1 at the terminal and 0 with the standard output redirected, which is
+  the exec in the fallback path and is in BUGS.
+
+One thing that bit during that run and is not this program's: `isatty(1)` is **true on
+`/dev/null`**, because `nullioctl()` ([`../../kernel/subr.c`](../../kernel/subr.c)) reports no
+error and `gtty(2)` is the whole of `isatty(3)`. So `man ls >/dev/null` pages to a terminal that
+is not there and waits for a keystroke — as it did with the `| more` tail, and as anything else
+on this system that tests `isatty` does.

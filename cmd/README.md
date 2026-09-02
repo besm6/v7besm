@@ -414,7 +414,7 @@ suffix dropped, the section digit picking the directory and the subsection lette
 so `fsck.1m.umm` is `/usr/man/man1/fsck.1m`. That layout is `man`'s whole search rule, so **the name
 of a page decides where it can be found**. They are staged as **sources** and not preformatted,
 which is what the dialect is for: `man - ls` shows the file itself, and `man ls` runs it through
-`manview` and pipes that into `more`.
+`manview` into a temporary file and pages that with `more`.
 
 **A new page costs two edits, not none.** `B6_STAGE_MAN` in the top-level
 [../CMakeLists.txt](../CMakeLists.txt) globs `cmd/*/*.umm` at *configure* time, so a new page needs

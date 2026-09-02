@@ -27,7 +27,7 @@
 # B6_STAGE_MAN, so the only new line in kernel/test's ROOTFS_FILES is the program.
 #
 # The b6sim cases are in test/, and its CMakeLists.txt states the three things they cannot
-# reach -- the default /usr/man, the environment, and everything after system(3).  README.md
+# reach -- the default /usr/man, the environment, and everything after the fork.  README.md
 # has the rest.
 #
 set(KINC ${CMAKE_SOURCE_DIR}/include)

@@ -18,8 +18,8 @@
 # standard output a FILE, so isatty(1) is 0 and startpager() returns, and forcing it would
 # only exec the HOST's /bin/more, b6sim resolving an exec path on the host.  `nopager' below
 # asserts the flag that turns it off; the rest is a deferral, ../README.md's.  The other
-# thing asserted elsewhere is the WIRING -- that man(1) actually runs this program -- and
-# that is section 21 of kernel/test/filters.sh, where system(3) really forks a shell.
+# thing asserted elsewhere is the WIRING -- that man(1) actually execs this program, into a
+# temporary file it then pages -- and that is a run by hand under SIMH, ../../man/README.md.
 #
 # THE ESCAPE SEQUENCES ARE IN THE .expected FILES AS BYTES.  A case that ran -p everywhere
 # would test the parser twice and the back end never; `spans' and `plain' are deliberately

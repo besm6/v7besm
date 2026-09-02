@@ -92,7 +92,7 @@ reached `Mcol` and lets the terminal's automargin wrap instead; when the termina
 `Mcol` it does not wrap and `--More--` appears at the end of that line rather than under it. So
 `nextline()` folds at `Mcol - 1` and `screen()` ends every line itself — which is
 [`../manview/render.c`](../manview/render.c)'s rule (`width = w - 1`), so the two programs
-`man(1)` pipes through agree instead of differing by a column. `Wrap` and the `am` capability went
+`man(1)` runs agree instead of differing by a column. `Wrap` and the `am` capability went
 with that change. The other is `colflg`, which asked `column == Mcol`: a tab or the `^L` expansion
 steps *past* the fold without landing on it, and the physical newline that follows then costs a
 blank row. `>=`.
