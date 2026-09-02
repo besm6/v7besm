@@ -117,6 +117,13 @@ packs are taken fresh from the archive. Nothing else is touched. You will want
 it after a rebuild: a new archive does *not* replace disks that are already
 staged.
 
+**One tab at a time.** OPFS hands out an exclusive handle per file across the
+whole origin, so a second tab of this page cannot open the packs — `besm6` there
+would die on the first one, `permission denied`. The page takes a Web Lock
+before it mounts and says so instead; the tab that has the lock is the machine.
+A reload is not a second tab: the lock is waited for, since the page going away
+still holds it.
+
 ## What is in `build/web/`
 
 | file | from | what it is |

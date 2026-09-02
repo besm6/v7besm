@@ -152,8 +152,21 @@ async function freshDisks() {
     await home.removeEntry(".besm6", { recursive: true });
 }
 
-if (new URLSearchParams(location.search).has("fresh"))
-    await freshDisks().catch(() => {}); // nothing staged yet is the same as fresh
+// One tab runs the machine: OPFS gives one writer per file across the origin,
+// so a second tab cannot open the packs. Waited for, since a reload holds it.
+function claimMachine(ms = 2000) {
+    if (!navigator.locks)
+        return Promise.resolve(true);
+    return new Promise((resolve) => {
+        const ctl = new AbortController();
+        const timer = setTimeout(() => { ctl.abort(); resolve(false); }, ms);
+        navigator.locks.request("besm6-machine", { signal: ctl.signal }, () => {
+            clearTimeout(timer);
+            resolve(true);
+            return new Promise(() => {}); // held while this page lives
+        }).catch(() => {}); // the abort above
+    });
+}
 
 // The lower screen's ground, so the two are told apart when neither is focused.
 // Only entry 0 differs: web/render.js paints the default background with it,
@@ -171,7 +184,10 @@ const lower = [
 // second Consul line, and the simulator opens it and takes its keys. A screen
 // whose own shell sat at a prompt would hold those keys instead, and tty26
 // would print into a terminal that could not be typed at.
-try {
+async function boot() {
+    if (new URLSearchParams(location.search).has("fresh"))
+        await freshDisks().catch(() => {}); // nothing staged yet is the same as fresh
+
     const term = mount({
         screens: [
             { canvas: document.getElementById("upper"), keys: document.getElementById("keys-upper") },
@@ -199,9 +215,17 @@ try {
         });
 
     term.focus(0);
-} catch (e) {
-    note(e.message, "error");
 }
+
+if (!(await claimMachine()))
+    note("BESM-6 Unix is already open in another tab, and the disk packs are one"
+         + " writer's. Close that tab, then reload this one.", "error");
+else
+    try {
+        await boot();
+    } catch (e) {
+        note(e.message, "error");
+    }
 </script>
 </body>
 </html>
