@@ -39,9 +39,17 @@ root, which never appears here, so this file holds at most seven.
 No file is shipped on the root image. A missing */etc/mtab* reads as an empty table, and the
 first *mount* of a boot creates it.
 
-This table is present only so people can look at it. It does not matter to *mount* if there are
-duplicated entries nor to *umount* if a name cannot be found - though this *umount* does say
-so, on the standard error, having just unmounted the file system anyway.
+**The table is boot state in a file that outlives the boot,** the root pack being written and
+kept, and the kernel's own mount table is empty at boot. */etc/rc* therefore empties this file
+before it mounts anything, so a table left by an earlier boot is discarded rather than added
+to; and *mount* overwrites the entry naming a special file the table already holds rather than
+appending a second, which is what covers a mount made before */etc/rc* ran. v7 appends, and on
+this machine that grew a *df* row per boot until the table filled and the ninth boot mounted
+nothing.
+
+This table is present only so people can look at it. It does not matter to *umount* if a name
+cannot be found - though this *umount* does say so, on the standard error, having just
+unmounted the file system anyway.
 
 ## FILES
 

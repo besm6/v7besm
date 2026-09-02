@@ -1,109 +1,19 @@
 # /etc/rc -- the boot script, run by /etc/init as sh /etc/rc.
 
-/etc/fsck -y /dev/rmd1 >/dev/console 2>&1
-/etc/mount /dev/md1 /usr >/dev/console 2>&1
-date >/dev/console
-/etc/update
-/etc/cron
+# /etc/mtab is boot state in a file that outlives the boot: empty it before anything mounts.
+cat /dev/null >/etc/mtab 2>/dev/console
 
-# WHAT THE DATE SAYS, AND WHAT SET IT.  This machine has no clock-calendar a
-# program can read (include/sys/param.h), so main.c's iinit() seeds `time' from
-# the root superblock's s_time -- which b6fsutil stamped with -T ROOTTIME when it
-# built the image (kernel/test/CMakeLists.txt), 2026-07-25 08:23:00 GMT.  That is
-# the epoch and not the ticking: the interval timer runs the clock forward in
-# real seconds either way.  The OPERATOR replaces the epoch with `date
-# yymmddhhmm' in single-user mode, before the ^D that gets here, which is v7's
-# own answer on a machine with no battery clock and is what this line then
-# prints.  kernel/date.ini is that operator under SIMH; kernel/README.md,
-# "Telling it the date", is the account, and cmd/at/README.md is why it was
-# written (task C21).
-#
-# WHICH TEST SEES THIS FILE is kernel/test/multi and only that one.  /etc/rc does
-# not run until the first shell has exited (cmd/init/init.c: shutdown, single,
-# runcom, multiple), and multi.ini is the one test that types the ^D that gets
-# there; kernel/test/boot quits on the first prompt, with the disk still attached
-# read-only, and kernel/test/core stays in single-user to mount the test pack.
-# multi asserts ALL THREE lines: its expect matches the year its own stage 1 set,
-# with the seconds left out because they move, and once both users are logged in
-# it asks `ps -ax' for each of the two daemons below.
-#
-# THE UPDATE LINE IS A DAEMON IN A SCRIPT INIT RE-RUNS, and that is safe rather
-# than lucky (task C20; cmd/update/README.md is the argument).  init's loop is
-# shutdown, single, runcom, merge, multiple -- shutdown() comes FIRST on every
-# pass and sweeps the machine with kill(-1, SIGKILL), which kernel/sys4.c grants
-# to root for every process but proc[0] and proc[1].  So the copy this line
-# started is dead before the line is read again, and only one ever runs.  No `&':
-# update forks and the parent exits, which is what keeps runcom()'s wait() from
-# holding the boot.  It prints nothing, so it needs no redirection either.
-#
-# CRON IS THE SECOND DAEMON AND ARRIVED WITH TASK C22.  It is safe here, and
-# needs no `&', for exactly the reasons above.  It wakes every minute, re-reads
-# /usr/lib/crontab whenever that file's mtime moves, and hands each command whose
-# five time fields match to /bin/sh; the one live line of that file runs
-# /usr/lib/atrun every five minutes, which is how at(1) jobs are collected and is
-# a thing nothing on this image did until now.  It prints nothing.
-#
-# THIS cron DOES NOT setuid(1) AND v7's DID -- the decision C22 had to make before
-# it could write this line, atrun needing suser() for the setuid(2) that gives a
-# job its submitter's identity.  cmd/cron/README.md is the argument.
-# kernel/test/multi asserts this line the way it asserts the one above.
-#
-# ACCTON WAS THE THIRD AND IS NOT COMING.  Process accounting is in the "Not
-# ported, and why" table of cmd/README.md now, not in a task: the kernel side is
-# real -- acct(2) works -- but there is nobody on this machine to bill, sa's
-# whole subject is a record nothing here writes, and it would want a /usr/adm
-# that root.manifest does not have.  So that line of the v7 rc is gone rather
-# than pending.
-#
-# THE FSCK AND MOUNT LINES ARE /usr's, and they are the two newest here: /usr is
-# a pack of its own now (scripts/usr.manifest) rather than a directory of the
-# root, so a boot into multi-user mode has something to mount at last.
-#
-# THE ORDER IS FIXED THREE TIMES OVER.  fsck before mount, or the kernel's
-# in-core superblock would undo the repair -- and it is safe here only because
-# the pack is UNMOUNTED at that point: fsck.c sets hotroot for rootdev alone, so
-# `/dev/rmd1' repairs and returns, where a fsck of the mounted root prints
-# BOOT UNIX (NO SYNC!) and spins deliberately.  That is also why the root itself
-# still gets no fsck line.  Mount before /etc/cron, which reads
-# /usr/lib/crontab.  And both before `date', because kernel/test/multi matches
-# the date's tail against the login prompt that follows it, and anything printed
-# between the two would break that -- which is the assertion these lines have.
-#
-# 2>&1 ON BOTH IS NOT DECORATION: runcom() gives this script fds 0/1/2 on the
-# root DIRECTORY (cmd/init/init.c), so an unredirected diagnostic goes nowhere.
-#
-# AN UNATTACHED /usr DOES NOT STOP THE BOOT.  mdopen() takes any minor below 64
-# and the refusal comes at the first transfer, so both lines print a failure and
-# the boot carries on -- with no cc, man, calendar, bc, units, diff -h, at, lex
-# or yacc, all of which live on the pack.  Single-user mode is in that state by
-# construction, which is v7's behaviour too.
-#
-# rm left that list with task C1b, and so did cp, ln and mv -- but the only
-# line of the v7 rc that used rm cleared /tmp of an editor's leftovers, and
-# THE EDITOR HAS ARRIVED: task C3 put ed on the image, whose temp file is
-# /tmp/e<pid><letter>, and /etc/motd has always claimed that /tmp is cleared at
-# boot.  So `rm -f /tmp/*' is a line this file now wants.
-#
-# What it is waiting on is not ed but an ASSERTION.  cmd/README.md SS7 step 4
-# gives a line in this script exactly one home for one -- kernel/test/console,
-# the only test that types the ^D that gets here -- and console is DISABLED
-# (kernel/TODO.md task 35).  An unasserted line in the boot script that three
-# enabled tests walk through is worse than an honest deferral, so the line
-# comes back with task 35 and not before.  Note also that `rm -f' is silent on
-# a missing name and on an unmatched glob but NOT on a directory (cmd/rm/rm.c
-# prints for that whatever -f says), and kernel/test/session leaves /tmp/d
-# behind deliberately -- so whoever adds the line redirects it, or checks that
-# every test reaching /etc/rc leaves /tmp free of directories first.
-#
-# TWO MORE LINES OF THE v7 rc COULD RUN TODAY AND DELIBERATELY DO NOT.
-# `cat /dev/null >/etc/utmp' is redundant rather than premature now: /etc/utmp
-# IS read and written since kernel task 29b -- login writes a record and getty's
-# death blanks it -- but init's own merge() truncates the file with creat() on
-# every pass into multi-user, which happens after this script and does the same
-# job.  A line here would only write the root filesystem twice per boot.
-# `PATH=/bin:/usr/bin' would set what the shell already uses: its own default
-# path is ":/bin:/usr/bin" (cmd/sh/msg.c), and both directories now exist -- task
-# C9a put /usr/bin/cpp on the image.  So the line would name the same two
-# directories the shell searches anyway, and only drop the leading empty element
-# that makes the CURRENT directory first.  (login exports that same string to
-# every user, for a different reason: it is v7's, kept verbatim.)
+# The /usr pack, while it is still unmounted -- the raw node, so bio.c cannot undo the repair.
+/etc/fsck -y /dev/rmd1 >/dev/console 2>&1
+
+# /usr is a volume of its own; rw, because /usr/spool is written at run time.
+/etc/mount /dev/md1 /usr >/dev/console 2>&1
+
+# The epoch the operator typed in single-user mode -- this machine has no clock-calendar.
+date >/dev/console
+
+# The daemon that syncs the buffer cache; no `&', it forks and the parent exits.
+/etc/update
+
+# Reads /usr/lib/crontab, so it comes after the mount above.
+/etc/cron

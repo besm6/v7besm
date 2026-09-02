@@ -84,6 +84,31 @@ tight; a line is as long as it needs to be, so the special file is recorded as i
 and `umount` matches the string the user typed. [include/man/mtab.5](../../include/man/mtab.5.umm)
 is the specification and carries the arithmetic above.
 
+### The table is boot state, and the file outlives the boot
+
+v7 appends: `mount(1)` reads the table, takes the slot after the last one and writes it back.
+On a machine whose root pack is thrown away that is fine, and this port is not one — the disk
+survives, and `/etc/mtab` came back holding what the *previous* boot had mounted while the
+kernel's `mount[]` held nothing but the root. So [`/etc/rc`](../../etc/rc)'s
+`mount /dev/md1 /usr` appended a second `/usr` entry on the second boot, a third on the third,
+and `df` — which takes its *list* from this file, `statfs(2)` returning four counters with no
+mount point and the kernel's `struct mount` holding no pathname — printed a `/usr` row per
+boot. That is the visible half. The other half is that `NMTAB` is `NMOUNT`, 8, and `mount.c`
+refuses a full table *before* calling `mount(2)`: the **ninth boot of one pack printed
+`mount: /etc/mtab is full` and did not mount `/usr` at all**.
+
+Worse than either is the entry that is stale rather than duplicated — `/dev/md7 /mnt` from a
+hand mount, on a boot that did not repeat it. `statfs("/mnt")` finds `/mnt`'s inode on the
+**root** device, matches `mount[0]` and returns the root's counters, so `df` prints the root's
+numbers under another name and says nothing.
+
+Two fixes, one per cause. `/etc/rc` empties the file before it mounts anything, `/etc/mtab`
+being per-boot state exactly as `/etc/utmp` is; and `mount.c` overwrites the entry naming a
+special file the table already holds rather than adding a second, which is what covers a
+single-user mount, `/etc/rc` never having run. Matching on the special file alone is enough:
+the kernel answers `EBUSY` for a device already mounted, so a *live* duplicate cannot exist
+and what the scan finds can only be an earlier boot's.
+
 ## 3. This is the first program of task C4 that has no `b6sim` world at all
 
 [../README.md](../README.md) §9's rule is to use both harnesses where a program can run in

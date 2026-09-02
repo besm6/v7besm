@@ -138,6 +138,69 @@ measurement and the fix — `UBASE` down one page, so the u-area spans two — a
 `UBASE` in [`../../include/sys/param.h`](../../include/sys/param.h); the geometry it produced is
 in [`../../kernel/README.md`](../../kernel/README.md).
 
+## What `/etc/rc` runs
+
+[`etc/rc`](../../etc/rc) is six lines and each carries a one-line comment; the reasoning is
+here. `runcom()` runs it as `sh /etc/rc` and gives it fds 0/1/2 on the root **directory**,
+which is why every line that can print redirects — an unredirected diagnostic goes nowhere.
+The only test that reaches this file is [`kernel/test/multi`](../../kernel/test/multi.ini):
+`/etc/rc` does not run until the first shell has exited, `boot` quits at that first prompt and
+`core` stays single-user to mount the test pack.
+
+**`cat /dev/null >/etc/mtab`, first.** `/etc/mtab` is boot state in a file that outlives the
+boot — the kernel's mount table is empty here, the root pack is not — so before this line the
+mount below appended a second `/usr` entry on the second boot, a third on the third, and `df`
+(which takes its *list* from that file) grew a row per boot until the ninth found `NMTAB` full
+and mounted nothing. `2>/dev/console`, not `>/dev/console`, because stdout is the file being
+emptied. [`../mount/README.md`](../mount/README.md) §2 is the account, and `mount(1)`
+overwrites a duplicate entry as well, which covers the single-user mounts this script never
+sees. The line **carries no assertion**, against [`../README.md`](../README.md) §7 step 4:
+`multi` boots a fresh `root.img`, where an emptied table and a table never written are the same
+table, and only a second boot of one pack shows the difference.
+
+**`fsck` then `mount`, and both before `date`.** The order is fixed three times over. `fsck`
+before `mount`, or the kernel's in-core superblock would undo the repair — and it is safe only
+because the pack is unmounted at that point: `fsck.c` sets `hotroot` for `rootdev` alone, so
+`/dev/rmd1` repairs and returns where a `fsck` of the mounted root prints `BOOT UNIX (NO
+SYNC!)` and spins deliberately. That is also why the root itself still gets no `fsck` line.
+`mount` before `/etc/cron`, which reads `/usr/lib/crontab`. And both before `date`, because
+`multi` matches the date's tail against the login prompt that follows it and anything printed
+between the two would break that — which is the assertion these lines have. **An unattached
+`/usr` does not stop the boot**: `mdopen()` takes any minor below 64 and the refusal comes at
+the first transfer, so both lines print a failure and the boot carries on, with no `cc`, `man`,
+`calendar`, `bc`, `units`, `diff -h`, `at`, `lex` or `yacc`, all of which live on the pack.
+
+**`date` prints an epoch, not a clock.** This machine has no clock-calendar a program can read,
+so `iinit()` seeds `time` from the root superblock's `s_time`, which `b6fsutil` stamped with
+`-T ROOTTIME`. The operator replaces it with `date yymmddhhmm` in single-user mode, before the
+`^D` that gets here; `kernel/date.ini` is that operator under SIMH.
+
+**Two daemons, neither with an `&`.** Both fork and let the parent exit, which is what keeps
+`runcom()`'s `wait()` from holding the boot, and both print nothing. A daemon in a script
+`init` re-runs is safe rather than lucky: `init`'s loop is shutdown, single, runcom, merge,
+multiple, and `shutdown()` comes first on every pass with `kill(-1, SIGKILL)`, so the copy this
+line started is dead before the line is read again. `cron` wakes every minute, re-reads
+`/usr/lib/crontab` when its mtime moves, and hands matching commands to `/bin/sh`; the one live
+line of that file runs `/usr/lib/atrun` every five minutes. **This `cron` does not `setuid(1)`
+and v7's did** — [`../cron/README.md`](../cron/README.md) is the argument. `multi` asserts both
+lines with `ps -ax`.
+
+**Three lines of the v7 `rc` are deliberately absent.** `cat /dev/null >/etc/utmp` is redundant
+rather than premature: `init`'s own `merge()` truncates that file with `creat()` on every pass
+into multi-user, after this script, so a line here would write the root twice per boot.
+`PATH=/bin:/usr/bin` would name the two directories the shell already searches (`../sh/msg.c`
+has `":/bin:/usr/bin"`) and would only drop the leading empty element that puts the current
+directory first. `accton` is in the "Not ported, and why" table of
+[`../README.md`](../README.md): `acct(2)` works, but there is nobody here to bill and no
+`/usr/adm` on the image.
+
+**`rm -f /tmp/*` is a line this file wants and has not got.** `/etc/motd` has always claimed
+`/tmp` is cleared at boot and `ed`'s temp file is `/tmp/e<pid><letter>`, so the line is
+overdue; what it is waiting on is an assertion, `kernel/test/console` being disabled
+(`kernel/TODO.md` task 35). Whoever adds it should note that `rm -f` is silent on a missing
+name and an unmatched glob but **not** on a directory, and that `kernel/test/session` leaves
+`/tmp/d` behind deliberately.
+
 ## The ceilings
 
 A user program here lives in 32 pages of 1 Kword. The top four are the stack, based at

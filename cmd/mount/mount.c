@@ -35,11 +35,16 @@
 //     calls sbcheck() (kernel/alloc.c) and answers EINVAL after printing what it disliked on
 //     the console.  mount.1m.umm says so now instead.
 //
-// TWO DIVERGENCES FROM v7, both small and both in the source and the manual page (../README.md
-// SS10):
+// THREE DIVERGENCES FROM v7, all small and all in the source and the manual page
+// (../README.md SS2):
 //
 //   * `-r' IS PARSED.  v7 mounts read-only if argc > 3 and never looks at the flag, so
 //     `mount /dev/md1 /mnt rw' quietly mounts read-only.  Here anything but -r is refused.
+//
+//   * ONE ENTRY PER SPECIAL FILE.  v7 appends, and /etc/mtab outlives the boot: /etc/rc
+//     mounts /usr every time, so `df' grew a /usr row per boot until the ninth found the
+//     table full and mounted nothing.  /etc/rc empties the table now; this covers the
+//     single-user mounts it never sees.
 //
 //   * EVERY ARGUMENT IS SETTLED BEFORE /etc/mtab IS OPENED.  v7 reads the table first and
 //     diagnoses afterwards.  The order matters to the test rather than to the user: it is
@@ -93,8 +98,11 @@ int main(int argc, char **argv)
     if (!mtabname(ent.m_spec, argv[1], "mount") || !mtabname(ent.m_dir, argv[2], "mount"))
         return 1;
 
+    // A special file the table already names takes its own slot back.  What is found can only
+    // be an earlier boot's entry: a device already mounted is EBUSY below.
     mtabread();
-    if (nmtab >= NMTAB) {
+    i = mtabfind(ent.m_spec);
+    if (i < 0 && nmtab >= NMTAB) {
         fprintf(stderr, "mount: %s is full\n", MTAB);
         return 1;
     }
@@ -103,7 +111,9 @@ int main(int argc, char **argv)
         perror("mount");
         return 1;
     }
-    mtab[nmtab++] = ent;
+    if (i < 0)
+        i = nmtab++; // grown only now, so a failed mount grows nothing
+    mtab[i] = ent;
 
     // The mount has happened; a table that cannot be written is worth a diagnostic and not
     // a failing exit status.  mtabwrite() has printed it.

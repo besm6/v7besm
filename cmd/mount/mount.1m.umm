@@ -25,7 +25,8 @@ mounts the file system read-only.
 *special* is to be removed. It calls sync(2) first.
 
 These commands maintain a table of mounted devices, */etc/mtab*. If invoked without an
-argument, *mount* prints it.
+argument, *mount* prints it. Mounting a special file the table already names replaces that
+entry instead of adding a second one; see mtab(5).
 
 Physically write-protected file systems must be mounted read-only or errors will occur when
 access times are updated, whether or not any explicit write is attempted. There are no magnetic
@@ -82,6 +83,11 @@ all; this file system has one, and filsys(5) records it.
 **Note: -r is parsed.** v7 mounts read-only if it is given any third argument whatever and
 never looks at what it is, so **mount /dev/md1 /mnt rw** mounts read-only there. Here anything
 but **-r** is refused.
+
+**Note: one entry per special file.** v7 appends to */etc/mtab*, and the file outlives the
+boot on a disk that is kept: */etc/rc* mounts */usr* on every boot, so *df* grew a */usr* row
+per boot until the ninth found the table full and mounted nothing. */etc/rc* empties the table
+now, and this *mount* overwrites a duplicate whether it did or not.
 
 **Note: a umount whose special file is not in the table still succeeds.** v7 prints **not in
 mount table** and exits 1, having already unmounted the file system. This one says so on the
