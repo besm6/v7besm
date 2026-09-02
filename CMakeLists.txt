@@ -458,6 +458,14 @@ if(B6RUNTIME_LIB)
     if(TARGET testimg)
         add_dependencies(testimg testfs)
     endif()
+
+    #
+    # The website -- build/web/, the same Unix in a browser tab.  Last, because
+    # its `web' target names `kernel', `rootimg' and `usrimg', and all three
+    # have to be defined before add_dependencies() can draw the edge.  Not in
+    # ALL: `make web'.  braam/README.md is the account.
+    #
+    add_subdirectory(braam)
 else()
     message(STATUS "kernel/, lib/ and the rootfs: external compiler runtime (libruntime.a) not installed; skipping")
 endif()

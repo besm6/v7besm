@@ -1,0 +1,6 @@
+
+BESM-6 Unix, in a browser tab. Starting the machine.
+
+The upper screen is the operator's Consul, the lower one the second.
+Nothing here is on a server: the simulator, its two disk packs and the
+Unix on them are all in this tab, and what you write to them stays.

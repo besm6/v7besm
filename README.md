@@ -69,6 +69,14 @@ You get a single-user root shell first, at a `#` prompt. Type `^D` and the syste
 multi-user with a `login:` on the console — log in as `guest`, no password. `/home/guest/hello.S`
 is the program above, ready to build.
 
+### ...or in a browser tab
+
+The same Unix runs as a **website**, on two screens: the operator's Consul and the machine's
+second one, with a `login:` on each once it is multi-user. `make web` assembles it into
+`build/web/` and `make serve` puts it on `http://localhost:8080/`; it needs
+[Braam](https://braamix.github.io) and its simulator built beside this tree, and
+[braam/README.md](braam/README.md) is the whole account.
+
 ## What works
 
 - **Multi-user Unix.** `init` runs the boot script and puts a `login:` prompt on both Consul
@@ -117,6 +125,7 @@ lib/           libc, libm, libtermcap, libcurses
 cmd/           the toolchain, and the 112 programs that go on the disk image
 etc/           the static files of the image: passwd, group, motd, rc, ttys, termcap
 scripts/       the CMake cross-build rules, and the two manifests that assemble the disks
+braam/         the website: the same Unix in a browser tab, on two screens
 doc/           BESM-6 architecture and toolchain references
 ```
 
@@ -154,6 +163,8 @@ this machine; most `cmd/<program>/` directories have a `README.md` of their own.
 
 - [besm6/c-compiler](https://github.com/besm6/c-compiler/) — the C cross-compiler.
 - [besm6/simh](https://github.com/besm6/simh/tree/master/BESM6/) — the hardware simulator.
+- [Braam](https://braamix.github.io) — the operating system in a browser tab that
+  [braam/](braam/) puts this Unix inside, and its BESM-6 simulator port.
 
 ## License
 

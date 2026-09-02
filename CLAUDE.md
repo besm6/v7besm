@@ -30,6 +30,8 @@ make            # configure into build/ and build everything
 make test       # build unit tests without running them
 make run        # run the whole suite via ctest — every label, kernel SIMH tests included
 make install    # install b6* tools, include/, and the archives into ~/.local
+make web        # assemble the website into build/web/ (braam/, NOT part of `all')
+make serve      # ...and serve it at http://localhost:8080/
 make clean; make debug; make    # reconfigure as Debug (default RelWithDebInfo)
 ```
 
@@ -108,6 +110,20 @@ describes the root image; paths resolve against `b6fsutil`'s working directory
 
 **There are three disks**, one staging tree short of three, because `build/rootfs/` feeds two
 of them.
+
+### The website
+
+**`braam/` builds `build/web/`** — the same Unix in a browser tab, on two screens, one Consul
+line each. Read `braam/README.md`. It **assembles only**, out of three trees: braam-core's
+prebuilt `build/web/` and `build/rootfs/`, braam-apps' `emulators/simbesm/besm6.wasm`, and this
+tree's `build/kernel/unix` plus the two packs. Missing any of them is a `message(STATUS)` and no
+target, never an error — an ordinary `make` here must not want a wasm toolchain, which is also
+why `web` is **not in `ALL`**. Braam's init runs `/etc/init` if the boot archive carries one,
+which is how the page starts `/bin/besm6` rather than a shell; the second canvas says
+`shell: false`, without which the Braam shell there would hold the keys `tty26` needs. The
+three BESM-6 files go to `/pkg/share/besm6`, the last branch of simbesm's `find_data()`, so
+nothing in the simulator changes. `ctest -L web` boots the assembled site headlessly under
+braam-core's harness and **skips** when `make web` has not been run.
 
 **`scripts/usr.manifest`** is the second: the manual, the headers, the toolchain and
 `/usr/lib` as `usr3100.disk`, 788 blocks that were on the root until it existed. **The pack's
