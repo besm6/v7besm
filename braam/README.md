@@ -7,7 +7,7 @@ inside the tab, and what you write to them stays there.
 
 ```sh
 make web            # assemble it into build/web/
-make serve          # ...and serve it at http://localhost:8080/
+make serve          # ...and open a browser at http://localhost:4199/
 ```
 
 ## What you are looking at

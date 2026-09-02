@@ -117,11 +117,8 @@ add_custom_target(web
 # to build them.
 add_dependencies(web kernel rootimg usrimg)
 
-add_custom_target(serve
-    COMMAND ${PYTHON3} -m http.server --directory ${WEB_OUT} 8080
-    DEPENDS web
-    USES_TERMINAL
-    COMMENT "Serving ${WEB_OUT} at http://localhost:8080/")
+# `make serve' at the top of the tree serves ${WEB_OUT} -- scripts/serve.py, no
+# target here.
 
 #
 # The end-to-end test: the site, booted headless under braam-core's own system

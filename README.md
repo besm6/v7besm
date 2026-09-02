@@ -73,7 +73,7 @@ is the program above, ready to build.
 
 The same Unix runs as a **website**, on two screens: the operator's Consul and the machine's
 second one, with a `login:` on each once it is multi-user. `make web` assembles it into
-`build/web/` and `make serve` puts it on `http://localhost:8080/`; it needs
+`build/web/` and `make serve` opens a browser at `http://localhost:4199/`; it needs
 [Braam](https://braamix.github.io) and its simulator built beside this tree, and
 [braam/README.md](braam/README.md) is the whole account.
 

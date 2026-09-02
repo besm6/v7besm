@@ -31,7 +31,7 @@ make test       # build unit tests without running them
 make run        # run the whole suite via ctest — every label, kernel SIMH tests included
 make install    # install b6* tools, include/, and the archives into ~/.local
 make web        # assemble the website into build/web/ (braam/, NOT part of `all')
-make serve      # ...and serve it at http://localhost:8080/
+make serve      # ...and open a browser at it (scripts/serve.py, port 4199)
 make clean; make debug; make    # reconfigure as Debug (default RelWithDebInfo)
 ```
 

@@ -8,7 +8,7 @@
 #
 # make web   -- assemble the website into build/web/ (braam/README.md)
 #
-# make serve -- ...and serve it at http://localhost:8080/
+# make serve -- ...and open a browser at it, http://localhost:4199/
 #
 # make clean -- remove build files
 #
@@ -27,8 +27,12 @@ run:    test
 # BESM-6 Unix in a browser tab.  Needs braam-core and braam-apps built beside
 # this tree; braam/CMakeLists.txt says what it looks for and says so when it is
 # not there.
-web serve: build
+web:    build
 	$(MAKE) -Cbuild $@
+
+# Not a CMake target: nothing about serving a directory needs to be configured.
+serve:  web
+	python3 scripts/serve.py build/web
 
 install: all
 	@prefix=$$( [ -d "$$HOME/.local" ] && echo "$$HOME/.local" || echo /usr/local ); \
