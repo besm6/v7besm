@@ -50,7 +50,9 @@ stty(1), tty(4), exec(2)
 ## DIAGNOSTICS
 
 Zero is returned if the call was successful; -1 if the file descriptor does not refer to the
-kind of file for which it was intended.
+kind of file for which it was intended. *Errno* is `ENOTTY` when the descriptor is not a
+character special file at all, and also when it is one whose driver implements no *ioctl*:
+memory, disk and drum answer nothing. Which is what makes isatty(3) truthful.
 
 ## BUGS
 
@@ -72,7 +74,8 @@ in six bytes: exactly one word, no pad.
 **Note:** *ioctl*, *stty* and *gtty* are real under b6sim as well as under the kernel. b6sim
 translates between **struct sgttyb** and the host terminal's settings, so a program that clears
 ECHO or asks for RAW gets what it asked for and a program that asks whether it is on a terminal
-is told the truth. Two differences remain, and both are the machine underneath rather than the
+is told the truth. The kernel now agrees with it there: `/dev/null` and the raw disks reported
+themselves as terminals until their `cdevsw` rows began refusing. Two differences remain, and both are the machine underneath rather than the
 simulation: the console this kernel drives is ECHO|CRMOD|XTABS where a host terminal is
 whatever the user left it, and *sg_ispeed*/*sg_ospeed* read back **B0** on the kernel - a
 Consul-254 has no baud rate - where b6sim reports what the host line really runs at. A program

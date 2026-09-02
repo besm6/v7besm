@@ -175,8 +175,11 @@ void nullrw(dev_t dev)
 {
 }
 
-void nullioctl(dev_t dev, int cmd, caddr_t addr, int flag)
+// The cdevsw ioctl of a character device that is no terminal.  gtty(2) is the whole of
+// isatty(3), so a no-op here made /dev/null a terminal -- and did until this existed.
+void nottyioctl(dev_t dev, int cmd, caddr_t addr, int flag)
 {
+    u.u_error = ENOTTY;
 }
 
 void nulldstop(struct tty *tp)

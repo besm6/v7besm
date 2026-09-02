@@ -75,6 +75,9 @@ int main(void)
     ok("/dev/null opens", null >= 0);
     ok("a read of it is at EOF", read(null, kbuf, sizeof kbuf) == 0);
     ok("a write of it is swallowed whole", write(null, kbuf, 30) == 30);
+    // The mem row's ioctl refuses (nottyioctl); a no-op made this a terminal.  What runs
+    // the check is kernel/test/multi.ini stage 24, this program being staged only.
+    ok("it is not a terminal", isatty(null) == 0);
     close(null);
 
     // /dev/kmem -- minor 1.  Byte offsets, so word W is at W * NBPW.

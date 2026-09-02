@@ -42,12 +42,15 @@ void mbread(dev_t), mbwrite(dev_t);
 // Row 0 carries BOTH Consul typewriters -- minor 0 is /dev/console (and /dev/tty0),
 // minor 1 is /dev/tty1 -- so dev/sc.c is the only terminal driver here and there is
 // no separate major for the second line.  See its header for why one driver.
+//
+// Rows 1, 3 and 4 have no ioctl of their own: nottyioctl, since a no-op that succeeded
+// would make isatty(3) true on /dev/null.
 struct cdevsw cdevsw[] = {
-    { scopen, scclose, scread, scwrite, scioctl, nulldstop, sc },      // console = 0
-    { nullopen, nullclose, mmread, mmwrite, nullioctl, nulldstop, 0 }, // mem = 1
-    { syopen, nullclose, syread, sywrite, sysioctl, nulldstop, 0 },    // tty = 2
-    { mdopen, nullclose, mdread, mdwrite, nullioctl, nulldstop, 0 },   // md = 3
-    { mbopen, nullclose, mbread, mbwrite, nullioctl, nulldstop, 0 },   // mb = 4
+    { scopen, scclose, scread, scwrite, scioctl, nulldstop, sc },       // console = 0
+    { nullopen, nullclose, mmread, mmwrite, nottyioctl, nulldstop, 0 }, // mem = 1
+    { syopen, nullclose, syread, sywrite, sysioctl, nulldstop, 0 },     // tty = 2
+    { mdopen, nullclose, mdread, mdwrite, nottyioctl, nulldstop, 0 },   // md = 3
+    { mbopen, nullclose, mbread, mbwrite, nottyioctl, nulldstop, 0 },   // mb = 4
     {},
 };
 

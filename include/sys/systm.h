@@ -206,7 +206,7 @@ void chroot(void);
 void nullopen(dev_t, int);
 void nullclose(dev_t, int);
 void nullrw(dev_t);
-void nullioctl(dev_t, int, caddr_t, int);
+void nottyioctl(dev_t, int, caddr_t, int); // ENOTTY: a character device that is no terminal
 int suser(void);
 int compress(time_t t);
 void writei(struct inode *ip);

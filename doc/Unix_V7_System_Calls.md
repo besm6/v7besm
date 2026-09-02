@@ -103,7 +103,7 @@ return a value in `r12` as well as the accumulator.
 | 28 | `int fstat(int fd, struct stat *buf)` | `fstat` → `stat1` — [sys3.c](../kernel/sys3.c) | The same for an open descriptor; on a pipe the reported size is what is still unread. |
 | 41 | `int dup(int fd)`, `int dup2(int fd, int fd2)` | `dup` — [sys3.c](../kernel/sys3.c) | Duplicate a descriptor onto the lowest free one, or — with bit `0100` set in the first argument — onto `fd2`, closing whatever was there. Always a two-argument call; see [§4](#4-where-this-kernel-differs-from-v7). |
 | 42 | `int pipe(int fildes[2])` | `pipe` — [pipe.c](../kernel/pipe.c) | Allocate an inode on `pipedev` and two file entries over it. Returns the read descriptor in the accumulator and the write one as the **second result**; libc's `pipe.S` stores both through the caller's array. |
-| 54 | `int ioctl(int fd, int req, char *argp)` | `ioctl` — [dev/tty.c](../kernel/dev/tty.c) | Device control. `FIOCLEX`/`FIONCLEX` are handled in the kernel proper; everything else goes to the driver's `d_ioctl`. `ENOTTY` unless the descriptor is a character device. |
+| 54 | `int ioctl(int fd, int req, char *argp)` | `ioctl` — [dev/tty.c](../kernel/dev/tty.c) | Device control. `FIOCLEX`/`FIONCLEX` are handled in the kernel proper; everything else goes to the driver's `d_ioctl`. `ENOTTY` unless the descriptor is a character device *and* its driver implements the command — the memory, disk and drum rows implement none, so `isatty(3)` is false on `/dev/null` and on a raw disk. |
 | 31 | `int stty(int fd, struct sgttyb *buf)` | `stty` — [dev/tty.c](../kernel/dev/tty.c) | The obsolete terminal-set call, implemented as `ioctl(fd, TIOCSETP, buf)`. |
 | 32 | `int gtty(int fd, struct sgttyb *buf)` | `gtty` — [dev/tty.c](../kernel/dev/tty.c) | Likewise `ioctl(fd, TIOCGETP, buf)`. |
 
@@ -284,7 +284,9 @@ These are the facts a reader cannot get from a v7 manual page.
 - **`ioctl` and `stty`/`gtty` reach only what the drivers implement** —
   [kernel/dev/](../kernel/dev/) has the two Consul typewriters (`sc`), `sy`, memory, drum and disk.
   A `TIOC*` command outside the set `ttioccomm()` implements gets `ENOTTY`: a Consul has no line
-  speed and no modem control behind the rest of them.
+  speed and no modem control behind the rest of them. So does *any* command to memory, disk or
+  drum, whose `cdevsw` rows take `nottyioctl` ([kernel/subr.c](../kernel/subr.c)) — those devices
+  have no ioctl at all, and a row that succeeded would make `isatty(3)` true on `/dev/null`.
 
 `b6sim` implements the same set at user level, but not identically: `mount`, `umount`, `ptrace`,
 `profil`, `acct` and `phys` are refused with `EPERM`, and `ioctl` and `lock` are accepted

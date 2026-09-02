@@ -179,8 +179,10 @@ what the section above reports:
 - `man ls nosuch` exits 1 at the terminal and 0 with the standard output redirected, which is
   the exec in the fallback path and is in BUGS.
 
-One thing that bit during that run and is not this program's: `isatty(1)` is **true on
-`/dev/null`**, because `nullioctl()` ([`../../kernel/subr.c`](../../kernel/subr.c)) reports no
-error and `gtty(2)` is the whole of `isatty(3)`. So `man ls >/dev/null` pages to a terminal that
-is not there and waits for a keystroke — as it did with the `| more` tail, and as anything else
-on this system that tests `isatty` does.
+One thing that bit during that run was not this program's, and is now fixed in the kernel:
+`man ls >/dev/null` paged to a terminal that was not there and waited for a keystroke. `isatty(1)`
+was **true on `/dev/null`** — `gtty(2)` is the whole of `isatty(3)`, and the `cdevsw` rows for
+memory, disk and drum named a `d_ioctl` that quietly succeeded. They name `nottyioctl()`
+([`../../kernel/subr.c`](../../kernel/subr.c)) now; `kernel/test/multi.ini` stage 24 is what holds
+them to it. `cat page | more >/dev/null` hung the same way, so the `| more` tail this program used
+to append did too.
