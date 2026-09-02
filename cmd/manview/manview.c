@@ -1,18 +1,18 @@
 //
 // manview -- format a manual page in the dialect ../../doc/Manual_Page_Format.md describes.
 //
-//      manview [ -p ] [ -m ] [ -w cols ] [ file ... ]
+//      manview [ -p ] [ -m ] [ -P ] [ -w cols ] [ file ... ]
 //
 // Task C25a (../README.md), and the thing man(1) has been arranged around since C25b: the one
 // FORMATTER line in ../man/man.c is what puts this program between a page and the pager.
 //
-// ATTRIBUTES ARE ON BY DEFAULT AND ARE NOT CONDITIONED ON isatty(2), which is the one
-// decision here that looks wrong until the pipeline is written out.  man builds
-// `manview page | /bin/more' and hands it to system(3), so this program's standard output
-// is a PIPE whenever a human is reading -- an isatty() test would suppress colour in
-// exactly the case it is wanted and light it up in none.  A caller who wants clean bytes
-// says -p, and `man - page' is the page source itself, which is what that flag was defined
-// for in C25b and is why it survives this program's arrival.
+// A PAGER OF ITS OWN, for a terminal only -- $PAGER, or /bin/more.  Under man standard
+// output is the pipe man built, so startpager() does nothing there and nothing pages twice.
+//
+// ATTRIBUTES ARE ON BY DEFAULT AND ARE NOT CONDITIONED ON isatty(2).  isatty() decides the
+// PAGER and never the colour: standard output is a pipe whenever a human is reading, man's
+// or this program's own, so testing it over the attributes would suppress colour in exactly
+// the case it is wanted.  A caller who wants clean bytes says -p.
 //
 // ONE BACK END, and it is ANSI.  Section 10 of the format calls backspace overstrike the
 // default and the fallback -- that is nroff's world, and ../col/col.c exists to undo it.
@@ -20,28 +20,94 @@
 // ../more and ../novi already write hard-coded ANSI/VT100 and so does this.  -p is the
 // fallback here, and it is a better one: it is legible in a file.
 //
-// THREE THINGS ARE NOT HERE and each is a decision.  No -h/HTML back end: there is no
-// browser on a BESM-6 and one output is what this disk has room for.  No pager of its own:
-// /bin/more is on the image and man already pipes into it.  And no width from the
-// terminal: there is no TIOCGWINSZ in this kernel and no winsize to ask for, so -w is how
-// a caller says what it knows.  What it says is the width of the TERMINAL: render.c leaves
-// the rightmost column empty and fills the text to one less.
+// TWO THINGS ARE NOT HERE.  No -h/HTML back end: no browser on a BESM-6, and one output is
+// what this disk has room for.  And no width asked of the terminal: this kernel has no
+// TIOCGWINSZ, so -w and $COLUMNS -- more(1)'s own second source -- are how it is said.  What
+// they say is the width of the TERMINAL: render.c leaves the rightmost column empty.
 //
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/wait.h>
+#include <unistd.h>
 
 #include "manview.h"
 
-static int plain; // -p: no escape sequences at all
-static int mono;  // -m: attributes, no colour
-static int width = DEFWIDTH;
+#define DEFPAGER "/bin/more" // ../man/man.c's DEFPAGER, and for its reasons
+
+static int plain;   // -p: no escape sequences at all
+static int mono;    // -m: attributes, no colour
+static int nopager; // -P: write to standard output even if it is a terminal
+static int wset;    // -w was given, so $COLUMNS is not consulted
+static int width;
 static int status;
+static int pagerpid = -1;
 
 static void usage(void)
 {
-    fputs("usage: manview [-p] [-m] [-w cols] [file ...]\n", stderr);
+    fputs("usage: manview [-p] [-m] [-P] [-w cols] [file ...]\n", stderr);
     exit(1);
+}
+
+//
+// Put a pager between this program and the terminal.  Called once, before any output; any
+// failure leaves pagerpid at -1 and the output on the terminal unpaged.
+//
+static void startpager(void)
+{
+    char *pager;
+    int p[2];
+
+    if (nopager || !isatty(1))
+        return;
+    pager = getenv("PAGER");
+    if (pager == 0 || *pager == '\0')
+        pager = DEFPAGER;
+    if (pipe(p) < 0)
+        return;
+
+    // The fork comes BEFORE the dup2: the child must inherit descriptor 1 still naming the
+    // terminal, which is what more(1) tests for a screen.  Its keystrokes come off
+    // descriptor 2, so its standard input is all there is to replace.
+    fflush(stdout);
+    pagerpid = fork();
+    if (pagerpid < 0) {
+        close(p[0]);
+        close(p[1]);
+        return;
+    }
+    if (pagerpid == 0) {
+        close(p[1]);
+        dup2(p[0], 0);
+        close(p[0]);
+        execlp(pager, pager, (char *)0);
+        perror(pager); // the parent is about to die of SIGPIPE; say why
+        _exit(1);
+    }
+    close(p[0]);
+    dup2(p[1], 1);
+    close(p[1]);
+
+    // system(3)'s shape: in the parent only, and after the fork so the child kept the
+    // defaults.  SIGPIPE keeps its default too -- `q' ends this program on the next write.
+    signal(SIGINT, SIG_IGN);
+    signal(SIGQUIT, SIG_IGN);
+}
+
+//
+// The last write, either way.  fclose() is the flush and the pager's end-of-file in one,
+// and the wait holds this program up until the reader is done with the screen.
+//
+static void endpager(void)
+{
+    if (pagerpid < 0) {
+        fflush(stdout);
+        return;
+    }
+    fclose(stdout);
+    while (wait((int *)0) > 0)
+        ;
 }
 
 //
@@ -70,6 +136,8 @@ static int options(int argc, char **argv)
                 plain++;
             } else if (ch == 'm') {
                 mono++;
+            } else if (ch == 'P') {
+                nopager++;
             } else if (ch == 'w') {
                 // The rest of the cluster if there is one, else the next argument.
                 if (p[1] != '\0')
@@ -78,6 +146,7 @@ static int options(int argc, char **argv)
                     width = atoi(argv[i]);
                 else
                     usage();
+                wset++;
                 break;
             } else {
                 usage();
@@ -96,18 +165,27 @@ static void one(FILE *fp, const char *path)
 int main(int argc, char **argv)
 {
     FILE *fp;
+    char *p;
     int i, n;
 
     i = options(argc, argv);
+    if (!wset) {
+        p = getenv("COLUMNS");
+        if (p != 0)
+            width = atoi(p);
+        if (width <= 0)
+            width = DEFWIDTH;
+    }
     if (width < MINWIDTH)
         width = MINWIDTH;
     if (width > MAXWIDTH)
         width = MAXWIDTH;
     out_setup(width, plain, mono);
+    startpager();
 
     if (i >= argc) {
         one(stdin, "-");
-        fflush(stdout);
+        endpager();
         return status;
     }
 
@@ -132,6 +210,6 @@ int main(int argc, char **argv)
         one(fp, argv[i]);
         fclose(fp);
     }
-    fflush(stdout);
+    endpager();
     return status;
 }

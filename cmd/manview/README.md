@@ -72,11 +72,12 @@ over-long word still go past it, as they already went past 80.
 
 **Attributes are on by default and are not conditioned on `isatty(2)`.** This looks wrong until
 the pipeline is written out. `man` builds `manview page | /bin/more` and hands it to `system(3)`,
-so this program's standard output is a **pipe** whenever a human is reading; an `isatty()` test
-would suppress colour in exactly the case it is wanted and light it up in none. `-p` is the
-plain form, and `man - page` is the page source with no formatter at all — which is the meaning
-[`../man/README.md`](../man/README.md) gave `-` in C25b precisely so that it would survive this
-program's arrival.
+and this program forks a pager of its own for a terminal, so its standard output is a **pipe**
+whenever a human is reading; an `isatty()` test over the attributes would suppress colour in
+exactly the case it is wanted and light it up in none. `isatty()` picks the pager and nothing
+else. `-p` is the plain form, and `man - page` is the page source with no formatter at all —
+which is the meaning [`../man/README.md`](../man/README.md) gave `-` in C25b precisely so that it
+would survive this program's arrival.
 
 **One back end, and it is ANSI.** §10 calls backspace overstrike the default and the fallback;
 that is nroff's world, and [`../col/col.c`](../col/col.c) exists to undo it. Nothing on this
@@ -101,6 +102,44 @@ an attribute and the output cut at any line boundary leaves both halves well for
 
 `-m` keeps the three attributes and drops the colour, for a terminal that has the one and not
 the other.
+
+## The pager
+
+`manview` had none at first, on the argument that `/bin/more` is on the image and `man` already
+pipes into it. That is true of a page on the manual tree and of nothing else: a page is written
+before it is installed, and `manview draft.1.umm` at a shell put three hundred lines through the
+screen. It now forks `$PAGER`, or `/bin/more`, when `isatty(1)`, which is false under `man` — so
+nothing is paged twice — and false in a pipe or a redirection, which is what the tests are.
+
+Four things about `startpager()` that are not free choices:
+
+* **The fork comes before the `dup2`.** The child must inherit descriptor 1 still naming the
+  terminal: [`../more/more.c`](../more/more.c) reads `ioctl(fileno(stdout), TIOCGETP)` into
+  `no_tty` and a pager whose standard output were the pipe would page nothing. Only after the
+  fork does the parent put the pipe on its own descriptor 1.
+* **`more` takes its keystrokes off descriptor 2**, not its standard input — `readch()` is
+  `read(2, &c, 1)` — which is what makes a pager on the end of a pipe possible at all, and is
+  the arm `man` has been exercising since C25b. Descriptor 2 is untouched here.
+* **`SIGINT` and `SIGQUIT` are ignored in the parent only**, and after the fork so that the
+  child carried the defaults across the exec. That is `system(3)`'s shape and it is
+  [`../../lib/libc/stdio/system.c`](../../lib/libc/stdio/system.c)'s reason: an interrupt at the
+  pager's prompt is the pager's business. `more` installs its own two handlers unconditionally,
+  so an inherited `SIG_IGN` would not have survived anyway.
+* **`SIGPIPE` keeps its default**, so `q` ends this program on its next write. Catching it would
+  buy only the right to format the rest of a page into a pipe with no reader. The same signal is
+  what kills `manview` when the exec of a bad `$PAGER` fails, and the child's `perror()` before
+  `_exit` is the only reason the reason is visible.
+
+`$PAGER` is a **program** and not a command line: `execlp()` and no shell, unlike
+[`../man/man.c`](../man/man.c), which builds a string for `system(3)` and so can take a pipeline.
+The two agree on `/bin/more` as the default and on reading the variable at all.
+
+`$COLUMNS` arrived with the pager and is the same fact from the other side: `-w` is what a caller
+knows and this is what a user can say, since there is no `TIOCGWINSZ` to ask. It is `more`'s and
+`novi`'s second source, read through their `fromenv()`, and it is clamped exactly as `-w` is —
+`COLUMNS=zzz` and `COLUMNS=5` both end at a legal measure. **`cmd/sim/session.cpp`'s environment
+whitelist gained `LINES` and `COLUMNS`** for this: `b6sim` hands a guest a curated environment,
+and without them on the list the variable could not reach any of the three programs that read it.
 
 ## The corpus is the oracle, and it found four things
 
@@ -134,10 +173,10 @@ done
 
 | | const | text | data | bss | total |
 |---|---|---|---|---|---|
-| `manview` | 99 | 5,898 | 451 | 3,040 | **9,488** |
+| `manview` | 107 | 6,360 | 465 | 3,052 | **9,984** |
 
-Of the 28,672 available, and 42,969 bytes on the disk — 14 blocks, plus 3 for the page, out of
-the 204 the image had free before this. There are **187** left.
+Of the 28,672 available, and 46,458 bytes on the disk. The pager cost 496 words and one block,
+and it is a `/usr` block — `manview` is `/usr/bin` — where the build reports **1,183 free**.
 
 The bss is the design: 8,192 bytes of group buffer (1,366 words), 2,048 of line buffer, 128 line
 pointers, and ~1,030 that everything linking stdio carries. The deepest frame of this program's
@@ -149,11 +188,10 @@ shown as it stands rather than formatted.
 
 ## Testing
 
-`ctest -R cmd_manview_` runs the thirteen `b6sim` cases;
+`ctest -R cmd_manview_` runs the fourteen `b6sim` cases;
 [`test/CMakeLists.txt`](test/CMakeLists.txt) states why the fixtures are not named `*.umm` and
-why these cases can say nearly everything. That is unusual here and worth stating plainly:
-`manview` is a filter with no system call but `open`, `read` and `write` — no environment, no
-terminal, no fork — so there is nothing in it that only the booted kernel can reach.
+why these cases can say nearly everything. Everything but the pager is `open`, `read` and
+`write`, and there is nothing in *that* the booted kernel is needed for.
 
 The one thing asserted elsewhere is the **wiring**, and it is section 21 of
 `kernel/test/filters.sh`: `man ls` really forks `/bin/sh -c "/usr/bin/manview /usr/man/man1/ls.1"`
@@ -161,9 +199,18 @@ there, and the oracle is `manview` run on the same file by hand rather than a ch
 anything. `man - ls` is still `cmp`'d against the page file itself and is now the only
 byte-identity assertion left.
 
-`| /bin/more` has no test and that is a deferral, not an oversight — it is appended only for a
-terminal, and a terminal whose output can be diffed is `kernel/test/console`, enabled again since
-kernel task 35. [`../more/README.md`](../more/README.md)'s position, word for word.
+**The pager has no test and that is a deferral**, the same one, now doubled. Under `b6_progtest`
+the standard output is a file, so `isatty(1)` is 0 and `startpager()` returns; forcing it would
+not help either, since `b6sim` resolves an exec path on the **host** and `/bin/more` there is a
+Mach-O. `nopager` asserts the flag that turns it off and nothing asserts the fork. A terminal
+whose output can be diffed is `kernel/test/console`, enabled again since kernel task 35 —
+[`../more/README.md`](../more/README.md)'s position, word for word.
+
+What *was* done by hand, since a pty is a pty: `manview` under a pseudo-terminal with `$PAGER`
+pointed at the staged BESM-6 `/bin/more` pages a long page, prompts `--More--`, takes `q` off
+descriptor 2 and exits 0 with the colour intact; with `$PAGER` naming a host binary it draws
+`Exec format error` and dies of `SIGPIPE`, which is the failure described above; and `-P`, a
+pipe and a redirection each produce the bytes the `-p` cases already hold.
 
 **One change was made to `more(1)` for this** and it has the same problem. Its column counter
 skipped UTF-8 continuation bytes and knew nothing about `ESC`: the escape itself is below `' '`

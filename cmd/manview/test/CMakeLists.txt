@@ -13,11 +13,13 @@
 # the `noent' case below is the only one whose output could carry a build path and it names
 # a RELATIVE path for that reason.  Everything else prints the page and never its name.
 #
-# WHAT THESE CASES CAN SAY IS ALL OF IT, which is unusual here and is worth stating: manview
-# is a filter with no system call but open, read and write, no environment, no terminal and
-# no fork.  There is nothing in it that only the booted kernel can reach.  The one thing
-# asserted elsewhere is the WIRING -- that man(1) actually runs this program -- and that is
-# section 21 of kernel/test/filters.sh, where system(3) really forks a shell.
+# WHAT THESE CASES CAN SAY IS ALMOST ALL OF IT: manview is a filter, and everything but its
+# pager is open, read and write.  The pager is what they cannot reach -- these run with
+# standard output a FILE, so isatty(1) is 0 and startpager() returns, and forcing it would
+# only exec the HOST's /bin/more, b6sim resolving an exec path on the host.  `nopager' below
+# asserts the flag that turns it off; the rest is a deferral, ../README.md's.  The other
+# thing asserted elsewhere is the WIRING -- that man(1) actually runs this program -- and
+# that is section 21 of kernel/test/filters.sh, where system(3) really forks a shell.
 #
 # THE ESCAPE SEQUENCES ARE IN THE .expected FILES AS BYTES.  A case that ran -p everywhere
 # would test the parser twice and the back end never; `spans' and `plain' are deliberately
@@ -34,5 +36,6 @@ b6_progtest(manview width    DEST usr/bin/manview) # -w, and a word wider than t
 b6_progtest(manview utf8     DEST usr/bin/manview) # a column is a CHARACTER (../../README.md §11)
 b6_progtest(manview stdin    DEST usr/bin/manview) # no operand at all
 b6_progtest(manview two      DEST usr/bin/manview) # two pages in one command, as man -a gives
+b6_progtest(manview nopager  DEST usr/bin/manview) # -P, and that it changes nothing but the pager
 b6_progtest(manview noent    DEST usr/bin/manview) # perror on a relative path, and STATUS 1
 b6_progtest(manview usage    DEST usr/bin/manview) # an option that is not one

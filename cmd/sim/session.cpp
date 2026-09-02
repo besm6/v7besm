@@ -46,10 +46,13 @@
 // /usr/bin/lex: each copies a skeleton from an absolute path of the IMAGE's --
 // /usr/lib/yaccpar, /usr/lib/lex/ncform -- which under b6sim is the build machine's.
 // The rootfs_yacc_*/rootfs_lex_* agreement tests are what need them.
+//
+// LINES and COLUMNS are the screen size: this kernel has no TIOCGWINSZ, so they are the only
+// channel more(1), novi(1) and manview(1) have for it.
 static const char *const ENV_WHITELIST[] = {
     "LANG",  "LC_ALL", "TERM",      "SHELL",     "PATH",  "HOME",
     "USER",  "LOGNAME", "TMPDIR",   "EDITOR",    "PAGER", "MANPATH",
-    "MAKEFLAGS",
+    "MAKEFLAGS", "LINES",   "COLUMNS",
     "B6CPP", "B6PARSE", "B6LOWER",  "B6CODEGEN", "B6AS",  "B6LD",
     "B6YACCPAR", "B6LEXFORM",
 };
