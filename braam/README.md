@@ -112,10 +112,10 @@ copies the two disk packs *again*, into `/home/.besm6`, because a pack is
 written in place and the archive is read only. So the site costs roughly 33 MB
 of browser storage, and the Unix you leave behind is the Unix you come back to.
 
-**"start over"** at the foot of the page throws away that copy and reloads, so
-the packs are taken fresh from the archive. Nothing else is touched.
-`?fresh` in the URL does the same thing without the click. You will want it
-after a rebuild: a new archive does *not* replace disks that are already staged.
+**`?fresh`** in the URL throws that copy away before the machine starts, so the
+packs are taken fresh from the archive. Nothing else is touched. You will want
+it after a rebuild: a new archive does *not* replace disks that are already
+staged.
 
 ## What is in `build/web/`
 
