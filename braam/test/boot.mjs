@@ -123,6 +123,11 @@ want("guest", "what was typed on the second screen", { term: 1 });
 if (shown(0).includes("guest"))
     die("what was typed on the second screen reached the first as well");
 
+// No shell runs on either line, so the cursor is the simulator's to turn on.
+for (const t of [0, 1])
+    if (!H.screen(t).cursor_on)
+        die(`screen ${t} has no cursor`);
+
 // The packs are written in place, so the simulator copies them out of the
 // archive on its first run and creates the drums beside them.
 for (const [f, size] of [["root3072.disk", 8256000], ["usr3100.disk", 8256000]]) {
