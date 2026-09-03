@@ -147,7 +147,9 @@ details.
 [file magic](doc/File_Magic.md).
 
 **The simulators** — [SIMH, the full machine](doc/Simh_Simulator.md),
-[b6sim, a user-level `a.out` runner](doc/Aout_Simulator.md).
+[b6sim, a user-level `a.out` runner](doc/Aout_Simulator.md),
+[the terminal's ANSI contract](doc/ANSI_Escape_Codes.md) — every escape sequence our programs
+send and expect, for whoever implements the screen.
 
 **The kernel** — [kernel/README.md](kernel/README.md) is an article on how it works and
 [the maintainer's reference](doc/Besm6_Kernel_Reference.md) is the rest of it; alongside them,
