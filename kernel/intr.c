@@ -141,6 +141,12 @@ int spl1(void)
 // arrives it spins forever -- but at spl0, with МГРП armed and the interval timer
 // free-running at HZ, one always does.
 //
+// The увв in the loop tells a simulator this is that spin, so it can sleep the interval
+// out rather than run it: EXT_IDLE is the power-supply control register, which neither
+// the machine nor any simulator does anything with.  KEEP IT.  Nothing else says the
+// machine is idle -- the kernel is full of short read-only loops that look exactly like
+// this one from outside, so a simulator cannot tell by watching (doc/Besm6_Peripherals.md).
+//
 // The flag is also how clock() charges a tick to idle time rather than to the kernel.  It
 // has to be a flag and not a pc comparison: a pc test would have to be calibrated against
 // what the hardware saves (`tr->ret' is the raw saved IRET, and the saved pc does not name
@@ -161,7 +167,7 @@ void idle(void)
     spl0();
     idling = 1;
     while (idling)
-        ; // spin
+        __besm6_ext(EXT_IDLE, 0); // spin, saying so
     splx(s);
 }
 

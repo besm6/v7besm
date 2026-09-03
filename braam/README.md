@@ -40,6 +40,13 @@ the boot archive carries a file called `/etc/init` holding one line,
 start the simulator, the simulator loads the BESM-6 Unix kernel, and the kernel
 brings up a shell of its own. You never see a Braam prompt.
 
+**A tab sitting at a prompt costs nothing.** The BESM-6 has no wait-for-interrupt,
+so `idle()` in [kernel/intr.c](../kernel/intr.c) spins — and says it is spinning,
+with an `увв` to a register the machine does nothing with. The simulator sleeps
+that interval out instead of running it, so the page drops from a whole core to
+about 2 % of one, while the machine's clock keeps telling the right time.
+simbesm's README, "Idling", is the account.
+
 ## What to type
 
 The machine comes up the way a real one did — in **single-user mode**, with one

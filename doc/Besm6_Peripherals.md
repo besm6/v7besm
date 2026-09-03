@@ -196,7 +196,7 @@ This is the real I/O instruction. `cmd_033()` at [besm6_cpu.c:595](https://githu
 | `0141` | Tape formatting | `mg_format()` | Bits 1–2: formatting mode. |
 | `0142` | simulate ПРП interrupts | — | **Unimplemented.** |
 | `0143` | Serial multiplexor | `mux_send()` | Bits 1–16: a syllable (line number + character). |
-| `0147` | power-supply control | — | No observable effect; **falls through** to `0177`. |
+| `0147` | power-supply control | — | No observable effect; **falls through** to `0177`. Our idle hint — see below. |
 | `0150`, `0151` | Card reader 1 / 2 | `vu_control()` | Bits 1–4: command. |
 | `0153` | Clear the terminal interface | `mux_clear()` | Ignored. |
 | `0154`, `0155` | Card punch 1 / 2 — motor | `pi_control()` | Bits 1 and 4 (`ACC & 011`): run, cull. |
@@ -997,6 +997,12 @@ The **табло ГПВЦ СО АН СССР** — the display board at the Novo
 24-bit lamp panel at **`033 0177`** (write) and **`033 4177`** (read). The simulator keeps the
 value but displays nothing. Address `033 0147` (the power-supply control register, which has no
 observable effect) deliberately falls through to it.
+
+That absence of effect is why **`033 0147` is this kernel's idle hint**. `idle()`
+(`kernel/intr.c`) writes it from inside its spin, and a simulator that recognises it sleeps
+the interval out rather than executing the spin — simbesm does its own, SIMH calls
+`sim_idle()` on it under `set cpu idle`. Any simulator that does not is unaffected: the write
+lands on the табло and nothing reads it. `EXT_IDLE` in `<sys/besm6dev.h>` is the name.
 
 ---
 

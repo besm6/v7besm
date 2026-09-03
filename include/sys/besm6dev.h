@@ -49,6 +49,10 @@
 #define EXT_CONS1_RD  04174         // Consul 1: read the typed character
 #define EXT_CONS2_RD  04175         // Consul 2: read the typed character
 
+// The power-supply control register: writing it has no observable effect on the machine,
+// which is why a simulator may read it as "the guest is idling" -- see idle() in kernel/intr.c.
+#define EXT_IDLE 0147
+
 // Bits of ГРП, the main interrupt register.  An external interrupt (vector 0501)
 // fires while GRP & MGRP is non-zero and the PSW does not block interrupts.
 // The values need the U suffix: bit 42 and up do not fit in a signed int, which
