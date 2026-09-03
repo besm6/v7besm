@@ -58,6 +58,15 @@ FetchContent_Declare(
 set(BUILD_GMOCK OFF CACHE BOOL "Builds the googlemock subproject" FORCE)
 set(INSTALL_GTEST OFF CACHE BOOL "Enable installation of googletest" FORCE)
 FetchContent_MakeAvailable(googletest)
+
+# Apple clang searches /usr/local/include ahead of every -isystem directory, so a
+# Homebrew googletest installed there shadows the headers fetched above while the
+# link still uses our library -- a signature mismatch that only shows up at link
+# time.  Hand our include directories out as -I, which is searched first.
+foreach(gtest_target IN ITEMS gtest gtest_main)
+    set_property(TARGET ${gtest_target} PROPERTY INTERFACE_SYSTEM_INCLUDE_DIRECTORIES "")
+endforeach()
+
 include(GoogleTest)
 enable_testing()
 

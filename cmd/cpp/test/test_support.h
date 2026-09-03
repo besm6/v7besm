@@ -65,20 +65,20 @@ protected:
 
     // Assert that preprocessing `source` succeeds and its normalized output
     // equals `expected` (also normalized, so callers can write natural spacing).
-    ::testing::AssertionResult TokensAre(const std::string& source,
-                                         const std::string& expected,
-                                         const std::vector<std::string>& extraArgs = {},
-                                         const std::vector<AuxFile>& aux = {});
+    static ::testing::AssertionResult TokensAre(const std::string& source,
+                                                const std::string& expected,
+                                                const std::vector<std::string>& extraArgs = {},
+                                                const std::vector<AuxFile>& aux = {});
 
     // Assert that preprocessing succeeds (exit 0), ignoring the output.
-    ::testing::AssertionResult Succeeds(const std::string& source,
-                                        const std::vector<std::string>& extraArgs = {},
-                                        const std::vector<AuxFile>& aux = {});
+    static ::testing::AssertionResult Succeeds(const std::string& source,
+                                               const std::vector<std::string>& extraArgs = {},
+                                               const std::vector<AuxFile>& aux = {});
 
     // Assert that a constraint/error is diagnosed: run in strict mode and
     // require a nonzero exit (a conformant tool must at least diagnose; strict
     // mode makes the mandated diagnostic fatal so we can check it portably).
-    ::testing::AssertionResult Diagnoses(const std::string& source,
-                                         const std::vector<std::string>& extraArgs = {},
-                                         const std::vector<AuxFile>& aux = {});
+    static ::testing::AssertionResult Diagnoses(const std::string& source,
+                                                const std::vector<std::string>& extraArgs = {},
+                                                const std::vector<AuxFile>& aux = {});
 };

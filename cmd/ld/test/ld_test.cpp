@@ -621,6 +621,7 @@ TEST(Link, ShortRefRelocatedIntoTopEighth)
     static char a0[] = "ld";
     static char a1[] = "-T076000";
     static char a2[] = "-o";
+    // cppcheck-suppress constVariable ; argv below hands ld_link writable char *
     std::string names[] = { image, ofile };
     char *argv[] = { a0, a1, a2, &names[0][0], &names[1][0], nullptr };
     ASSERT_EQ(ld_link(5, argv), 0);

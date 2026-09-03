@@ -479,11 +479,13 @@ class KernelModel : public ::testing::Test {
 protected:
     static Fixture *fx;
 
+    // cppcheck-suppress duplInheritedMember ; the gtest hook is meant to hide Test's
     static void SetUpTestSuite()
     {
         if (!fx)
             fx = new Fixture();
     }
+    // cppcheck-suppress duplInheritedMember ; likewise
     static void TearDownTestSuite()
     {
         delete fx;

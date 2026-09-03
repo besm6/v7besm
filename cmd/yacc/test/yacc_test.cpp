@@ -353,9 +353,9 @@ TEST_P(GrammarTest, Generates)
 INSTANTIATE_TEST_SUITE_P(Ported, GrammarTest, ::testing::ValuesIn(kGrammars),
                          [](const ::testing::TestParamInfo<GrammarCase> &i) {
                              std::string n = i.param.path;
-                             for (char &c : n)
-                                 if (!isalnum((unsigned char)c))
-                                     c = '_';
+                             std::replace_if(
+                                 n.begin(), n.end(),
+                                 [](char c) { return !isalnum((unsigned char)c); }, '_');
                              return n;
                          });
 
