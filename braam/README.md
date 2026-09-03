@@ -40,6 +40,12 @@ the boot archive carries a file called `/etc/init` holding one line,
 start the simulator, the simulator loads the BESM-6 Unix kernel, and the kernel
 brings up a shell of its own. You never see a Braam prompt.
 
+That file is also what buys the quiet start. A Braam that boots into its own
+shell reports what it found — the browser, the machine, the store, the archive
+it unpacked — and an archive naming a program of its own gets none of it: the
+screen is that program's. What is left above the simulator is one line saying
+braam booted at all, and `cat /proc/host` in a Braam shell still has the rest.
+
 **A tab sitting at a prompt costs nothing.** The BESM-6 has no wait-for-interrupt,
 so `idle()` in [kernel/intr.c](../kernel/intr.c) spins — and says it is spinning,
 with an `увв` to a register the machine does nothing with. The simulator sleeps
@@ -147,7 +153,7 @@ And inside `rootfs.zip`:
 | `bin/*` | braam-core | Braam's own programs — `sh`, `ls`, `edit`, … |
 | `bin/besm6` | braam-apps `emulators/simbesm` | the BESM-6 simulator |
 | `etc/init` | `braam/rootfs/etc/init` | one line: `/bin/besm6` |
-| `etc/motd` | `braam/rootfs/etc/motd` | what the tab prints before the machine starts |
+| `etc/motd` | `braam/rootfs/etc/motd` | empty, so the tab prints no greeting |
 | `pkg/share/besm6/unix` | `build/kernel/unix` | the BESM-6 Unix kernel |
 | `pkg/share/besm6/root3072.disk` | `build/kernel/test/` | the root pack, mounted on `/` |
 | `pkg/share/besm6/usr3100.disk` | `build/kernel/test/` | the `/usr` pack, mounted by `/etc/rc` |

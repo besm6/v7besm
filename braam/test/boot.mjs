@@ -89,6 +89,12 @@ want("BESM-6 Simulator", "/etc/init to start the simulator");
 if (shown(0).includes("$ "))
     die("a Braam shell prompt came up in front of the simulator");
 
+// And braam says only that it booted: naming a program in /etc/init withholds
+// its report of the host, which /proc/host still answers.
+for (const line of ["browser:", "store:   OPFS", "unpacked "])
+    if (shown(0).includes(line))
+        die(`braam printed "${line}" in front of the simulator`);
+
 // main() sized memory and mounted the root, so the kernel loaded off the
 // archive and md00 is attached -- without it the boot panics in iinit().
 want("phys mem  = 3072 kbytes", "startup()");
