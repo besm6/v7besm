@@ -6,6 +6,11 @@ the smallest addressable thing, its own instruction set and its own floating-poi
 boots, it runs multi-user, and it runs on the
 [SIMH](https://github.com/besm6/simh/tree/master/BESM6/) hardware simulator.
 
+[![Launch Unix on BESM-6](doc/launch.svg)](https://www.besm6.org/unix/)
+
+**[www.besm6.org/unix/](https://www.besm6.org/unix/) — the whole system in a browser tab, on two
+screens, with nothing to install.**
+
 ## You can program this machine again
 
 That is the point of it. The BESM-6 never ran Unix, the last of the hardware was scrapped
@@ -71,8 +76,9 @@ is the program above, ready to build.
 
 ### ...or in a browser tab
 
-The same Unix runs as a **website**, on two screens: the operator's Consul and the machine's
-second one, with a `login:` on each once it is multi-user. `make web` assembles it into
+The same Unix runs as a **website** at [www.besm6.org/unix/](https://www.besm6.org/unix/), on two
+screens: the operator's Consul and the machine's second one, with a `login:` on each once it is
+multi-user. `make web` assembles it into
 `build/web/` and `make serve` opens a browser at `http://localhost:4199/`; it needs
 [Braam](https://braamix.github.io) and its simulator built beside this tree, and
 [braam/README.md](braam/README.md) is the whole account.
