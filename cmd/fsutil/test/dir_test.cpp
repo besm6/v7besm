@@ -238,9 +238,9 @@ TEST(Dir, LongNamesTruncateAndCollide)
     dir::enter(dp, a, 30);
 
     // Stored truncated ...
-    DirEntry e;
-    ASSERT_TRUE(dir::get(dp, 2, e));
-    EXPECT_STREQ(e.name, "abcdefghijklmnopqr");
+    DirEntry ent;
+    ASSERT_TRUE(dir::get(dp, 2, ent));
+    EXPECT_STREQ(ent.name, "abcdefghijklmnopqr");
 
     // ... and therefore the two names collide.
     EXPECT_EQ(dir::lookup(dp, b), 30) << "18 characters is the whole name";

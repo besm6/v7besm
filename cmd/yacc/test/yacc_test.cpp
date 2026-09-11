@@ -308,13 +308,15 @@ TEST_F(YaccTest, MissingSkeletonNamesThePathItTried)
 // Grammars -- the seven this yacc exists to compile
 // ---------------------------------------------------------------------------
 
-namespace {
-
+// External linkage: a TEST_P parameter type from an anonymous namespace makes
+// gtest's ParameterizedTestFactory<> a subobject-linkage error.
 struct GrammarCase {
     const char *path;    // relative to cmd/
     int shift_reduce;    // conflicts summary() reports
     int reduce_reduce;
 };
+
+namespace {
 
 // Measured, not guessed.  A number moving means the generator or the grammar did.
 const GrammarCase kGrammars[] = {

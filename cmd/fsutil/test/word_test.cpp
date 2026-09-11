@@ -65,7 +65,7 @@ TEST(Word, PackChars)
     EXPECT_EQ(pack_chars("", 6), 0ULL);
 
     // A word is filled left to right: 'a' is the MOST significant byte.
-    EXPECT_EQ(pack_chars("a", 6) >> 40, 'a');
+    EXPECT_EQ(pack_chars("a", 6) >> 40, (unsigned)'a');
 }
 
 TEST(Word, UnpackChars)
