@@ -283,7 +283,7 @@ static int compare(const void *p1, const void *p2)
         if (d > 0)
             rez = 1;
         else if (d == 0)
-            rez = 0;
+            rez = strcmp(s1->n_name, s2->n_name); // qsort is unstable
         else
             rez = -1;
     } else {
