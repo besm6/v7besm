@@ -42,10 +42,12 @@ cp "$srcdir/a.txt" "$srcdir/b.txt" diffdir/
 cd diffdir
 
 # 1.  THE APPLY ORACLE.  Forty generated pairs; every ed script the guest writes must turn A
-#     into B byte for byte.
+#     into B byte for byte.  Without a host ed(1) it is skipped, and so is the test (77).
 mkdir -p sub
 seed=1
 n=0
+noed=
+command -v ed >/dev/null 2>&1 || { noed=1; seed=41; echo "cmd_diff_files: no host ed(1), apply oracle skipped"; }
 while [ $seed -le 40 ]; do
     awk -v s=$seed 'BEGIN {
         srand(s); w["0"]="alpha"; w["1"]="beta"; w["2"]="gamma"; w["3"]="привет"
@@ -81,7 +83,7 @@ while [ $seed -le 40 ]; do
     seed=$((seed + 1))
     rm -f A B
 done
-echo "cmd_diff_files: $n ed scripts applied cleanly"
+[ -n "$noed" ] || echo "cmd_diff_files: $n ed scripts applied cleanly"
 
 # 2.  A DIRECTORY ARGUMENT: `diff dir file' is `diff dir/file file'.
 mkdir -p d
@@ -136,3 +138,4 @@ cmp /dev/null out5.txt
 
 echo "cmd_diff_files: a directory argument names the file inside it, and /usr/lib/diffh runs"
 echo "                with diff's own flag word"
+[ -z "$noed" ] || exit 77

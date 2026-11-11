@@ -71,7 +71,7 @@ if(B6SIM)
         COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/run-diff-test.sh
                 ${B6SIM} ${B6_ROOTFS}/bin/diff ${CMAKE_CURRENT_SOURCE_DIR}
         WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
-    set_tests_properties(cmd_diff_files PROPERTIES LABELS cmd)
+    set_tests_properties(cmd_diff_files PROPERTIES LABELS cmd SKIP_RETURN_CODE 77)
     if(TARGET build_tests AND TARGET b6prog_diff AND TARGET b6prog_diffh)
         add_dependencies(build_tests b6prog_diff b6prog_diffh)
     endif()
