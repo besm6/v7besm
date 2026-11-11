@@ -246,7 +246,7 @@ int yylex(void)
 					case '%':
 						lgate();
 						fprintf(fout,"# define YYNEWLINE %d\n",ctable['\n']);
-						fprintf(fout,"int yylex(void)\n{\nint nstr; extern int yyprevious;\n");
+						fprintf(fout,"extern int yyprevious;\nint yylex(void)\n{\nint nstr;\n");
 						sectbegin = TRUE;
 						name = (int *)myalloc(treesize,sizeof(*name));
 						left = (int *)myalloc(treesize,sizeof(*left));

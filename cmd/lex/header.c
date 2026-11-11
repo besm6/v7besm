@@ -66,7 +66,7 @@ void phead2(void)
     fprintf(fout, "while((nstr = yylook()) >= 0)\n");
     fprintf(fout, "yyfussy: switch(nstr){\n");
     fprintf(fout, "case 0:\n");
-    fprintf(fout, "if(yywrap()) return(0); break;\n");
+    fprintf(fout, "if(yywrap()) return(0);\nbreak;\n");
 }
 
 void ptail(void)
