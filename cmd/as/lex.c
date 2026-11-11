@@ -308,7 +308,7 @@ static void read_bit_number(int c)
     // than depending on how wide the shifted type happens to be.
     if (c >= 24)
         as.intval = (((uword_t)1 << (c - 24)) << 24) & WORD_MASK;
-    else if (c >= 0)
+    else
         as.intval = (uword_t)1 << c;
 }
 
