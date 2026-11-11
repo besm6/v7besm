@@ -73,7 +73,7 @@ int main(int argc, char **argv)
         fprintf(stderr, "ttyhost: bind %d: %s\n", port, strerror(errno));
         return 1;
     }
-    if (listen(srv, 1) < 0) {
+    if (listen(srv, 4) < 0) {
         perror("ttyhost: listen");
         return 1;
     }
@@ -91,34 +91,47 @@ int main(int argc, char **argv)
     tv.tv_usec = 0;
     setsockopt(srv, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
 
-    int conn = accept(srv, NULL, NULL);
-    if (conn < 0) {
-        fprintf(stderr, "ttyhost: no connection within %d s: %s\n", timeout, strerror(errno));
-        return 1;
-    }
-    close(srv);
-    setsockopt(conn, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
-
     FILE *out = fopen(outfile, "wb");
     if (!out) {
         fprintf(stderr, "ttyhost: %s: %s\n", outfile, strerror(errno));
         return 1;
     }
+
+    /* A connection that closes before sending a byte is SIMH's probe of the Connect=
+     * destination (tmxr_open_master()): drop it and accept the next. */
+    int conn;
+    size_t total = 0;
     for (;;) {
-        char buf[4096];
-        ssize_t n = read(conn, buf, sizeof(buf));
-        if (n == 0) /* the simulator quit and closed the line */
-            break;
-        if (n < 0) {
+        conn = accept(srv, NULL, NULL);
+        if (conn < 0) {
             if (errno == EINTR)
                 continue;
-            fprintf(stderr, "ttyhost: read: %s\n", strerror(errno));
+            fprintf(stderr, "ttyhost: no connection within %d s: %s\n", timeout, strerror(errno));
             fclose(out);
             return 1;
         }
-        fwrite(buf, 1, (size_t)n, out);
-        fflush(out);
+        setsockopt(conn, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+        for (;;) {
+            char buf[4096];
+            ssize_t n = read(conn, buf, sizeof(buf));
+            if (n == 0) /* the simulator quit and closed the line */
+                break;
+            if (n < 0) {
+                if (errno == EINTR)
+                    continue;
+                fprintf(stderr, "ttyhost: read: %s\n", strerror(errno));
+                fclose(out);
+                return 1;
+            }
+            total += (size_t)n;
+            fwrite(buf, 1, (size_t)n, out);
+            fflush(out);
+        }
+        if (total > 0)
+            break;
+        close(conn);
     }
+    close(srv);
     fclose(out);
     close(conn);
     return 0;
