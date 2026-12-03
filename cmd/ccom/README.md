@@ -92,10 +92,10 @@ reaches it off r1; the others pay a `utc`, in some 400 places.
 
 | Unit | Text | Arena while compiling it |
 |---|--:|--:|
-| `lex` | 1,020 | 5,090 |
-| `out` | 1,151 | 4,118 |
-| `expr` | 1,465 | 5,066 |
-| `work` | 7,046 | 6,376 |
+| `lex` | 1,011 | 4,980 |
+| `out` | 1,148 | 4,018 |
+| `expr` | 1,465 | 4,966 |
+| `work` | 7,047 | 6,276 |
 
 `work` is still the largest by far: what is nested in `programme` shares its locals, and would have to
 be hoisted to file scope before it could move. Two names had to change on becoming shared, `strLen` and
@@ -210,7 +210,7 @@ are found through a hash of 128; long names moved into the symbol table, 180 wor
 initialized data are written out as they are read. The levers left are the symbol table (833 words), the
 error texts (550) and hoisting routines out of `programme`.
 
-The stack, a separate 4,096 words, reaches 2,086 while compiling `work` (`test/stack.sh`), and about the
+The stack, a separate 4,096 words, reaches 2,075 while compiling `work` (`test/stack.sh`), and about the
 same for twenty nested parentheses. `test/frames.py` lists the frames and the recursive cycles.
 
 ## Names
