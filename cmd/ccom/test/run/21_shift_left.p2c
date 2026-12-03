@@ -1,0 +1,8 @@
+/*=k9,l0*/
+//
+int a, b;
+void main(int argc, char **argv) {
+    a = 5;
+    b = a << 2;  // 5 * 4 = 20
+    printf(" 5 << 2 = %017o\n", b);
+}

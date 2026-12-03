@@ -1,0 +1,7 @@
+/*=k9,l0*/
+
+int words[8];
+
+void main(int argc, char **argv) {
+    printf("RESULT %d\n", sizeof(words));
+}

@@ -1,0 +1,55 @@
+/*=k9,l0*/
+//
+// This machine has one integer but not one multiply.  'unsigned' is a type of
+// its own for that reason alone: a product with an unsigned operand takes the
+// multiply the m- mode takes, and says so in its own type, so a chain of them
+// stays unsigned.  Nothing else propagates -- '(a + 1) * 3' is signed even for
+// unsigned a -- and a cast reaches what that misses.
+//
+// What the two multiplies do differently only shows where a product overflows,
+// which is undefined; what is tested here is that the unsigned one computes
+// what it should in range, and that 'unsigned' is an integer in every other
+// way -- it assigns to and from int, compares, indexes, prints and passes as a
+// parameter, because typeCheck holds any two non-enum scalars compatible.
+//
+// A U-suffixed literal is unsigned -- decimal, octal and hex alike -- and
+// serves as an array bound like any other integer.
+int           tbl[0xAU];
+unsigned      a, b, c;
+unsigned int  d;
+unsigned long long int e;
+int           s;
+//
+typedef __packed struct { unsigned:6 lo; int:40 hi; } bits;
+bits w;
+//
+unsigned twice(unsigned v) { return v * 2; }
+int      half(unsigned v)  { return v / 2; }
+//
+void main(int argc, char **argv) {
+    // In range, the unsigned product is the product.
+    a = 1000;  b = 1000;  c = 3;
+    printf(" MUL   %10d%8d%8d\n", (a * b), (a * c), (b * 7));
+    // The result carries, so a chain stays unsigned end to end.
+    printf(" CHAIN %12d%12d\n", (a * b * c), (a * c * b));
+    // A cast reaches an expression whose type is not unsigned already.
+    s = 1000;
+    printf(" CAST  %10d%8d\n", ((unsigned)s * 1000), ((unsigned)(s + 1) * 2));
+    // A 'U' suffix says the digits fill the word, so such a literal is
+    // unsigned and carries the multiply with it -- decimal and octal alike.
+    printf(" LIT   %10d%10d%10d%10d\n", (s * 1000U), (1000U * s), (s * 01750U), (s * 0x3E8U));
+    // The suffix says how to multiply, not what the digits are worth.
+    printf(" VALUE %5d%5d%5d%5d\n", 0xFFU, 0xFF, 0377U, 255U);
+    // Every spelling is the one integer, and they assign both ways.
+    d = 7;  e = d + 1;  s = e;  a = s;
+    printf(" MIX   %3d%3d%3d%3d%3d%3d\n", d, e, s, a, sizeof(d), sizeof(e));
+    // An integer in every other way.
+    printf(" INT   %3d%4d%3d%3d\n", (!a), abs(a), (a > 5), (a == 8));
+    // 'unsigned:6' is the bit-field 'int:6' is.
+    w.lo = 63;  w.hi = 5;
+    printf(" BITS  %3d%3d%3d\n", (int)w.lo, (int)w.hi, sizeof(w));
+    // A parameter and a result.
+    printf(" CALL  %4d%4d%4d\n", twice(21), half(21), twice(a));
+    tbl[0] = 1;  tbl[9] = 2;
+    printf(" BOUND %3d%3d%3d%3d\n", tbl[0], tbl[9], sizeof(tbl), 3U);
+}

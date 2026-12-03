@@ -1,0 +1,11 @@
+packed int:<bits> tests arspan=12
+OK size tag=8 words=2
+OK size tag=16 words=4
+OK size tag=24 words=6
+OK size tag=32 words=12
+OK size tag=40 words=12
+OK int:8 rw guards
+OK int:16 rw guards
+OK int:24 rw guards
+OK int:1 dense 48 x 1 bit
+done

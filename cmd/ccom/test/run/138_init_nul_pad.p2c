@@ -1,0 +1,57 @@
+/*=k9,l0*/
+//
+// A string initializer fills the words its length needs and pads the last of
+// them with NUL.  An array declared longer than its string therefore reads as
+// a C string: the padding is the terminator, so strlen and puts stop on it
+// instead of running off the end into whatever follows.
+//
+// The terminator is part of a literal's length, so a string constant is one
+// character longer than it is written.  That costs a word only where the
+// characters fill the last word exactly and the terminator has nowhere else
+// to go; anywhere else it lands in padding that was there already.
+//
+// A declared array is not a literal and carries no terminator of its own, so
+// one exactly the size of its string has no room for one and the initializer
+// drops it, as C does.  Such an array is exactly its characters, and nothing
+// terminates it.
+//
+int strlen(char *) assembler;
+void putstr(char *) assembler;
+//
+__packed char part[6]  = "ABC";
+__packed char hole[14] = "ABCDEF\0HIJKLM";
+__packed char full[12] = "ABCDEFGHIJKL";
+// Exactly its string: the terminator does not fit and is dropped, and the
+// scalar behind it must not be touched by the word that would have held one.
+__packed char snug[6]  = "ABCDEF";
+int guard = 4242;
+int i;
+//
+void putln() assembler;
+void putchar(char) assembler;
+void main(int argc, char **argv) {
+    // The padding is NUL, and it is inside the array.
+    printf(" PART ");
+    for (i = 0; i < 6; i = i + 1)  printf("%4d", (int)part[i]);
+    printf("  SIZEOF%3d\n", sizeof(part));
+    printf(" HOLE ");
+    for (i = 0; i < 14; i = i + 1) printf("%4d", (int)hole[i]);
+    putln();
+    printf(" FULL ");
+    for (i = 0; i < 12; i = i + 1) printf("%4d", (int)full[i]);
+    printf("  SIZEOF%3d\n", sizeof(full));
+    // strlen and puts stop at the first NUL, wherever it came from.
+    printf(" STRLEN%3d%3d%3d\n", strlen(part), strlen(hole), strlen(hole + 7));
+    // Its six characters, and the scalar no dropped terminator reached.
+    printf(" SNUG ");
+    for (i = 0; i < 6; i = i + 1)  printf("%4d", (int)snug[i]);
+    printf("  GUARD%6d\n", guard);
+    // A literal's own length counts the terminator; only a string that fills
+    // its last word exactly pays a word for it.
+    printf(" SZ%3d%3d%3d%3d%3d\n", sizeof("ABC"), sizeof("ABCDE"), sizeof("ABCDEF"),
+           sizeof("ABCDEFG"), sizeof("ABCDEFGHIJKL"));
+    printf(" P ");
+    putchar('[');  putstr(part);      putchar(']');
+    putchar('[');  putstr(hole);      putchar(']');
+    putchar('[');  putstr(hole + 7);  printf("]\n");
+}

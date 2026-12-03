@@ -1,0 +1,24 @@
+/*=k9,l0*/
+//
+// A string constant and a declared packed char array index the same way,
+// from zero -- but they are not the same type.  A literal carries a NUL
+// terminator that its type counts, so "ABCDEF" is seven characters and needs
+// two words where the declared alfa holds its six in one.
+typedef __packed char alfa[6];
+alfa a = "ABCDEF";
+char s[6];
+int i;
+
+void main(int argc, char **argv) {
+    s[0] = 'A';
+    s[5] = 'F';
+
+    printf(" ALFA %c %c SIZE %d %d\n", a[0], a[5], sizeof(a), sizeof("ABCDEF"));
+
+    i = 0;
+    printf(" VAR %c", a[i]);
+    i = 5;
+    printf(" %c\n", a[i]);
+
+    printf(" CHAR %c %c SIZE %d\n", s[0], s[5], sizeof(s));
+}

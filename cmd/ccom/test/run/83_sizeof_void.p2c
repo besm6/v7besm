@@ -1,0 +1,52 @@
+/*=k9,l0*/
+//
+// sizeof takes a type name -- a type-spec and an abstract declarator, the same
+// pair a cast takes -- so a pointer, a pointer to a routine and an array are
+// named where they are used rather than through a typedef standing in for
+// them.  sizeof(void) is 1, as in GNU C, and a pointer is one word whatever it
+// addresses.  offsetof reads the same type name ahead of its field, and
+// sizeof still takes an expression when what follows is not a type.
+//
+// A sizeof is a constant, so it may stand in any constant expression: a const
+// value, an array bound, an enumerator, and a field's bound inside a record
+// body -- which is where the lookup has to leave field scope to find the type
+// at all.
+//
+// A routine named without an argument list is a function designator worth its
+// entry address, so sizeof of one is the size of that address, a word, the
+// same as sizeof of a variable holding it.
+//
+typedef void *anyptr;
+typedef struct { int a, b, c; } three;
+typedef int trip[3];
+const int N = sizeof(three);
+typedef enum { p = sizeof(three), q } sizes;
+typedef struct {
+    int x[sizeof(three) + 1];
+    int y[N + 1];
+} outer;
+outer o;
+int a[sizeof(outer)];
+three r;
+int i;
+int (*fp)(int);
+//
+int twice(int n) {
+    return n + n;
+}
+//
+void main(int argc, char **argv) {
+    printf(" PLAIN %d %d %d\n", sizeof(void), sizeof(int), sizeof(char));
+    printf(" PTR   %d %d %d %d\n", sizeof(anyptr), sizeof(char *), sizeof(int **),
+           sizeof(int (*)(int)));
+    printf(" ARRAY %d %d %d\n", sizeof(trip), sizeof(int[4]), sizeof(three));
+    printf(" EXPR  %d %d\n", sizeof(r), sizeof(i));
+    printf(" ROUT  %d %d %d\n", sizeof(twice), sizeof(fp), sizeof(twice(1)));
+    printf(" OFF   %d %d %d\n", offsetof(three, a), offsetof(three, b), offsetof(three, c));
+    o.x[3]  =  9;
+    o.y[3]  =  4;
+    a[sizeof(outer) - 1]  =  5;
+    printf(" CONST %d %d %d\n", N, (int)p, (int)q);
+    printf(" FIELD %d %d %d\n", sizeof(outer), o.x[3], o.y[3]);
+    printf(" BOUND %d %d\n", sizeof(a), a[sizeof(outer) - 1]);
+}

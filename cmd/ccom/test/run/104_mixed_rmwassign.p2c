@@ -1,0 +1,66 @@
+/*=k9,l0*/
+//
+// Mixed-type operands, where the two sides of an operator have different
+// types and it therefore matters which one the type checker is looking at.
+// A binary operator and an op-assign reach the same builders, so both
+// spellings of every mixture appear here: an integer added to a real must
+// widen to a real either way, a real compared with an integer must widen
+// through areTypesCompatible, and a bit operation on a char and an int must
+// keep printing as a number.
+//
+float f;
+int i, n;
+char c;
+int s;
+int has(int, int) assembler;
+//
+void main(int argc, char **argv) {
+    // Binary arithmetic, both operand orders.
+    f  =  10.0;
+    i  =  3;
+    n  =  f + i;
+    printf(" BINL  %4d\n", n);
+    n  =  i + f;
+    printf(" BINR  %4d\n", n);
+    n  =  f - i;
+    printf(" BINS  %4d\n", n);
+    n  =  i - f;
+    printf(" BINT  %4d\n", n);
+    n  =  f * i;
+    printf(" BINM  %4d\n", n);
+    // The same mixtures as op-assign: a real lvalue and an integer right
+    // operand.  The right operand is the one that has to widen.
+    f  =  10.0;
+    f  +=  i;
+    n  =  f;
+    printf(" PLEQ  %4d\n", n);
+    f  =  10.0;
+    f  -=  i;
+    n  =  f;
+    printf(" MIEQ  %4d\n", n);
+    f  =  10.0;
+    f  *=  i;
+    n  =  f;
+    printf(" MUEQ  %4d\n", n);
+    // A fraction survives, so this is real arithmetic and not integer.
+    f  =  2.5;
+    f  +=  i;
+    n  =  f * 2;
+    printf(" FRAC  %4d\n", n);
+    // An integer lvalue with a real right operand, in the spelling that
+    // holds both conversions: the lvalue's own value widens on the way in,
+    // and the result narrows at the store.
+    n  =  10;
+    n  =  n + f;
+    printf(" INTL  %4d\n", n);
+    // A real compared with an integer, both orders.
+    f  =  2.5;
+    i  =  3;
+    printf(" REL   %2d%2d%2d%2d\n", (f < i), (i < f), (f > i), (f == i));
+    // A bit operation on a char and an int prints as a number.
+    c  =  'A';
+    printf(" BIT   %4d%4c\n", (c | 8), (8 | c));
+    // Explicit set membership: the set is the first argument.
+    i  =  2;
+    printf(" IN    %2d%2d\n", has([1,2,3], i), has([4,5], i));
+}

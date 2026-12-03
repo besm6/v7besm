@@ -1,0 +1,5 @@
+/*=k9,l0*/
+// The definition's parameter list must agree with the declaration's.
+int f(int a);
+int f(char a) { return 1; }
+void main(int argc, char **argv) { printf("%d\n", f(1)); }

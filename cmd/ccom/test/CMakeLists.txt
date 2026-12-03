@@ -1,0 +1,32 @@
+# The tests of b6ccom: each case is a ctest named ccom_<case>, label `ccom'.
+# Added from the top level, below the libruntime.a guard.
+set(KINC ${CMAKE_SOURCE_DIR}/include)
+file(GLOB KHDRS ${KINC}/*.h ${KINC}/sys/*.h)
+
+b6_obj(_o1 ${CMAKE_CURRENT_SOURCE_DIR}/support.c)
+b6_obj(_o2 ${CMAKE_CURRENT_SOURCE_DIR}/mixed.c)
+set(_support ${CMAKE_CURRENT_BINARY_DIR}/libsupport.a)
+add_custom_command(OUTPUT ${_support}
+    COMMAND ${B6AR} cr libsupport.a support.o mixed.o
+    COMMAND ${B6RANLIB} libsupport.a
+    DEPENDS ${_o1} ${_o2}
+    WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
+    COMMENT "b6ar libsupport.a" VERBATIM)
+add_custom_target(ccom_support ALL DEPENDS ${_support})
+if(TARGET build_tests)
+    add_dependencies(build_tests ccom_support b6ccom libccom)
+endif()
+
+file(GLOB _cases CONFIGURE_DEPENDS
+    ${CMAKE_CURRENT_SOURCE_DIR}/run/*.p2c ${CMAKE_CURRENT_SOURCE_DIR}/bad/*.p2c)
+foreach(_c ${_cases})
+    get_filename_component(_n ${_c} NAME_WE)
+    string(REGEX REPLACE "\\.p2c$" "" _stem ${_c})
+    add_test(NAME ccom_${_n}
+        COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/run1.sh
+                $<TARGET_FILE:b6ccom> ${B6AS} ${B6LD} ${B6SIM}
+                ${CMAKE_BINARY_DIR}/lib/libc/crt0.o ${_support}
+                "${CMAKE_BINARY_DIR}/cmd/ccom/lib/libccom.a -L${CMAKE_BINARY_DIR}/lib/libc -lc ${B6RUNTIME_LIB}"
+                ${_stem})
+    set_tests_properties(ccom_${_n} PROPERTIES LABELS ccom)
+endforeach()

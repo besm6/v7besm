@@ -1,0 +1,13 @@
+/*=l0*/
+//
+typedef int *intptr;
+intptr p, q;
+int n;
+void main(int argc, char **argv) {
+    p = MALLOC(1);
+    *p = 42;
+    n = 2;
+    q = MALLOC(n);
+    *q = 99;
+    printf("p=%d q=%d\n", *p, *q);
+}

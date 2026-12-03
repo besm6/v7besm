@@ -1,0 +1,6 @@
+ setjmp returned 0
+ middle: calling inner
+ inner: about to longjmp
+ setjmp returned 1
+ main: resumed via longjmp
+ done

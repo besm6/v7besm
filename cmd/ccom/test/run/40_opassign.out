@@ -1,0 +1,11 @@
+ add 13
+ sub 12
+ mul 24
+ div 6
+ mod 2
+ or  10
+ and 8
+ xor 13
+ shl 52
+ shr 26
+ arr 107

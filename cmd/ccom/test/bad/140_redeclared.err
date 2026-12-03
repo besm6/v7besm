@@ -1,0 +1,10 @@
+Error 2: Identifier already defined 
+   13  int dup;
+^^^^^         0
+Error 2: Identifier already defined 
+   18  int alias;
+^^^^^           0
+Error 2: Identifier already defined 
+   23      int ok;
+^^^^^            0
+ IN 26 LINES 3 ERRORS

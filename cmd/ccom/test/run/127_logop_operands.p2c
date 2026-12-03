@@ -1,0 +1,48 @@
+/*=k9,l0*/
+//
+// && and || short-circuit by branching on each operand in turn, so each
+// operand is a condition in its own right: it needs only to be branchable
+// (the kind test), not to be type-compatible with the other one, and each
+// carries the same two omega obligations a branch does -- its load must
+// survive the peephole, and a value that did not come from a load needs the
+// AEX.  A and B are the omega cases; D, E and F were rejected outright before
+// the kind test, F because a packed int:N never equalled intType.
+//
+typedef void *anyptr;
+const anyptr NULL = (anyptr)0;
+typedef __packed __lsb struct { int:1 f; int:6 n; } bits;
+typedef struct { rec *nxt; int v; } rec;
+bits b;
+rec r1, r2;
+rec *p, *q;
+int i, m, n, r;
+void main(int argc, char **argv) {
+    // RMWASSIGN operand: the value is in the accumulator, omega is additive
+    i = 3; m = 1;
+    if (--i && m) r = 1; else r = 0;
+    printf(" A RMWAND  %d %d\n", r, i);
+    // the operand's load repeats the store just before it
+    m = 1; n = 3; n = n - 1;
+    if (n && m) r = 1; else r = 0;
+    printf(" B ELIDAND %d\n", r);
+    n = 2; m = 1;
+    if (n && m) r = 1; else r = 0;
+    printf(" C PLAIN   %d\n", r);
+    // two pointers
+    r1.nxt = &r2; p = &r1; q = r1.nxt;
+    if (p && q) r = 1; else r = 0;
+    printf(" D PTRAND  %d\n", r);
+    p = NULL; q = &r2;
+    if (p || q) r = 1; else r = 0;
+    printf(" E PTROR   %d\n", r);
+    // a packed field against an int -- the pair typeCheck would have refused
+    b.f = 1; b.n = 0; m = 1;
+    if (b.f && m) r = 1; else r = 0;
+    printf(" F BITAND  %d\n", r);
+    if (b.n && m) r = 1; else r = 0;
+    printf(" G BITZERO %d\n", r);
+    // short-circuit still short-circuits: n must stay 5
+    n = 5; p = NULL;
+    if (p && (n = 9)) r = 1; else r = 0;
+    printf(" H SHORT   %d %d\n", r, n);
+}

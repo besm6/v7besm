@@ -1,0 +1,28 @@
+/*=l0*/
+//
+// unpck(value, p) writes the six characters of value to the six words at p,
+// the most significant byte of value first, so unpacking a word that pck made
+// gives back the characters pck was given.  The word is the argument that
+// gets pushed and the address arrives in the accumulator, so the callee takes
+// both of them in one instruction.
+//
+int pck(int *) assembler;
+char *isostr(int) assembler;
+void unpck(int, int *) assembler;
+//
+int buf[6], lib[6];
+int u, v;
+int i, same;
+void main(int argc, char **argv) {
+    buf[0] = 'A'; buf[1] = 'B'; buf[2] = 'C';
+    buf[3] = 'D'; buf[4] = 'E'; buf[5] = 'F';
+    v = pck(&buf[0]);
+    unpck(v, &lib[0]);
+    same = 1;
+    for (i = 0; i <= 5; ++i)
+        if (lib[i] != buf[i])
+            same = 0;
+    u = pck(&lib[0]);
+    printf(" UNPCK=%s\n", isostr(u));
+    printf(" SAME =%d\n", same);
+}

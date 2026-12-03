@@ -1,0 +1,9 @@
+Error 12: Bad symbol 
+Error 12: Bad symbol 
+Error 11: Unknown identifier 
+    5      static int too_late;
+^^^^^           0   1        2
+Error 11: Unknown identifier 
+    6      too_late = ordinary;
+^^^^^              0
+ IN 7 LINES 4 ERRORS

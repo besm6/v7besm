@@ -537,20 +537,6 @@ struct Alfa {
         c ^= (*this)[i];
         val = (val ^ (uint64_t(c) << (48-8*i))) & 0xFFFFFFFFFFFFL;
     }
-    // Mimics the BESM-6 comparison exactly: the compiled sequence is
-    //   XTA a; AEX <ones>; ARX b; UZA
-    // i.e. ~a + b with the end-around carry, "less" iff the result's top bit
-    // is clear.  Written the other way round (a + ~b, top bit set) it would
-    // call every value less than itself, since a + ~a is the all-ones word.
-    // The ordering is not transitive, so a binary-search table can admit
-    // repeated literals -- and once the table fills at 500 it stops taking
-    // new ones at all, so an early disagreement with the machine snowballs.
-    bool operator<(const Alfa & x) const {
-        uint64_t tmp = (val ^ 0xFFFFFFFFFFFFL) + x.val;
-        tmp = (tmp + (tmp >> 48)) & 0xFFFFFFFFFFFFL;
-        return (tmp >> 47) == 0;
-    }
-
     std::string print() const;
 };
 
@@ -1827,6 +1813,14 @@ void convPtr(TPtr dest, ExprPtr & value)
     }
 } /* convPtr */
 
+/* A condition: of a fat pointer only the address says whether it is null. */
+ExprPtr condVal(ExprPtr e)
+{
+    if (isFatPtr(e->vt.typ))
+        return mkExpr(SETAND, IntegerType, e, mkIntLit(077777));
+    return e;
+} /* condVal */
+
 ExprPtr cpDsLval(ExprPtr e)
 {
     if (e and e->op == DEREF and
@@ -2152,24 +2146,17 @@ int64_t strToPool()
     return start;
 }
 
-bool fcstLess(const Word &left, const Word &right)
-{
-    return left.a < right.a;
-}
-
 int64_t addCurValToFCST()
 {
     int64_t ret;
     int64_t low, high, mid;
     low = 0;
-    static std::set<int64_t> lits;
     if (FcstTotal == 0) {
         ret = FcstCnt;
         FcstTotal = 1;
         constVals[0] = curVal;
         constNums[0] = FcstCnt;
         toFCST();
-        lits.insert(curVal.ii);
     } else {
         high = FcstTotal - 1;
         do {
@@ -2177,14 +2164,14 @@ int64_t addCurValToFCST()
             if (curVal.a.val == constVals[mid].a.val) {
               return constNums[mid];
             }
-            if (fcstLess(curVal, constVals[mid]))
+            if (curVal.a.val < constVals[mid].a.val)
                 high = mid - 1;
             else
                 low = mid + 1;
         } while (low <= high);
         ret = FcstCnt;
         if (FcstTotal != MAXLIT) {
-            if (fcstLess(curVal, constVals[mid]))
+            if (curVal.a.val < constVals[mid].a.val)
                 high = mid;
             else
                 high = mid + 1;
@@ -2196,9 +2183,6 @@ int64_t addCurValToFCST()
             FcstTotal = FcstTotal + 1;
             constVals[high] = curVal;
             constNums[high] = FcstCnt;
-            lits.insert(curVal.ii);
-            if (int64_t(lits.size()) != FcstTotal)
-                fprintf(stderr, "Literal divergence: %d\n", int(FcstTotal - lits.size()));
         };
         toFCST();
     }
@@ -7478,7 +7462,8 @@ void bldLogOp(Operator oper, ExprPtr leftExpr, [[maybe_unused]] bool match)
         (arg2Type.p.pk > (uint64_t)kindPtr))
         error(errNeedOtherTypesOfOperands);
     else
-        curExpr = mkExprFold(oper, BooleanType, leftExpr, curExpr);
+        curExpr = mkExprFold(oper, BooleanType, condVal(leftExpr),
+                             condVal(curExpr));
 } /* bldLogOp */
 
 void bldCondOp(ExprPtr condExpr, ExprPtr thenExpr)
@@ -7501,8 +7486,9 @@ void bldCondOp(ExprPtr condExpr, ExprPtr thenExpr)
         error(errNeedOtherTypesOfOperands);
         return;
     }
+    convPtr(resType, curExpr);
     altExpr = mkExpr(ALTERN, resType, thenExpr, curExpr);
-    curExpr = mkExpr(CONDOP, resType, condExpr, altExpr);
+    curExpr = mkExpr(CONDOP, resType, condVal(condExpr), altExpr);
 } /* bldCondOp */
 
 void parseUnaryExpression();
@@ -7837,8 +7823,8 @@ void parseUnaryExpression()
         case NOTOP: {
             if (arg1Type == BooleanType)
                 curExpr = mkUnaryFold(NOTOP, BooleanType, curExpr);
-            else if (isIntTyp(arg1Type)) {
-                curExpr = mkExpr(EQOP, BooleanType, curExpr, mkIntLit(0));
+            else if (isIntTyp(arg1Type) or arg1Type.p.pk == kindPtr) {
+                curExpr = mkExpr(EQOP, BooleanType, condVal(curExpr), mkIntLit(0));
             } else {
                 error(errNeedOtherTypesOfOperands);
                 return;
@@ -8139,6 +8125,7 @@ void forStatement()
     if (SY != SEMICOLON) {
         readNext = false;
         fullExpression();
+        curExpr = condVal(curExpr);
         jumpTarget = 0;
         (void) formOperator(BRANCH);
         leave = jumpTarget;
@@ -8417,6 +8404,7 @@ void ifWhileStatement()
     if (curExpr->vt.typ.p.pk > (uint64_t)kindPtr) {
         error(errBooleanNeeded);
     } else {
+        curExpr = condVal(curExpr);
         jumpTarget = 0;
         (void) formOperator(BRANCH);
         ifWhlTarget = jumpTarget;
@@ -8996,7 +8984,7 @@ Statement::Statement()
                     error(errBooleanNeeded);
                 } else {
                     jumpTarget = curOffset.ii;
-                    whileExpr = curExpr;
+                    whileExpr = condVal(curExpr);
                     curExpr = mkExpr(NOTOP, BooleanType, whileExpr, NULL);
                     (void) formOperator(BRANCH);
                 }

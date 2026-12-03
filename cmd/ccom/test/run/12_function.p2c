@@ -1,0 +1,11 @@
+/*=k9,l0*/
+int result;
+//
+int square(int x) {
+    return x * x;
+}
+//
+void main(int argc, char **argv) {
+    result = square(7);
+    printf("7 squared = %d\n", result);
+}

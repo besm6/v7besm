@@ -1,0 +1,13 @@
+/*=k9,l0*/
+//
+int fact(int n) {
+    if (n <= 1) {
+        return 1;
+    } else {
+        return n * fact(n - 1);
+    }
+}
+//
+void main(int argc, char **argv) {
+    printf(" 5! = %d\n", fact(5));
+}

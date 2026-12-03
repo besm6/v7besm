@@ -1,0 +1,17 @@
+/*=k9,l0*/
+//
+const int A = 1 + 2 * 3,
+          B = A + 5,
+          C = -(B - 20),
+          D = (1 << 4) | 3;
+const __packed char S[] = "HELLO ";
+int x;
+void main(int argc, char **argv) {
+    x = B;
+    printf(" A=%d\n", A);
+    printf(" B=%d\n", B);
+    printf(" C=%d\n", C);
+    printf(" D=%d\n", D);
+    printf(" X=%d\n", x);
+    printf(" S=%s\n", S);
+}

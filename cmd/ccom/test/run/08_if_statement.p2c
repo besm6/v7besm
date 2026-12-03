@@ -1,0 +1,11 @@
+/*=k9,l0*/
+//
+int x;
+void main(int argc, char **argv) {
+    x = 10;
+    if (x > 5) {
+        printf("x is greater than 5\n");
+    } else {
+        printf("x is not greater than 5\n");
+    }
+}

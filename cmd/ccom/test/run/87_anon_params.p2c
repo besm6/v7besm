@@ -1,0 +1,24 @@
+/*=k9,l0*/
+// A formal parameter's name is optional: the declarator in a parameter list
+// may be abstract ('int', 'int *', 'int [3]').  An unnamed parameter takes
+// its argument slot, so the named parameters keep their offsets, and the body
+// has no way to refer to it.
+typedef int triple[3];
+triple arr = { 11, 22, 33 };
+int cell;
+
+// Only the middle parameter is named.
+int second(int, int b, int) { return b; }
+
+// An unnamed pointer parameter.
+int two(int *) { return 2; }
+
+// An unnamed multi-word by-value parameter ahead of a named one.
+int tail(triple, int c) { return c; }
+
+void main(int argc, char **argv) {
+    cell = 5;
+    printf(" SECOND=%d\n", second(1, 2, 3));
+    printf(" TWO=%d\n", two(&cell));
+    printf(" TAIL=%d\n", tail(arr, 7));
+}

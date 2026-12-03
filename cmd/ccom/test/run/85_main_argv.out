@@ -1,0 +1,5 @@
+ARGC=4
+ARG0=85_main_argv
+ARG1=foo
+ARG2=bar
+ARG3=baz

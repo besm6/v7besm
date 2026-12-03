@@ -1,0 +1,21 @@
+/*=k9,l0*/
+//
+void later();
+//
+void ping() {
+    printf("PING\n");
+}
+//
+int answer() {
+    return 42;
+}
+//
+void later() {
+    printf("LATER\n");
+}
+//
+void main(int argc, char **argv) {
+    ping();
+    printf("ANSWER=%d\n", answer());
+    later();
+}

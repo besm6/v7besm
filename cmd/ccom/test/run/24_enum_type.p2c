@@ -1,0 +1,10 @@
+/*=k9,l0*/
+//
+typedef enum { RED, GREEN, BLUE } color;
+color c;
+void main(int argc, char **argv) {
+    c = GREEN;
+    if (c == GREEN) {
+        printf("Color is GREEN\n");
+    }
+}

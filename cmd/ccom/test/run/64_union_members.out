@@ -1,0 +1,4 @@
+union i = 42
+sizeof union = 1
+overlap: tag=3 a=99 b=99
+sizeof tagged = 2

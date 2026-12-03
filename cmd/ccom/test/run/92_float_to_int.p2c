@@ -1,0 +1,59 @@
+/*=k9,l0*/
+//
+// Assigning a real to an integer converts, the way the retired standard
+// function TRUNC did.  The same conversion applies to an actual passed by
+// value to an integer formal and to a returned value; the widening
+// direction (integer to real) is accepted in all three places too.
+// Truncation goes toward zero, in the libc helper C/TR.  TRUNC and ROUND
+// are both gone as standard functions, so the names are ordinary
+// identifiers now; rounding belongs in a library routine.
+float r;
+int i, trunc, round;
+
+int takeInt(int n) {
+    return n;
+}
+
+float takeReal(float x) {
+    return x;
+}
+
+int retInt(float x) {
+    return x;
+}
+
+float retReal(int n) {
+    return n;
+}
+
+void main(int argc, char **argv) {
+    r = 3.75;
+    i = r;
+    printf(" POS=%d\n", i);
+    r = -3.75;
+    i = r;
+    printf(" NEG=%d\n", i);
+    // Constant reals fold at construction; the folded value must agree
+    // with what the run-time conversion above produces.
+    i = 3.75;
+    printf(" CPOS=%d\n", i);
+    i = -3.75;
+    printf(" CNEG=%d\n", i);
+    printf(" ARGC=%d\n", takeInt(6.25));
+    r = 6.25;
+    printf(" ARGV=%d\n", takeInt(r));
+    printf(" RET=%d\n", retInt(9.75));
+    // Widening: integer actual, integer returned, integer assigned.
+    r = takeReal(4);
+    printf(" WARG=%6.2f\n", r);
+    r = retReal(7);
+    printf(" WRET=%6.2f\n", r);
+    i = 5;
+    r = i;
+    printf(" WASN=%6.2f\n", r);
+    // Neither TRUNC nor ROUND is a standard function, so both spellings
+    // are plain identifiers.
+    trunc = 42;
+    round = 17;
+    printf(" NAME=%d %d\n", trunc, round);
+}

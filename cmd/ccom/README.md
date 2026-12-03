@@ -9,6 +9,7 @@ compiles on v7 itself, with output that uses this tree's C ABI and links with `l
 | `ccom.cc` | **`b6ccom`**, the host cross-compiler: P2C source in, `b6as` text out |
 | `work.p2c`, `workmain.p2c` | the self-hosted compiler; still the Dubna original, not yet ported |
 | `lib/` | `libccom.a`, the support library |
+| `test/` | the tests, below |
 
 ## State
 
@@ -132,3 +133,29 @@ on arithmetic. What settles it is everything already compiled: `libc.a`, the `ar
 and each pointer held in memory are fat, and a flat index could be converted at a call but not inside
 a `char **` or a `FILE`. `p + n` and `p - q` above are the stock `b$padd` and `b$pdiff`, and can be
 improved; `c$inc`, `c$dec` and `c$cmp` in `lib/ptr.s` already replace theirs.
+
+A null pointer may or may not carry the marker, since turning a thin null into a fat one sets it.
+Conditions and comparisons with 0 therefore look only at the address, as `b6cc`'s do. A `char` in a
+word of its own, not packed, is the word's *last* byte, so `&c` has offset code 0.
+
+## Tests
+
+`ctest -L ccom` (they are part of `make run`). Each case under `test/run/` is compiled, assembled,
+linked, run under `b6sim` and compared with its `.out` exactly; each under `test/bad/` must be
+refused with exactly its `.err`. `UPDATE=1 ctest -L ccom` rewrites what is expected.
+
+Most came from P2C's own suite. Their results were compared with the originals', and what differs is
+libc's `printf` (zero padding, `%e`, no `%a`, `%t` or upper-case conversions), `puts` ending the line,
+and variadic actuals being evaluated left to right. `ascii`, `charptr`, `mixed` and `longjmp_regs`
+are new. `mixed` is the test against `b6cc`: calls and callbacks both ways, varargs, `double`, `char *`
+and a `qsort` comparison routine. `support.c` stands in for the routines of the Pascal runtime.
+
+Left out:
+
+| Tests | Why |
+|---|---|
+| 49, 54, 55, 57, 61, 62, 63, 65, 73, 74, 75, 86, 96 | Pascal files: FCBs and the predeclared `stdin`, `stdout` |
+| 45 | the listing |
+| 58 | plants values in the frame registers; `longjmp_regs` replaces it |
+| 91, 128 | `strtol` and `free` with P2C's arguments |
+| 154 | P2C's `printf` conversions |

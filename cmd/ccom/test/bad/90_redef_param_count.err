@@ -1,0 +1,4 @@
+Error 41: No comma or parenthesis, or too few args 
+    4  int g(int a) { return a; }
+^^^^^             0
+ IN 5 LINES 1 ERRORS

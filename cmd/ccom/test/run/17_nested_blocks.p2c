@@ -1,0 +1,16 @@
+/*=k9,l0*/
+//
+int x;
+void main(int argc, char **argv) {
+    x = 1;
+    printf("Outer: x = %d\n", x);
+    {
+        x = x + 10;
+        printf("Inner: x = %d\n", x);
+        {
+            x = x + 100;
+            printf("Inner-inner: x = %d\n", x);
+        }
+    };
+    printf("Outer again: x = %d\n", x);
+}

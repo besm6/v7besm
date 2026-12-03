@@ -1,0 +1,6 @@
+// Every printable character is itself, in strings and in constants.
+void main() {
+    printf("!#$&'()*+,-./0123456789:;=?@%%\n");
+    printf("ABCXYZ[]^_`abcxyz{|}~<>\\ \"|\n");
+    printf("%c%c%c%c%c%c%c\n", '~', '{', '`', '^', '_', '|', '#');
+}

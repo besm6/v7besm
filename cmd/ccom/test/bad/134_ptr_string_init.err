@@ -1,0 +1,14 @@
+Error 6: Missing constant 
+   22  int *ip = &x;
+^^^^^              0
+Error 6: Missing constant 
+   28  char *cp = "ABC";
+^^^^^                 0
+Error 6: Missing constant 
+   29  char *wide = "ABCDEFG";
+^^^^^                       0
+Error 6: Missing constant 
+Error 6: Missing constant 
+   30  char *tab[2] = { "AB", "CD" };
+^^^^^                      0     1
+ IN 35 LINES 5 ERRORS

@@ -1,0 +1,104 @@
+/*=k9,l0*/
+//
+// A formal wider than a word claims one argument slot per word, and the call
+// site pushes the struct's own words into them -- passed by value in the
+// literal sense.  What the callee's signature laid out and what the call site
+// emits have to agree, so the cases worth pinning are the ends of the list: a
+// struct alone in it, a struct last (its final word is the one that rides in
+// the accumulator rather than being pushed), a struct first with the pushes
+// behind it, and two structs side by side.
+//
+// From loopArgSz words up the call site stops loading word by word and hands
+// the streaming to C/LNGPAR, so the same positions are walked again at a
+// width well past the threshold: the two shapes have to answer alike.
+//
+typedef struct { int a, b; } pair;
+typedef struct { int p, q, r, s, t; } five;
+typedef struct { pair inner; int z; } outer;
+typedef struct { int a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12; } wide;
+typedef int (*pairfn)(pair);
+//
+// Declared ahead of their definitions: the declaration settles the frame
+// layout, and the definition restates the list onto the same slots.
+int mixed(pair m, int k, five f);
+void show(pair m);
+//
+// A struct as the only formal: one formal, yet more than one argument slot.
+int only(pair m)          { return m.a * 10 + m.b; }
+int last(int k, pair m)   { return k * 100 + m.a * 10 + m.b; }
+int first(pair m, int k)  { return m.a * 100 + m.b * 10 + k; }
+int two(pair m, pair n)   { return m.a * 1000 + m.b * 100 + n.a * 10 + n.b; }
+int big(five f)           { return f.p + f.q * 2 + f.r * 3 + f.s * 4 + f.t * 5; }
+//
+int mixed(pair m, int k, five f) {
+    return m.a + m.b * 2 + k * 3 + f.p * 4 + f.t * 5;
+}
+//
+// A procedure, whose frame starts one word below a function's.
+void show(pair m) { printf(" SHOW %d %d\n", m.a, m.b); }
+//
+// A value parameter is the callee's own copy: writing it must not reach the
+// caller's variable.
+int bump(pair m) { m.a = m.a + 100; return m.a * 10 + m.b; }
+//
+// A struct formal handed on to another routine, and used through recursion.
+int passon(pair m) { return only(m) + 2000; }
+//
+// Twelve words, past loopArgSz, so C/LNGPAR streams these.  The weights are
+// all distinct, so a dropped, duplicated or misordered word shows up.
+int wsum(wide w) {
+    return w.a1 + w.a2*2 + w.a3*3 + w.a4*4 + w.a5*5 + w.a6*6 +
+           w.a7*7 + w.a8*8 + w.a9*9 + w.a10*10 + w.a11*11 + w.a12*12;
+}
+//
+// A wide formal handed on to another wide call, from a frame slot this time.
+int wfirst(wide w, int k)         { return wsum(w) + k * 1000; }
+int wlast(int k, wide w)          { return wsum(w) + k * 10000; }
+int wmid(int j, wide w, int k)    { return j * 100000 + wsum(w) + k * 1000; }
+int wtwo(wide v, wide w) {
+    return v.a1 * 100000 + v.a12 * 1000 + w.a1 * 100 + w.a12;
+}
+//
+int deep(pair m, int n) {
+    if (n == 0)
+        return m.a * 10 + m.b;
+    m.a = m.a + 1;
+    return deep(m, n - 1);
+}
+//
+pair g2;
+pair h2;
+pair arr[2];
+five g5;
+outer o;
+wide gw;
+pairfn fp;
+//
+void main(int argc, char **argv) {
+    g2.a = 3;   g2.b = 4;
+    h2.a = 5;   h2.b = 6;
+    g5.p = 1;   g5.q = 2;   g5.r = 3;   g5.s = 4;   g5.t = 5;
+    arr[0].a = 8;   arr[0].b = 9;
+    arr[1].a = 1;   arr[1].b = 2;
+    o.inner.a = 7;  o.inner.b = 0;  o.z = 99;
+    gw.a1 = 1;  gw.a2 = 2;  gw.a3 = 3;  gw.a4 = 4;
+    gw.a5 = 5;  gw.a6 = 6;  gw.a7 = 7;  gw.a8 = 8;
+    gw.a9 = 9;  gw.a10 = 10;  gw.a11 = 11;  gw.a12 = 12;
+    printf(" ONLY %d LAST %d\n", only(g2), last(7, g2));
+    printf(" FIRST %d TWO %d\n", first(g2, 7), two(g2, h2));
+    printf(" BIG %d MIXED %d\n", big(g5), mixed(g2, 7, g5));
+    show(g2);
+    printf(" BUMP %d KEPT %d\n", bump(g2), g2.a);
+    printf(" PASSON %d DEEP %d\n", passon(g2), deep(g2, 3));
+    // The words come from an address that is not a variable's own.
+    printf(" ELT %d MEMB %d\n", only(arr[1]), only(o.inner));
+    // Two calls in one expression, the inner one marshalling as well.
+    printf(" NEST %d\n", (two(g2, h2) + only(arr[0])));
+    // And one through a pointer, whose slots come from the routine type.
+    fp = only;
+    printf(" PTR %d Z %d\n", fp(h2), o.z);
+    // Past the threshold: the same positions, streamed by C/LNGPAR.
+    printf(" WSUM %d WFIRST %d\n", wsum(gw), wfirst(gw, 7));
+    printf(" WLAST %d WMID %d\n", wlast(7, gw), wmid(2, gw, 7));
+    printf(" WTWO %d\n", wtwo(gw, gw));
+}

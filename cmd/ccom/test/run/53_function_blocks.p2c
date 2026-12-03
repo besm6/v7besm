@@ -1,0 +1,20 @@
+/*=k9,l0*/
+//
+int outer(int base) {
+    const int bias = 3;
+    typedef int *pint;
+    int total;
+    pint slot;
+    int addbias(int x) {
+    int f[30];
+        return x + bias;
+    }
+    *slot = 0;
+    slot = &total;
+    *slot = addbias(base);
+    return total;
+}
+//
+void main(int argc, char **argv) {
+    printf("blocks %d\n", outer(5));
+}

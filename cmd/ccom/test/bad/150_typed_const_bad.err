@@ -1,0 +1,4 @@
+Error 4: Not a type 
+    3  const missing = 1;
+^^^^^              0
+ IN 4 LINES 1 ERRORS

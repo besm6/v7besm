@@ -1,0 +1,5 @@
+/*=k9,l0*/
+//
+void main(int argc, char **argv) {
+    printf("Hello from p2c!\n");
+}

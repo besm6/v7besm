@@ -1,0 +1,4 @@
+Error 20: No comma nor semicolon 
+    6      value = 08;
+^^^^^               0
+ IN 7 LINES 1 ERRORS

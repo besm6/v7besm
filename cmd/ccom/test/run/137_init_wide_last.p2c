@@ -1,0 +1,24 @@
+/*=k9,l0*/
+//
+// 'readNext' belongs to the expression() that consumes it -- expression()
+// reads a token first unless the flag says the token is already in hand, and
+// clears it on the way through.  A string wider than a word goes into the
+// initializer stream without calling expression() at all, so it must not set
+// the flag: nothing would take it back, and the next expression() anywhere in
+// the program would start a token behind.
+//
+// A following initializer hides that, setting the flag afresh for its own
+// value, so the wide string has to be the last one for the leak to reach the
+// body.  Here the next expression() after it is the first printf's format.
+//
+__packed char tail[7] = "ABCDEFG";
+int i;
+//
+void main(int argc, char **argv) {
+    printf("OK");
+    printf("|\n");
+    printf(" BYTES");
+    for (i = 0; i < 7; i = i + 1)
+        printf("%4d", (int)tail[i]);
+    printf("  SIZEOF%3d\n", sizeof(tail));
+}

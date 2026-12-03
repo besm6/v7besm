@@ -1,0 +1,7 @@
+ PART   65  66  67   0   0   0  SIZEOF  1
+ HOLE   65  66  67  68  69  70   0  72  73  74  75  76  77   0
+ FULL   65  66  67  68  69  70  71  72  73  74  75  76  SIZEOF  2
+ STRLEN  3  6  6
+ SNUG   65  66  67  68  69  70  GUARD  4242
+ SZ  1  1  2  2  3
+ P [ABC][ABCDEF][HIJKLM]

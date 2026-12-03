@@ -1,0 +1,12 @@
+ 0 AND 0 is false
+ 0 OR 0 is false
+ NOT 0 is true
+ 0 AND 1 is false
+ 0 OR 1 is true
+ NOT 0 is true
+ 1 AND 0 is false
+ 1 OR 0 is true
+ NOT 1 is false
+ 1 AND 1 is true
+ 1 OR 1 is true
+ NOT 1 is false

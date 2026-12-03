@@ -1,0 +1,8 @@
+/*=k9,l0*/
+//
+int a, b;
+void main(int argc, char **argv) {
+    a = ~0U;
+    for (b = 0; b < 10; b = b + 1)
+        printf(" ~0u >> %d = %017o\n", b+1, a >> (b+1));
+}

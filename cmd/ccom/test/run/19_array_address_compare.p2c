@@ -1,0 +1,18 @@
+/*=k9,l0*/
+//
+// Two arrays compare as the addresses they decay to, as in C, not by their
+// contents: distinct objects are never equal however alike they read, and a
+// pointer into an array compares equal to the array itself.  Comparing the
+// contents of a one-word array is a cast away, which is what `uword` names.
+//
+typedef void *uword;
+__packed char s1[6] = "HELLO ";
+__packed char s2[6] = "HELLO ";
+char *cp;
+//
+void main(int argc, char **argv) {
+    printf(" SAME   %2d%2d%2d\n", (s1 == s1), (s1 != s2), (s1 == s2));
+    cp  =  s1;
+    printf(" PTR    %2d%2d\n", (cp == s1), (cp == s2));
+    printf(" CONTENT%2d\n", ((uword)s1 == (uword)s2));
+}

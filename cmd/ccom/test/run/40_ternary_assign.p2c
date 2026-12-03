@@ -1,0 +1,16 @@
+/*=k9,l0*/
+//
+int a, b, c, r;
+void main(int argc, char **argv) {
+    a = 1;
+    b = 0;
+    c = 0;
+    r = a ? (b = 5) : (c = 5);
+    printf(" true r=%d b=%d c=%d\n", r, b, c);
+
+    a = 0;
+    b = 0;
+    c = 0;
+    r = a ? (b = 5) : (c = 5);
+    printf(" false r=%d b=%d c=%d\n", r, b, c);
+}

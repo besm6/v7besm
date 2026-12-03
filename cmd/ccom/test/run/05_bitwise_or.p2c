@@ -1,0 +1,9 @@
+/*=k9,l0*/
+//
+int a, b, c;
+void main(int argc, char **argv) {
+    a = 12;  // 1100
+    b = 10;  // 1010
+    c = a | b;  // 1110 = 14
+    printf(" 12 | 10 = %d\n", c);
+}

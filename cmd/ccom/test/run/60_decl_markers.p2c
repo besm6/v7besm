@@ -1,0 +1,16 @@
+/*=k9,l0*/
+//
+void later();
+extern void extdecl();
+void fortdecl() fortran;
+void asmdecl() assembler;
+int forward;
+//
+void later() {
+    forward = 42;
+}
+//
+void main(int argc, char **argv) {
+    later();
+    printf("FORWARD=%d\n", forward);
+}

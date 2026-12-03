@@ -1,0 +1,9 @@
+ PLAIN 1 1 1
+ PTR   1 1 1 1
+ ARRAY 3 4 3
+ EXPR  3 1
+ ROUT  1 1 1
+ OFF   0 1 2
+ CONST 3 3 4
+ FIELD 8 9 4
+ BOUND 8 5

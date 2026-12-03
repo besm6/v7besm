@@ -1,0 +1,65 @@
+/*=k9,l0*/
+//
+// A branch needs omega to mean "is the accumulator zero".  BRANCH inserts an
+// AEX to set it unless the condition's operator is in GETELT..ALNUM, the ops
+// that leave the accumulator filled by a load -- so RMWASSIGN, which stores
+// after arithmetic, must not be in that range.  A, C, E, F and J reach it;
+// the rest are here so a fix cannot quietly break the shapes that were right,
+// several of them only by luck: B counts up from a negative, where the sign
+// test agrees with the zero test, and G and H sit outside the range already.
+//
+typedef void *anyptr;
+const anyptr NULL = (anyptr)0;
+typedef __packed __lsb struct { int:1 f; int:6 n; } bits;
+typedef struct { rec *nxt; int v; } rec;
+bits b;
+rec r1, r2, r3;
+rec * p;
+int i, k, n;
+void main(int argc, char **argv) {
+    // pre-decrement as a condition: 3 -> 2,1,0, so 2 passes, i ends 0
+    i = 3; n = 0;
+    while (--i) { n = n + i; }
+    printf(" A WHPRE   %d %d\n", n, i);
+    // pre-increment: -3 -> -2,-1,0, so 2 passes
+    i = 0 - 3; n = 0;
+    while (++i) { n = n + i; }
+    printf(" B WHPRE+  %d %d\n", n, i);
+    // if on a pre-decrement, landing nonzero
+    i = 3;
+    if (--i) printf(" C IFPRE   YES\n"); else printf(" C IFPRE   NO\n");
+    // if on a pre-decrement, landing zero
+    i = 1;
+    if (--i) printf(" D IFPRE0  YES\n"); else printf(" D IFPRE0  NO\n");
+    // do-while on a pre-decrement
+    i = 3; n = 0;
+    do { n = n + 1; } while (--i);
+    printf(" E DOPRE   %d\n", n);
+    // op-assign as a condition: 6,4,2,0 -> 3 passes
+    i = 8; n = 0;
+    while (i -= 2) { n = n + 1; }
+    printf(" F WHOPAS  %d\n", n);
+    // post-decrement: outside the range, wraps in INTPLUS -- 3,2,1 -> 3 passes
+    i = 3; n = 0;
+    while (i--) { n = n + 1; }
+    printf(" G WHPOST  %d %d\n", n, i);
+    // plain assignment as a condition: ASSIGNOP sits below GETELT
+    k = 2; n = 0;
+    while (i = k) { n = n + 1; k = k - 1; }
+    printf(" H WHASGN  %d\n", n);
+    // pre-decrement of a packed field: 3 -> 2,1,0
+    b.n = 3; n = 0;
+    while (--b.n) { n = n + 1; }
+    printf(" I WHBITS  %d\n", n);
+    // pre-decrement of a pointer-valued walk is not a thing; use ++ on an int
+    // held in a struct field instead
+    r1.v = 3; n = 0;
+    while (--r1.v) { n = n + 1; }
+    printf(" J WHFIELD %d\n", n);
+    // A do-while wraps its condition in NOTOP with a Boolean type, which hid
+    // the operator underneath from the same test: k goes 3,2,1 and the
+    // condition k-1 goes 2,1,0, so three passes.
+    k = 4; n = 0;
+    do { n = n + 1; k = k - 1; } while (k - 1);
+    printf(" K DOARITH %d\n", n);
+}

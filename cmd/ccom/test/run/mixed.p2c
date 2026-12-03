@@ -1,0 +1,43 @@
+// Calls between this compiler's code and b6cc's: support.c is the other side,
+// with libc's qsort for good measure.
+int csum(int, ...) assembler;
+float chalf(float) assembler;
+int cstrlen(char *) assembler;
+void cback() assembler;
+int capply(int (*f)(int, int), int, int) assembler;
+void qsort(void *, int, int, int (*cmp)(int *, int *)) assembler;
+extern int cnt;
+
+int tab[7] = { 5, 3, 9, 1, 7, 2, 8 };
+int calls;
+int bias = 100;
+
+extern int p2int(int a, int b, int c) { return a * 100 + b * 10 + c + bias; }
+extern float p2dbl(float x) { return x * 3.0; }
+extern char *p2str(char *s) { return s + 1; }
+extern int p2none() { cnt++; return 77; }
+extern int p2sum(int n, ...) {
+    int *ap;
+    int i, t;
+    ap = *(int **)(&n + 1);
+    t = 0;
+    for (i = 0; i < n; i++) t = t * 10 + ap[i];
+    return t;
+}
+
+int less(int *a, int *b) { calls++; return *a - *b; }
+int minus(int a, int b) { return a - b; }
+
+void main() {
+    int i, keep;
+    keep = 5;
+    cnt = 40;
+    printf("p: %d %d\n", csum(5, 1, 2, 3, 4, 5), csum(0));
+    printf("p: %.3f\n", chalf(5.0) + 1.0);
+    printf("p: %d\n", cstrlen("eleven char" + 0));
+    cback();
+    printf("p: %d %d\n", capply(minus, 9, 4), capply(&minus, 4, 9));
+    qsort(tab, 7, sizeof(int) * 6, less);
+    for (i = 0; i < 7; i++) printf("%d ", tab[i]);
+    printf("%d %d\n", calls > 6, keep);
+}

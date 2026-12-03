@@ -1,0 +1,10 @@
+/*=k9,l0*/
+//
+typedef int *intptr;
+intptr p;
+int x;
+void main(int argc, char **argv) {
+    x = 42;
+    p = &x;
+    printf("Value through pointer: %d\n", *p);
+}

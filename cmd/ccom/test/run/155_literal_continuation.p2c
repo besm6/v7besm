@@ -1,0 +1,19 @@
+/*=k9,l0*/
+typedef __packed char chars[4];
+typedef __packed int:6 textchars[4];
+
+chars ascii = "A\
+B\
+CD";
+textchars text = t"EF\
+GH";
+
+void main(int argc, char **argv) {
+    printf(" DOUBLE %c%c%c%c\n", ascii[0], ascii[1], ascii[2], ascii[3]);
+    printf(" SINGLE %d\n", ('A\
+\102CD' == 'ABCD'));
+    printf(" TEXTW  %d\n", (t'EF\
+GH' == t'EFGH'));
+    printf(" TEXTS  %d %d %d %d\n", ((int)text[0] == (int)t'E'), ((int)text[1] == (int)t'F'),
+           ((int)text[2] == (int)t'G'), ((int)text[3] == (int)t'H'));
+}

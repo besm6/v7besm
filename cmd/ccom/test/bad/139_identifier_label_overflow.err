@@ -1,0 +1,4 @@
+Error 50: Symbol table overflow 
+   24  label21: ;
+^^^^^        0
+ IN 25 LINES 1 ERRORS

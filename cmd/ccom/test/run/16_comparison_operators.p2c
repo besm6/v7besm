@@ -1,0 +1,31 @@
+/*=k9,l0*/
+//
+int a, b;
+void main(int argc, char **argv) {
+    a = 10;
+    b = 20;
+    
+    if (a < b) {
+        printf(" 10 < 20: true\n");
+    };
+    
+    if (a <= b) {
+        printf(" 10 <= 20: true\n");
+    };
+    
+    if (b > a) {
+        printf(" 20 > 10: true\n");
+    };
+    
+    if (b >= a) {
+        printf(" 20 >= 10: true\n");
+    };
+    
+    if (a == a) {
+        printf(" 10 == 10: true\n");
+    };
+    
+    if (a != b) {
+        printf(" 10 != 20: true\n");
+    }
+}

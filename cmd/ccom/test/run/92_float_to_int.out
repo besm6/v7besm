@@ -1,0 +1,11 @@
+ POS=3
+ NEG=-3
+ CPOS=3
+ CNEG=-3
+ ARGC=6
+ ARGV=6
+ RET=9
+ WARG=  4.00
+ WRET=  7.00
+ WASN=  5.00
+ NAME=42 17

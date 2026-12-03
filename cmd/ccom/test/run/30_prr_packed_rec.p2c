@@ -1,0 +1,19 @@
+/*=k9,l0*/
+
+typedef struct {
+    int lo:6, hi:6;
+} pair;
+
+__packed pair tab[4];
+int i;
+pair p;
+
+void main(int argc, char **argv) {
+    tab[0].lo = 10;
+    tab[0].hi = 20;
+    tab[1].lo = 30;
+    tab[1].hi = 40;
+    i = 1;
+    p = tab[i];
+    printf("lo=%d hi=%d\n", p.lo, p.hi);
+}

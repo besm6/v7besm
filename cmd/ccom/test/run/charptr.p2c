@@ -1,0 +1,104 @@
+// Fat char pointers: every operation, at every byte of a word.
+typedef __packed char line[26];
+line buf = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+char wide[4];
+char *gp;
+char *ptrs[3];
+void *vp;
+int *ip;
+int word;
+typedef struct { int key; char *name; } node;
+node nd;
+
+int strlen(char *) assembler;
+char *strcpy(char *, char *) assembler;
+
+char *skip(char *s, int n) { return s + n; }
+void setc(char *s, char c) { *s = c; }
+int count(char *s) {
+    char *p;
+    p = s;
+    while (*p) ++p;
+    return p - s;
+}
+
+void main() {
+    char *p, *q;
+    int i, j, n;
+
+    p = buf;
+    for (i = 0; i < 13; i++) printf("%c", *p++);
+    printf(" %c\n", *p);
+    for (i = 0; i < 13; i++) printf("%c", *--p);
+    printf(" %d\n", p == buf);
+    for (i = 0; i < 8; i++) printf("%c%c ", p[i], *(buf + i + 13));
+    printf("\n");
+    // Differences and orderings, both ways.
+    n = 0;
+    for (i = 0; i < 14; i++)
+        for (j = 0; j < 14; j++) {
+            p = buf + i;
+            q = &buf[j];
+            if (p - q != i - j) n++;
+            if ((p < q) != (i < j)) n++;
+            if ((p <= q) != (i <= j)) n++;
+            if ((p > q) != (i > j)) n++;
+            if ((p >= q) != (i >= j)) n++;
+            if ((p == q) != (i == j)) n++;
+            if ((p != q) != (i != j)) n++;
+        }
+    printf("wrong %d\n", n);
+    p = buf + 20;
+    p -= 13;        printf("%c", *p);
+    p += 5;         printf("%c", *p);
+    p = p - 2;      printf("%c", *p);
+    p = 3 + p;      printf("%c", *p);
+    printf("%c%c\n", *p++, *p--);
+    // Stores at each offset disturb nothing else.
+    for (i = 3; i < 10; i++) buf[i] = 'a' + i;
+    for (p = buf + 12; p < buf + 19; p++) *p = '0' + (p - buf) % 10;
+    setc(buf + 20, '!');
+    setc(&buf[21], '?');
+    for (i = 0; i < 26; i++) printf("%c", buf[i]);
+    printf("\n");
+    // An array whose elements are not packed has its characters at the far
+    // end of each word.
+    wide[0] = 'w'; wide[1] = 'x';
+    p = &wide[0];   printf("%c", *p);
+    p = &wide[1];   printf("%c", *p);
+    *p = 'y';       printf("%c\n", wide[1]);
+    // Pointers in memory, in arrays and in structures.
+    gp = "global";
+    ptrs[0] = "one"; ptrs[1] = "three"; ptrs[2] = gp + 2;
+    nd.name = skip("structure", 6);
+    for (i = 0; i < 3; i++) printf("%s %d ", ptrs[i], strlen(ptrs[i]));
+    printf("%s %d\n", nd.name, count(nd.name));
+    strcpy(buf + 1, "copied");
+    printf("%s\n", buf);
+    // Null, plain and as the result of a cast.
+    gp = (char *)0;
+    printf("%d%d%d", gp == (char *)0, gp != (char *)0, p == (char *)0);
+    if (gp) printf("bad"); 
+    if (!gp) printf(" null");
+    if (p) printf(" not");
+    // A null word pointer made into a char pointer is null still, marker or no.
+    ip = (int *)0;
+    gp = (char *)ip;
+    if (gp) printf("bad");
+    while (gp) printf("bad");
+    for (; gp; ) printf("bad");
+    printf(" %d%d%d%d%d\n", gp ? 1 : 0, gp && 1, gp || 0, !gp, gp == (char *)0);
+    // To void* and back, and to a word pointer and back.
+    word = 'ABCDEF';
+    ip = &word;
+    vp = ip;
+    ip = (int *)vp;
+    printf("%d ", *ip == word);
+    p = (char *)ip;
+    printf("%c%c%c ", p[0], p[1], p[5]);
+    ip = (int *)p;
+    printf("%d %d\n", *ip == word, ip == &word);
+    p = (char *)malloc(3);
+    strcpy(p, "from the arena");
+    printf("%s\n", p);
+}

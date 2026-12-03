@@ -59,3 +59,39 @@ void unpackt(void *from, void *to, int n)
     for (i = 0; i < n; i++)
         dst[i] = src[i / 8] >> (42 - i % 8 * 6) & 077;
 }
+
+/* puts() without the newline, as P2C had it. */
+void putstr(char *s)
+{
+    while (*s)
+        putchar(*s++);
+}
+
+/* A word of bytes, and one of right-aligned six-bit characters, as strings. */
+static char word[9];
+
+char *isostr(unsigned w)
+{
+    int i;
+
+    for (i = 0; i < 6; i++)
+        word[i] = w >> (40 - 8 * i) & 0377;
+    word[6] = 0;
+    return word;
+}
+
+char *textstr(unsigned w)
+{
+    int i, c;
+    char *p = word;
+
+    for (i = 42; i >= 0; i -= 6) {
+        c = w >> i & 077;
+        if (c >= 041 && c <= 072)
+            *p++ = c - 041 + 'A';
+        else if (c >= 020 && c <= 031)
+            *p++ = c - 020 + '0';
+    }
+    *p = 0;
+    return word;
+}

@@ -1,0 +1,30 @@
+/*=k9,l0*/
+void longjmp(int *jmpbuf, int val) assembler;
+int setjmp(int *jmpbuf) assembler;
+//
+int jb[8];
+int n;
+//
+void inner() {
+    printf(" inner: about to longjmp\n");
+    longjmp(jb, 1);
+    printf(" inner: unreachable\n");
+}
+//
+void middle() {
+    printf(" middle: calling inner\n");
+    inner();
+    printf(" middle: unreachable\n");
+}
+//
+void main(int argc, char **argv) {
+    n = setjmp(jb);
+    printf(" setjmp returned %d\n", n);
+    if (n == 0) {
+        middle();
+        printf(" main: unreachable\n");
+    } else {
+        printf(" main: resumed via longjmp\n");
+    }
+    printf(" done\n");
+}

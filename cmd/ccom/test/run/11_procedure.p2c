@@ -1,0 +1,9 @@
+/*=k9,l0*/
+//
+void greet(int x) {
+    printf("Hello, number %d\n", x);
+}
+//
+void main(int argc, char **argv) {
+    greet(42);
+}

@@ -1,0 +1,4 @@
+Outer: x = 1
+Inner: x = 11
+Inner-inner: x = 111
+Outer again: x = 111
