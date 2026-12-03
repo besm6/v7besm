@@ -131,11 +131,37 @@ operand loads included in both columns:
 | `p - q`, `p < q` | 50, 24 | 3, 3 |
 | `(char *)wordptr` | 2 | 3, 1 multiply |
 
-Fat wins where Unix C spends its time, `*p++`: 10 against 18 and a multiply. Flat wins on `p[i]` and
-on arithmetic. What settles it is everything already compiled: `libc.a`, the `argv` the kernel builds
-and each pointer held in memory are fat, and a flat index could be converted at a call but not inside
-a `char **` or a `FILE`. `p + n` and `p - q` above are the stock `b$padd` and `b$pdiff`, and can be
-improved; `c$inc`, `c$dec` and `c$cmp` in `lib/ptr.s` already replace theirs.
+The fat `*p` above is the inline sequence `b6cc` uses, which needs the pointer in memory. `b6ccom` calls
+`c$ldb` instead, 9 instructions, and its store is `c$stb`, which reorders its operands for `b$stb`: 32,
+slower than flat's 29 until it is rewritten. So `*p` is 9 against 15 and a multiply, and the rest stands.
+
+**Code size** (`test/charptr/codesize.py`): words per operation in `b6ccom`'s output, alignment after
+calls included, a plain load or store excluded where there is one to compare with. *Flat* is P2C's
+code, from commit 8fa40dd; *flat+* is the same given dedicated load and store helpers and an inline
+multiplication by 6. *Uses* are occurrences in `b6cc`'s output for 191 of the 206 sources under `cmd/`.
+
+| operation | fat | flat | flat+ | uses |
+|---|--:|--:|--:|--:|
+| array or string as a pointer | 1.00 | 1.98 | 1.50 | 5,177 |
+| `c = *p` | 0.97 | 1.98 | 0.97 | 2,468 |
+| `p + n` | 1.00 | 0.50 | 0.50 | 2,035 |
+| `++p`, `--p` | 2.02 | 1.55 | 1.55 | 1,757 |
+| `*p = c` | 2.02 | 3.02 | 2.02 | 1,189 |
+| null test | 1.00 | 0 | 0 | 699 |
+| `p < q` | 4.00 | 3.00 | 3.00 | 242 |
+| `p - q` | 1.00 | 0.50 | 0.50 | 119 |
+| **weighted by uses, words** | **17,370** | 23,222 | **17,106** | |
+
+Measured whole: the P2C test suite has 11,306 words of text fat, 11,932 flat, 11,666 flat+; `work.p2c`
+has 10,323 fat and 10,283 flat. The weighting counts every thin-to-fat conversion as an array or a string.
+
+So code size does not decide between fat and a good flat implementation: they are within 3% of each
+other, either way. Fat is 25% smaller than P2C's flat code on the Unix mix.
+
+What settles it is everything already compiled: `libc.a`, the `argv` the kernel builds and each pointer
+held in memory are fat, and a flat index could be converted at a call but not inside a `char **` or a
+`FILE`. Fat also loads faster. `p + n` and `p - q` are the stock `b$padd` and `b$pdiff`, and can be made
+faster; `c$inc`, `c$dec` and `c$cmp` in `lib/ptr.s` already replace theirs.
 
 A null pointer may or may not carry the marker, since turning a thin null into a fat one sets it.
 Conditions and comparisons with 0 therefore look only at the address, as `b6cc`'s do. A `char` in a
