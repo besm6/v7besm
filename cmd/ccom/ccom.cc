@@ -72,6 +72,12 @@ const int SYMTAB_LIMIT = 075500;
 // change is written out above makeFormals.
 const int MAXFORMALS = 16;
 const int OBJBUF_SIZE = 8192;    // initially 1024
+// The bucket of a name in the hash tables.
+static int64_t bucketOf(int64_t id)
+{
+    return (id ^ id >> 12 ^ id >> 24 ^ id >> 35) & 0177;
+} /* bucketOf */
+
 const int MAXLIT = 256;         // of one routine; a power of two
 const int FIXEDLITS = 5;
 
@@ -355,6 +361,154 @@ struct Real {
         exponent = exp + 64;
     }
 };
+
+// What the machine does to a pair of reals, bit for bit, since the same
+// constants are folded on it: the algorithms of cmd/sim/arithmetic.cpp, with
+// normalization and rounding on.
+static const int64_t M40 = (1L << 40) - 1;
+
+static bool denormal(int64_t m)
+{
+    return ((m >> 40) ^ (m >> 41)) & 1;
+}
+
+static Real realNorm(int64_t m, int exp, int64_t mr, bool round)
+{
+    Real r;
+    int64_t rr = 0;
+
+    if (((m >> 39) & 3) == 0 or ((m >> 39) & 3) == 3) {
+        // m:mr is one number of 81 bits; move it left until it is normal.
+        __int128 all = (__int128)m * ((__int128)1 << 40) + mr;
+        int cnt = 0;
+        if (all == 0) {
+            r.mantissa = 0;
+            r.exponent = 0;
+            return r;
+        }
+        while ((((int64_t)(all >> 79)) & 3) == 0 or (((int64_t)(all >> 79)) & 3) == 3) {
+            all = all * 2;
+            ++cnt;
+        }
+        m = (int64_t)(all >> 40);
+        rr = cnt >= 40 ? mr : cnt ? mr >> (40 - cnt) : 0;
+        exp -= cnt;
+    }
+    if (rr)
+        round = false;
+    if (exp < 0) {
+        r.mantissa = 0;
+        r.exponent = 0;
+        return r;
+    }
+    if (round)
+        m |= 1;
+    r.mantissa = m;
+    r.exponent = exp;
+    return r;
+}
+
+static Real realAdd(int64_t m1, int e1, int64_t m2, int e2)
+{
+    int64_t mr = 0;
+    bool round = false;
+
+    if (e1 > e2) {
+        std::swap(m1, m2);
+        std::swap(e1, e2);
+    }
+    int diff = e2 - e1;         // the first is the one to shift
+    if (diff > 80) {
+        round = m1 != 0;
+        mr = m1 < 0 ? M40 : 0;
+        m1 = m1 < 0 ? -1 : 0;
+    } else if (diff) {
+        __int128 all = ((__int128)m1 * ((__int128)1 << 40)) >> diff;
+        mr = (int64_t)all & M40;
+        round = diff <= 40 ? mr != 0 : m1 != 0;
+        m1 = (int64_t)(all >> 40);
+    }
+    int64_t m = m1 + m2;
+    if (denormal(m)) {
+        round |= m & 1;
+        mr = mr >> 1 | (m & 1) << 39;
+        m >>= 1;
+        ++e2;
+    }
+    return realNorm(m, e2, mr, round);
+}
+
+Real operator+(const Real &a, const Real &b)
+{
+    return realAdd(a.mantissa, a.exponent, b.mantissa, b.exponent);
+}
+
+Real operator-(const Real &a, const Real &b)
+{
+    return realAdd(a.mantissa, a.exponent, -(int64_t)b.mantissa, b.exponent);
+}
+
+Real operator-(const Real &a)
+{
+    int64_t m = -(int64_t)a.mantissa;
+    int exp = a.exponent;
+
+    if (denormal(m)) {
+        m >>= 1;
+        ++exp;
+    }
+    return realNorm(m, exp, 0, false);
+}
+
+Real operator*(const Real &a, const Real &b)
+{
+    __int128 all = (__int128)a.mantissa * b.mantissa;
+    int64_t m = (int64_t)(all >> 40), mr = (int64_t)all & M40;
+    int exp = a.exponent + b.exponent - 64;
+
+    if (all == 0) {
+        m = exp = 0;
+    } else if (denormal(m)) {
+        m >>= 1;
+        ++exp;
+    }
+    return realNorm(m, exp, mr, mr != 0);
+}
+
+Real operator/(const Real &a, const Real &b)
+{
+    int64_t n = a.mantissa, d = b.mantissa, quot = 0;
+    int en = a.exponent, ed = b.exponent;
+
+    if (d == 1L << 39)
+        return realNorm(n, en - ed + 64 + 1, 0, false);
+    n *= 2;
+    d *= 2;
+    if (llabs(n) >= llabs(d)) {
+        n >>= 1;
+        ++en;
+    }
+    for (int64_t bit = 1L << 39; bit and n; bit >>= 1) {
+        if (llabs(n) < 1L << 39)
+            n *= 2;
+        else if ((n > 0) == (d > 0)) {
+            quot += bit;
+            n = n * 2 - d;
+        } else {
+            quot -= bit;
+            n = n * 2 + d;
+        }
+    }
+    return realNorm(quot, en - ed + 64, 0, false);
+}
+
+// A small integer, which is exact.
+static Real mkReal(int64_t i)
+{
+    Real r;
+    r = i;
+    return r;
+}
 
 std::string Real::print() const
 {
@@ -1614,7 +1768,7 @@ void regResWord(int64_t l4arg1z) {
     KeyWord * kw;
     Word l4var2z;
     curVal.ii = l4arg1z;
-    curVal.ii = (curVal.ii % 65535) % 128;
+    curVal.ii = bucketOf(curVal.ii);
     l4var2z.ii = l4arg1z;
     kw = new KeyWord;
     kw->w = l4var2z;
@@ -1890,7 +2044,7 @@ ExprPtr dropValue(ExprPtr e)
 
 void addToHashTab(IdentRecPtr arg)
 {
-    int hbucket = (arg->id % 65535) % 128;
+    int hbucket = bucketOf(arg->id);
     arg->pck.nidx = ord(symHash[hbucket]);
     symHash[hbucket] = arg;
 }
@@ -2106,56 +2260,27 @@ int64_t strToPool()
     return start;
 } /* strToPool */
 
+// A value's symbol-table entry: a hash of 128 leads from one to the other, and
+// an entry that finds it full is made anew each time.
 int64_t allocSymtab(int64_t newSym)
 {
-    const int64_t SYMTAB_MAX = 80;
-    static int64_t symTabArray[SYMTAB_MAX+1];
-    static int64_t symTabIndex[SYMTAB_MAX+1];
-    int64_t ret = symTabPos;
+    static int64_t symOf[128];
+    int64_t i;
 
-    // BESM-6 words are 48 bits; bits 48-63 of a Word can hold stack garbage
-    // (bitfield writes through .ii never touch them). Mask so value-based
-    // dedup below cannot depend on them (they are never emitted either).
-    newSym &= 0xFFFFFFFFFFFFL;
-
-    if (symTabCnt == 0) {
-        symTabCnt = 1;
-        symTabArray[1] = newSym;
-        symTabIndex[1] = symTabPos;
-    } else {
-        int64_t low = 1;
-        int64_t high = symTabCnt;
-        int64_t mid;
-
-        do {
-            mid = (low + high) / 2;
-            if (newSym == symTabArray[mid]) {
-                return symTabIndex[mid];
-            }
-            if (newSym < symTabArray[mid])
-                high = mid - 1;
-            else
-                low = mid + 1;
-        } while (high >= low);
-
-        if (symTabCnt != SYMTAB_MAX) {
-            if (newSym < symTabArray[mid])
-                high = mid;
-            else
-                high = mid + 1;
-            for (mid = symTabCnt; mid >= high; --mid) {
-                low = mid + 1;
-                symTabArray[low] = symTabArray[mid];
-                symTabIndex[low] = symTabIndex[mid];
-            }
-            symTabCnt = symTabCnt + 1;
-            symTabArray[high] = newSym;
-            symTabIndex[high] = symTabPos;
-        }
+    newSym &= MASK48;
+    i = (newSym ^ newSym >> 9 ^ newSym >> 24 ^ newSym >> 33) & 0177;
+    while (symOf[i]) {
+        if (symTab[symOf[i] - 074000] == newSym)
+            return symOf[i];
+        i = (i + 1) & 0177;
+    }
+    if (symTabCnt < 120) {
+        ++symTabCnt;
+        symOf[i] = symTabPos;
     }
     putToSymTab(newSym);
-    return ret;
-}
+    return symTabPos - 1;
+} /* allocSymtab */
 
 static const int64_t fixedLits[FIXEDLITS] = {
     0, 1, 06400000000000000, 07777777777777777, 04000000000000000
@@ -2568,7 +2693,7 @@ L1473:
                     textLit = true;
                     goto L2290;
                 }
-                bucket = curToken.ii % 65535 % 128;
+                bucket = bucketOf(curToken.ii);
                 curIdent = curToken.ii;
                 keyWordHashPtr = KeyWordHashTabBase[bucket];
                 while (keyWordHashPtr) {
@@ -2704,7 +2829,7 @@ L2:                 hashTravPtr = symHash[bucket];
                         error(56); /* errNeedMantissaAfterDecimal */
                     else
                         do {
-                            curToken.r = 10.0*curToken.r + CH - 48;
+                            curToken.r = mkReal(10) * curToken.r + mkReal(CH) - mkReal(48);
                             expMagnitude = expMagnitude-1;
                             nextCH();
                         } while (charSymTabBase[CH] == INTCONST);
@@ -3240,7 +3365,7 @@ void hash(IdentRecPtr & l3arg1z, IdentRecPtr l3arg2z)
     int64_t l3var2z = 0;
     IdentRecPtr l3var3z, l3var4z;
     if (l3arg1z == NULL) {
-        l3var2z = (l3arg2z->id % 65535) % 128;
+        l3var2z = bucketOf(l3arg2z->id);
         l3var1z = true;
         l3arg1z = symHash[l3var2z];
     } else {
@@ -5368,8 +5493,8 @@ L7567:
                         if (card(c) == 1)
                             recip = 1;
                         else {
-                            curVal.r = 1.0 / (double)c;
-                            recip = (double)curVal.r * c < 1.0;
+                            curVal.r = mkReal(1) / mkReal(c);
+                            recip = double(curVal.r * mkReal(c)) < 1.0;
                             curVal.ii = (curVal.ii & BitRange(7, 47)) + recip;
                             recip = 0;
                             if ((int64_t)(((__int128)curVal.ii * c)
@@ -5892,7 +6017,7 @@ void markTypeSym()
 {
     if (SY == IDENT) {
         // curVal.ii := curIdent.ii * hashMask.ii; mapAI(curVal.a, bucket);
-        bucket = curIdent % 65535 % 128;
+        bucket = bucketOf(curIdent);
         hashTravPtr = symHash[bucket];
         while (hashTravPtr and hashTravPtr->id != curIdent)
             hashTravPtr = hashTravPtr->next();
@@ -7421,7 +7546,9 @@ void bldCondOp(ExprPtr condExpr, ExprPtr thenExpr)
         error(errBooleanNeeded);
         return;
     }
+    thenExpr = decayArray(thenExpr);
     arg1Type = thenExpr->vt.typ;
+    curExpr = decayArray(curExpr);
     arg2Type = curExpr->vt.typ;
     if (not typeCheck(arg1Type, arg2Type)) {
         error(errNeedOtherTypesOfOperands);
@@ -8556,6 +8683,7 @@ void parseInitializer(IdentRecPtr var) {
             expression();
             takeConstFromExpr();
             int64_t v = curVal.ii;
+            count = 1;
             myrollup(scratch);
             if (SY == COLON) {
                 inSymbol();
@@ -9132,7 +9260,7 @@ void defineRoutine(bool bodyBlock = false)
     bool48z = has(procName->flags(), 22) or has(procName->flags(), 23);
     if (curProcNesting == 1) {
         // Nothing is generated at level 1: crt0 calls main().
-        bucket = toText("MAIN") % 65535 % 128;
+        bucket = bucketOf(toText("MAIN"));
         l3idr5z = symHash[bucket];
         while (l3idr5z and l3idr5z->id != toText("MAIN"))
             l3idr5z = l3idr5z->next();
@@ -10235,21 +10363,19 @@ L23301:
     defineRoutine(bodyBlock_);
     if (curProcNesting > 1 and
         not retSeen and (procName->typ != voidType)) {
-        printf(" above function must return a value\n");
+        printf(" Above function must return a value\n");
         error(200);
     }
     done = true;
     while (numLabTop > labFence) {
         numLabTop = numLabTop - 1;
         if (not numLabs[numLabTop].defined) {
-            putchar(' ');
             printTextWord(numLabs[numLabTop].id.ii);
             putchar(':');
             done = false;
         }
     }
     if (not done) {
-        putchar(' ');
         printTextWord(procName->id);
         putchar(' ');
         error(18); /* errLabelNotDefined */

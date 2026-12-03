@@ -6,7 +6,8 @@
 #include <stdlib.h>
 #include <unistd.h>
 
-extern int ccarena;             /* its size in words */
+extern int ccarena;             /* its size in words, or, negative, how many
+                                   words to leave of all there are */
 
 static int *base, *low, *high;
 
@@ -20,9 +21,22 @@ static void init(void)
 {
     if (base)
         return;
-    base = (int *)sbrk(ccarena * sizeof(int));
-    if (base == 0)
-        nomem();
+    if (ccarena >= 0) {
+        base = (int *)sbrk(ccarena * sizeof(int));
+        if (base == 0)
+            nomem();
+    } else {
+        int spare = -ccarena;
+
+        for (ccarena = 28672; ; ccarena -= 64) {
+            if (ccarena <= 0)
+                nomem();
+            base = (int *)sbrk((ccarena + spare) * sizeof(int));
+            if (base)
+                break;
+        }
+        brk((char *)(base + ccarena));
+    }
     low  = base;
     high = base + ccarena;
 }

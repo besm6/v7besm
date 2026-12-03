@@ -5,7 +5,7 @@ file(GLOB KHDRS ${KINC}/*.h ${KINC}/sys/*.h)
 
 set(OBJS "")
 set(OBJ_NAMES "")
-foreach(_s frame.s packed.s width.s byte.s ptr.s cmp.s lngpar.s mul.s tr.s setjmp.s nw.s arena.c arenasz.c)
+foreach(_s frame.s packed.s width.s byte.s ptr.s cmp.s lngpar.s mul.s tr.s has.s setjmp.s nw.s arena.c arenasz.c)
     b6_obj(_o ${CMAKE_CURRENT_SOURCE_DIR}/${_s})
     list(APPEND OBJS ${_o})
     get_filename_component(_n ${_s} NAME_WE)

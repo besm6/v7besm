@@ -1,31 +1,10 @@
-/*=l1,k8*/
-//
-// The driver half of the separately compiled work compiler.  work.p2c holds
-// everything else (the parser/codegen and their private state) and exports
-// the four routines and the globals below as extern; this file declares the
-// matching externs and supplies MAIN, which work.p2c itself no longer does.
-//
-// Types shared across the boundary are re-declared locally rather than
-// imported (P2C has no such import): ifcb must stay the same 30-word shape
-// on both sides since FCST/INITBUF/PASINPUT/_CHILD_ are extern blocks the
-// loader merges by size.
-//
+/*
+ * The driver half of ccom: options, files and the end.  work.p2c holds the rest
+ * and exports the routines and globals declared here.
+ *
+ *      ccom [-c-] [-V] infile [outfile]
+ */
 const int false = 0U, true = 1U;
-//
-const __packed char boilerplate[] = " BESM-6 C THAT NEVER WAS (2026)\n";
-//
-typedef int ifcb[30];
-typedef ifcb *pfcb;
-// Listing verbosity, shared with work.p2c (extern int listMode; there).
-// Set from PASLIST() (libc/paslist.madlen) at startup, the same runtime
-// routine build-ccom.dub's own bootstrap calls for this; a source-level
-// {$L=n} pseudo-comment can override it afterward.
-int listMode;
-int PASLIST() assembler;
-// The monitor's own pass/fail flag (build-ccom.dub's FLGEX*) -- a real
-// global, not a struct field; pessimistic default set in work.p2c's
-// initOptions(), cleared here once a compile fully succeeds.
-extern int flgex_;
 //
 extern void programme(int *retSizePtr, void *procName, int bodyBlock);
 extern void initOptions();
@@ -38,34 +17,76 @@ extern int errors;
 extern int totalErrors;
 extern int lineCnt;
 extern int maxHeap;
-extern int jb9999[6];
-extern ifcb fcst, initbuf;
-extern ifcb pasinput, _child_;
+extern int jb9999[8];
+extern int *srcIn, *asmOut;
 //
-int setup() assembler;
 int setjmp(int *jmpbuf) assembler;
-void fopen(pfcb, int, int) assembler;
+int setup() assembler;
+int heaptop() assembler;
+int *fopen(char *, char *) assembler;
+int fclose(int *) assembler;
+int fprintf(int *, char *, ...) assembler;
+int strcmp(char *, char *) assembler;
+int unlink(char *) assembler;
+void perror(char *) assembler;
+void exit(int) assembler;
+//
+/* The arena is all the memory there is, but for a buffer for stdout: see
+   lib/arena.c. */
+int ccarena = -520;
 //
 void main(int argc, char **argv) {
-    void puts(char *) assembler;
-    listMode  =  PASLIST();
-    fopen(&PASINPUT, 010000100010, t'PASINPUT');
-    fopen(&_CHILD_, 010000100000, t'*CHILD* ');
-    if (listMode)
-        puts(boilerplate);
-    printf(" INITHEAP = %05o\n", setup());
+int verbose, base, *top;
+char *outName;
+    verbose  =  false;
+    while (argc > 1 && argv[1][0] == '-' && argv[1][1]) {
+        if (argv[1][1] == 'V')
+            verbose  =  true;
+        else {
+            printf("usage: ccom [-V] infile [outfile]\n");
+            exit(1);
+        }
+        --argc;
+        ++argv;
+    }
+    if (argc < 2 || argc > 3) {
+        printf("usage: ccom [-V] infile [outfile]\n");
+        exit(1);
+    }
+    outName  =  argc > 2 ? argv[2] : "a.s";
+    srcIn  =  fopen(argv[1], "r");
+    if (srcIn == (int *)0) {
+        perror(argv[1]);
+        exit(1);
+    }
+    unlink(outName);
+    asmOut  =  fopen(outName, "w");
+    if (asmOut == (int *)0) {
+        perror(outName);
+        exit(1);
+    }
+    base  =  setup();
+    maxHeap  =  0;
+    fprintf(asmOut, "    .text\n");
     if (setjmp(jb9999)) goto L9999;
     initOptions();
     curInsnTemplate  =  0;
     initTables();
-    fopen(&FCST, 010000100000, 0);
-    fopen(&INITBUF, 010000100000, 0);
     programme(&curInsnTemplate, hashTravPtr, false);
     if (errors) {
 L9999:  printf(" IN %d LINES %d ERRORS\n", lineCnt-1, totalErrors);
-    } else {
-        finalize();
-        flgex_  =  false;
-        printf(" MAXHEAP = %05o\n", maxHeap);
+        unlink(outName);
+        exit(1);
+    }
+    finalize();
+    fclose(asmOut);
+    if (verbose) {
+        /* The stack starts as zeroes, so its last other word is as far as it
+           ever went. */
+        top  =  (int *)077777;
+        while (*top == 0)
+            --top;
+        printf("arena %d of %d words, stack %d of 4096\n",
+               maxHeap - base, heaptop() - base, (int)top - 070000);
     }
 }

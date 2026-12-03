@@ -16,11 +16,6 @@ void halt(void)
     exit(0);
 }
 
-int has(unsigned set, int elt)
-{
-    return elt >= 0 && elt < 48 && (set >> (47 - elt) & 1);
-}
-
 unsigned pck(unsigned *p)
 {
     unsigned w = 0;
