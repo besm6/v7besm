@@ -1440,10 +1440,9 @@ insnltyp *condChain, *thenChain;
             elseLab = insnList->payload;
     } else {
         /* Simple ilCOND (single comparison, payload=0), or ilLVAL/ilRVAL/ilCONST:
-           prepLoad with forValue=false is a no-op for ilCOND, and materializes
-           an lvalue/constant to ACC otherwise. Then emit a single deferred
-           UZA/U1A to elseLab. */
-        prepLoad();
+           its value goes to ACC, with omega meaning "is it zero". Then emit a
+           single deferred UZA/U1A to elseLab. */
+        prepBoolArg(exprToGen->expr1);
         addInsnAndOffset(macro +
             ((insnList->regsused >> (47-16)) & 1), elseLab);
     }

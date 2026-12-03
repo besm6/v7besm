@@ -4531,7 +4531,7 @@ L33:        prepLoad();
                    FALSE, which is where elseLab wants them. */
                 elseLab = insnList->payload.ii;
         } else {
-            prepLoad();
+            prepBoolArg(exprToGen->expr1);
             if (has(insnList->regsused, 16))
                 addInsnAndOffset(macro + 1, elseLab);
             else

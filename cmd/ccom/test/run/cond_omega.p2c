@@ -1,0 +1,42 @@
+// A condition of ?: that ends in arithmetic or in a call is tested for zero,
+// not for the sign that arithmetic leaves.
+int k, i;
+char buf[12];
+char *g;
+int one() { return 1; }
+void main() {
+    char *p; int n;
+    i = 5;
+    k = (i = i - 2) ? 5 : 6;   printf("%d", k);
+    k = (i = i * 2) ? 5 : 6;   printf("%d", k);
+    k = (i - 6) ? 5 : 6;       printf("%d", k);
+    k = (i - 7) ? 5 : 6;       printf("%d", k);
+    k = (i = i + 1) ? 5 : 6;   printf("%d", k);
+    k = ++i ? 5 : 6;           printf("%d", k);
+    k = i++ ? 5 : 6;           printf("%d", k);
+    k = i + 1 ? 5 : 6;         printf("%d", k);
+    k = -i ? 5 : 6;            printf("%d", k);
+    k = !(i + 1) ? 5 : 6;      printf("%d", k);
+    k = one() ? 5 : 6;         printf("%d\n", k);
+    // c$inc through all six bytes and into the next word
+    p = buf;
+    for (n = 0; n < 8; n++) {
+        k = (int)++p ? 5 : 6;  printf("%d", k);
+        if (!(int)p) printf("?");
+        if (!++p) printf("?");
+        --p;
+        printf("%d ", p - buf);
+    }
+    // and c$dec back again
+    for (n = 0; n < 8; n++) {
+        k = (int)--p ? 5 : 6;  printf("%d", k);
+        if (!(int)p) printf("?");
+        if (!--p) printf("?");
+        ++p;
+        printf("%d ", p - buf);
+    }
+    printf("\n");
+    g = "abcdefghijklm";
+    while (*g++) if (!(int)g) printf("?");
+    printf("%s\n", g - 4);
+}

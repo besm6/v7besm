@@ -133,7 +133,7 @@ operand loads included in both columns:
 |---|---|---|
 | `*p` | 4 | 15, 1 multiply |
 | `*p = c` | 24 | 29, 2 multiplies |
-| `++p`, `--p` | 6, 7 | 3, 3 |
+| `++p`, `--p` | 4.3, 6 | 3, 3 |
 | `p + n` | 56, 1 divide | 3 |
 | `p - q`, `p < q` | 50, 24 | 3, 3 |
 | `(char *)wordptr` | 2 | 3, 1 multiply |

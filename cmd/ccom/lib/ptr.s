@@ -5,25 +5,22 @@
     .text
     .globl c$inc, c$dec, c$cmp
 // Fat ++: the offset goes down by one; past 0 the borrow clears the marker.
+// With the marker still there it is done.  Leaves omega multiplicative: a
+// condition must follow with an operation of its own.
 c$inc:
     arx #07377777777777777
-    u1a incw
-    aox
- 13 uj
-incw:
+ 13 uza
     arx #03000000000000001
-    aox
  13 uj
-// Fat --: three up, two down; from 5 the carry clears the marker.
+// Fat --: three up, two down; from 5 the carry clears the marker.  Omega as
+// after c$inc.
 c$dec:
     arx #01400000000000000
     u1a decw
     arx #06777777777777777
-    aox
  13 uj
 decw:
     arx #03777777777777776
-    aox
  13 uj
 // Fat p ? q: 8 * word - offset of each, subtracted.
 c$cmp:
