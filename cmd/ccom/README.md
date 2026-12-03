@@ -114,3 +114,25 @@ is not mistaken for one in the code generator.
 There is no listing, as with any Unix C compiler: only the lines with errors are printed, each with
 its number and the marks under it. `/*=l1*/` is still read, since P2C sources carry it, and ignored.
 `-V` reports the arena peak. `work.p2c` is to lose its listing when it is ported.
+
+## The format of `char *`
+
+A `char *` is the fat pointer of the rest of the system: the word address in the low bits, the byte
+in the exponent. P2C's own format was a flat byte index. `test/charptr/run.sh` measures one against
+the other, with helpers written for speed except where noted below; instructions, averaged over the six offsets,
+operand loads included in both columns:
+
+| operation | fat | flat |
+|---|---|---|
+| `*p` | 4 | 15, 1 multiply |
+| `*p = c` | 24 | 29, 2 multiplies |
+| `++p`, `--p` | 6, 7 | 3, 3 |
+| `p + n` | 56, 1 divide | 3 |
+| `p - q`, `p < q` | 50, 24 | 3, 3 |
+| `(char *)wordptr` | 2 | 3, 1 multiply |
+
+Fat wins where Unix C spends its time, `*p++`: 10 against 18 and a multiply. Flat wins on `p[i]` and
+on arithmetic. What settles it is everything already compiled: `libc.a`, the `argv` the kernel builds
+and each pointer held in memory are fat, and a flat index could be converted at a call but not inside
+a `char **` or a `FILE`. `p + n` and `p - q` above are the stock `b$padd` and `b$pdiff`, and can be
+improved; `c$inc`, `c$dec` and `c$cmp` in `lib/ptr.s` already replace theirs.
