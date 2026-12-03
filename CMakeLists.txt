@@ -195,7 +195,7 @@ if(B6RUNTIME_LIB)
     set(B6_STAGE_FREEINC
         besm6.h float.h iso646.h limits.h stdalign.h
         stdarg.h stdbool.h stddef.h stdint.h stdnoreturn.h)
-    set(B6_STAGE_LIB crt0.o libc.a libruntime.a)
+    set(B6_STAGE_LIB crt0.o libc.a libruntime.a libccom.a)
 
     #
     # THE MANUAL, /usr/man -- two hundred pages in the dialect doc/Manual_Page_Format.md
@@ -264,6 +264,9 @@ if(B6RUNTIME_LIB)
         if(_f STREQUAL libruntime.a)
             set(_src ${B6LIBDIR}/${_f})     # the external compiler's
             set(_dep ${_src})
+        elseif(_f STREQUAL libccom.a)
+            set(_src ${CMAKE_BINARY_DIR}/cmd/ccom/lib/${_f})
+            set(_dep libccom)
         else()
             set(_src ${B6_LIBC_DIR}/${_f})  # lib/libc's, freshly built
             set(_dep libc)
@@ -313,6 +316,7 @@ if(B6RUNTIME_LIB)
     # libccom.a, and the test of its helpers: see cmd/ccom/README.md.
     add_subdirectory(cmd/ccom/lib)
     add_subdirectory(cmd/ccom/test)
+    add_subdirectory(cmd/ccom/rootfs)
     # /usr/bin/as and /usr/bin/ld -- the same story one task later (C9b).  Each is
     # a subdirectory for the same reason cmd/cpp/rootfs is, and each says so.
     add_subdirectory(cmd/as/rootfs)

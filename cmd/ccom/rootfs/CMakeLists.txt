@@ -1,0 +1,38 @@
+# /usr/bin/ccom -- the compiler itself, compiled by b6ccom: native.sh is the
+# recipe, b6_prog() having no way to compile a .p2c.  On the /usr pack, since
+# cc(1) looks for its passes in /usr/bin.
+set(_dir ${CMAKE_CURRENT_BINARY_DIR})
+set(_src ${CMAKE_CURRENT_SOURCE_DIR}/..)
+set(_out ${B6_ROOTFS}/usr/bin/ccom)
+file(GLOB _units ${_src}/*.p2c ${_src}/*.def)
+
+add_custom_command(OUTPUT ${_out}
+    COMMAND ${CMAKE_COMMAND} -E make_directory ${B6_ROOTFS}/usr/bin
+    COMMAND ${CMAKE_COMMAND} -E env B6LIBDIR=${B6LIBDIR}
+            sh ${_src}/native.sh ${CMAKE_BINARY_DIR} ${_dir}
+    COMMAND ${CMAKE_COMMAND} -E copy ${_dir}/ccom ${_out}
+    COMMAND sh -c "${B6NM} -n ${_out} > ccom.nm"
+    COMMAND sh -c "${B6DISASM} -c ${_out} > ccom.dis"
+    DEPENDS ${_units} ${_src}/unit.sh ${_src}/native.sh b6ccom
+            ${CMAKE_BINARY_DIR}/cmd/ccom/lib/libccom.a
+            ${B6_LIBC_DIR}/crt0.o ${B6_LIBC_DIR}/libc.a
+    WORKING_DIRECTORY ${_dir}
+    COMMENT "b6ccom usr/bin/ccom" VERBATIM)
+add_custom_target(b6prog_ccom ALL DEPENDS ${_out})
+add_dependencies(b6prog_ccom libc libccom)
+if(TARGET rootfs)
+    add_dependencies(rootfs b6prog_ccom)
+endif()
+if(TARGET build_tests)
+    add_dependencies(build_tests b6prog_ccom)
+endif()
+
+add_test(NAME rootfs_ccom_size
+    COMMAND sh ${B6_SCRIPTS_DIR}/check-size.sh ${B6SIZE} ${B6NM} ${_out} 28672 32767)
+set_tests_properties(rootfs_ccom_size PROPERTIES LABELS rootfs)
+
+# The fixpoint: under b6sim it writes what b6ccom writes, of its own units and of
+# every other test.
+add_test(NAME ccom_self
+    COMMAND sh -c "sh ${_src}/test/self.sh ${_src}/test/run/*.p2c ${_src}/test/bad/*.p2c")
+set_tests_properties(ccom_self PROPERTIES LABELS ccom)

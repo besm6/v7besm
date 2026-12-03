@@ -63,7 +63,7 @@ cannot guard, and both bind in practice: **no struct may exceed 4,096 words** (a
 stack**, where a long function costs 1.5–2 words per source line before any array.
 `cmd/README.md` §6 is the account.
 
-**The root image has 870 free blocks of 2000**, the `/usr` pack 1,186 and the test pack 1,686.
+**The root image has 868 free blocks of 2000**, the `/usr` pack 1,138 and the test pack 1,686.
 **Take the number from a build** — `b6fsutil` prints it on every image — rather than from this
 sentence, which has drifted before. Which disk you are spending depends on the `DEST`: a
 `usr/…` path costs the `/usr` pack, everything else the root. Budget more than the program: a directory it needs is a
@@ -82,6 +82,12 @@ be built for the target — and says so. `yacc` and `lex` each stage a data file
 `/usr/lib/yaccpar` and `/usr/lib/lex/ncform`, and neither will run without its own. Where a
 profile cuts a table that is `calloc`'d rather than declared — `lex`'s are — **`rootfs_<x>_size`
 sees none of it**, and the program links, passes every check and dies in `malloc`.
+
+**`cmd/ccom/` is a second, small compiler that does run on the machine** (`cmd/ccom/README.md`).
+`b6ccom` (`ccom.cc`, a host tool) and `/usr/bin/ccom` (its own five `.p2c` units, built by `native.sh`
+and not by `b6_prog()`) compile P2C, a C dialect, to `as` text for this C ABI, and must write the same
+text byte for byte: **change both or neither** (ctest `ccom_self`; label `ccom` for the rest). Programs
+link with `/lib/libccom.a` before `-lc`. It is not C yet: names are eight characters, case-folded.
 
 **Bulk I/O moves a word, not a byte**: six chars pack big-endian into a 48-bit word and a word
 on disk is six big-endian bytes, the same bit pattern, so where a stdio cursor sits on a word

@@ -16,4 +16,4 @@ for u in lex out expr work workmain; do
 done
 cd "$dir" || exit 1
 "$b/ld/b6ld" "$bld/lib/libc/crt0.o" workmain.o work.o expr.o out.o lex.o "$@" -o ccom \
-    "$b/ccom/lib/libccom.a" -L"$bld/lib/libc" -L"$HOME/.local/share/besm6/lib" -lc -lruntime
+    "$b/ccom/lib/libccom.a" -L"$bld/lib/libc" -L"${B6LIBDIR:-$HOME/.local/share/besm6/lib}" -lc -lruntime

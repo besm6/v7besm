@@ -1,13 +1,15 @@
 # ccom — a C compiler that runs on the machine
 
-Being ported from [P2C](https://github.com/leobru/pas2c-metamorph), a self-hosting, C-shaped
-compiler for the BESM-6 (MIT licence, [LICENSE](LICENSE)). The goal is a `/usr/bin/ccom` that
-compiles on v7 itself, with output that uses this tree's C ABI and links with `libc.a`.
+Ported from [P2C](https://github.com/leobru/pas2c-metamorph), a self-hosting, C-shaped compiler for
+the BESM-6 (MIT licence, [LICENSE](LICENSE)). `/usr/bin/ccom` compiles P2C on v7 itself; its output
+uses this tree's C ABI and links with `libc.a`. Real C is still ahead.
 
 | File | What it is |
 |---|---|
 | `ccom.cc` | **`b6ccom`**, the host cross-compiler: P2C source in, `b6as` text out |
-| `work.p2c`, `workmain.p2c` | the self-hosted compiler; still the Dubna original, not yet ported |
+| `lex.p2c` `out.p2c` `expr.p2c` `work.p2c` `workmain.p2c` | **`ccom`**, the same compiler in its own language |
+| `defs.p2c`, `*.def` | what those units share, and what each offers the others |
+| `unit.sh`, `native.sh` | put a unit together; build `ccom` with `b6ccom` |
 | `lib/` | `libccom.a`, the support library |
 | `test/` | the tests, below |
 
@@ -17,6 +19,11 @@ compiles on v7 itself, with output that uses this tree's C ABI and links with `l
 produced, for all 153 modules of the P2C suite, the Dubna object of the original compiler byte for
 byte, and the text was checked against it word for word; commit 7f60925 is the last with that gate.
 From here on running programs are the test.
+
+**The fixpoint holds.** `ccom`, compiled by `b6ccom`, writes the same text as `b6ccom` byte for byte, of
+its own five units and of every file under `test/`, messages included: ctest `ccom_self`. The same five
+compiled to the same text inside Unix under SIMH, where `as` and `ld` then built and ran a program:
+`test/simh.sh`, by hand, about five minutes. A change to one compiler is a change to both.
 
 Link as `crt0.o prog.o libccom.a -lc -lruntime`. Deliberate limits: a routine that is passed a
 different number of words than it declares must be variadic; FORTRAN linkage is gone; and external
@@ -75,26 +82,24 @@ raw *short* opcodes and different instructions.
 
 **Only `extern` routines and `main` are exported.**
 
-## One module or several
+## The units
 
-Dubna forced the compiler into one library module plus a `main`. `b6ld` does not, so `work.p2c` can
-become several objects, each within the native `as`'s 921 symbols and needing a smaller arena to
-compile. Words of code by section:
+P2C had the compiler in one module, as Dubna's linker wanted. Split, each unit is a smaller job for
+the machine. The language has no include, so `unit.sh` glues a unit from `defs.p2c`, the lines of the
+others' `.def` files that name something the unit mentions, and its own text; an unused declaration
+would cost ten words of arena. Each shared variable is defined in the unit that uses it most, which
+reaches it off r1; the others pay a `utc`, in some 400 places.
 
-| Lines | Words | |
-|---|--:|---|
-| 747–1875 | 1,332 | lexer, symbol table, emission |
-| 1876–2878 | 1,204 | errors, types, expression builders |
-| 2879–3801 | 1,048 | code generation helpers |
-| 3802–5596 | 1,729 | `genFullExpr`, `formOperator` |
-| 5597–6500 | 1,040 | declarators, records |
-| 6501–7388 | 943 | expression parser |
-| 7389–8282 | 863 | statements |
-| 8283–9637 | 1,635 | routines, declarations, tables |
+| Unit | Text | Arena while compiling it |
+|---|--:|--:|
+| `lex` | 1,020 | 5,090 |
+| `out` | 1,151 | 4,118 |
+| `expr` | 1,465 | 5,066 |
+| `work` | 7,046 | 6,376 |
 
-The first three are at file scope already. The rest are nested in `programme` and share its locals,
-so they must be hoisted before they can move. State shared between objects becomes `extern`, which
-costs a `utc` per access where a module's own data is reached off its base register.
+`work` is still the largest by far: what is nested in `programme` shares its locals, and would have to
+be hoisted to file scope before it could move. Two names had to change on becoming shared, `strLen` and
+`abort`, libc's `printf` being none too pleased with a variable called `strlen`.
 
 ## The support library
 
@@ -191,35 +196,20 @@ Left out:
 | 91, 128 | `strtol` and `free` with P2C's arguments |
 | 154 | P2C's `printf` conversions |
 
-## Will the compiler fit?
+## Does the compiler fit?
 
-The estimate made before porting `work.p2c`, whose Dubna original `test/size.sh` measures with two
-non-ASCII table entries taken out:
+`/usr/bin/ccom` is 20,222 words of 28,672, and its arena takes what is left but for a buffer for
+stdout: 6,784 words, of which compiling `work` needs 6,276, and that is the tightest thing about it. A
+program of one's own needs far less, though one that included much of `/usr/include` would not.
+Before the port I had estimated 28,297 in all, arena included.
 
-| | Words |
-|---|--:|
-| `work.p2c`: 389 const, 10,323 text, 4,610 data | 15,322 |
-| `workmain.p2c` | 72 |
-| `libccom.a`, all of it, the default arena not counted | 633 |
-| a program that uses `fopen`, `getc` and `printf`, `crt0.o` and `libc.a` included | 4,049 |
-| the 112 error texts and a table of pointers to them | 551 |
-| two stdio buffers | 1,024 |
-| the arena's peak while compiling `work.p2c` itself | 6,646 |
-| **total** | **28,297** |
+What bought room: the literal table is a hash emptied after each routine, 256 words for 1,000; symbols
+are found through a hash of 128; long names moved into the symbol table, 180 words; the pool and the
+initialized data are written out as they are read. The levers left are the symbol table (833 words), the
+error texts (550) and hoisting routines out of `programme`.
 
-The limit is 28,672, which leaves 375 words to spare. That is thin, and one term is a guess: the code
-that writes Dubna objects and handles FCB files goes, the text printer comes, and I have assumed they
-cancel out. The levers, none of them used in the table: the literal table (1,000 words) and `symTab`
-(833) can be cut, the error texts can move to a file, and splitting the source into several objects
-lowers the arena peak, because each compilation sees only its part. 
-
-The stack is a separate 4,096 words, and `test/frames.py` finds the frames and the recursive cycles
-in the compiled text. The largest frames are 223, 200 and 186 words. The cycles that nest with the
-source: 304 words for all 18 routines of the largest, whose shortest paths are much cheaper; 137
-and 83 for two others; and 218 for each level of routine nesting, of which there are at most four.
-That allows nine trips round the whole of the largest cycle after 872 words of routine nesting and
-some 400 for the leaves. Expression temporaries are not in these figures, so it is a bound to check
-in stage 4 and not a measurement.
+The stack, a separate 4,096 words, reaches 2,086 while compiling `work` (`test/stack.sh`), and about the
+same for twenty nested parentheses. `test/frames.py` lists the frames and the recursive cycles.
 
 ## Names
 

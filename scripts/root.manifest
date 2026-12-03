@@ -464,6 +464,10 @@ file /lib/libruntime.a  # the external c-compiler's b$* helpers
 source ../../rootfs/lib/libruntime.a
 mode 0644
 
+file /lib/libccom.a     # what ccom's output needs besides
+source ../../rootfs/lib/libccom.a
+mode 0644
+
 # ---- character devices -----------------------------------------------------------
 #
 # Major numbers are the row index in cdevsw[] / bdevsw[]; kernel/conf.c is the authority.

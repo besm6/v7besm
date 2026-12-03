@@ -89,6 +89,10 @@ file /bin/cc            # C compiler driver; cannot compile C on this machine
 source ../../rootfs/usr/bin/cc
 mode 0755
 
+file /bin/ccom          # the compiler: P2C in, as's text out
+source ../../rootfs/usr/bin/ccom
+mode 0755
+
 file /bin/yacc          # yet another compiler-compiler
 source ../../rootfs/usr/bin/yacc
 mode 0755
