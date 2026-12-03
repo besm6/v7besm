@@ -159,3 +159,25 @@ Left out:
 | 58 | plants values in the frame registers; `longjmp_regs` replaces it |
 | 91, 128 | `strtol` and `free` with P2C's arguments |
 | 154 | P2C's `printf` conversions |
+
+## Will the compiler fit?
+
+The estimate made before porting `work.p2c`, whose Dubna original `test/size.sh` measures with two
+non-ASCII table entries taken out:
+
+| | Words |
+|---|--:|
+| `work.p2c`: 389 const, 10,323 text, 4,610 data | 15,322 |
+| `workmain.p2c` | 72 |
+| `libccom.a`, all of it, the default arena not counted | 633 |
+| a program that uses `fopen`, `getc` and `printf`, `crt0.o` and `libc.a` included | 4,049 |
+| the 112 error texts and a table of pointers to them | 551 |
+| two stdio buffers | 1,024 |
+| the arena's peak while compiling `work.p2c` itself | 6,646 |
+| **total** | **28,297** |
+
+The limit is 28,672, so it fits with 375 words over. That is thin, and one term is a guess: the code
+that writes Dubna objects and handles FCB files goes, the text printer comes, and I have assumed they
+cancel out. The levers, none of them used in the table: the literal table (1,000 words) and `symTab`
+(833) can be cut, the error texts can move to a file, and splitting the source into several objects
+lowers the arena peak, because each compilation sees only its part. Peak stack is not measured.
