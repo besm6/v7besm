@@ -10,6 +10,7 @@ compiles on v7 itself, with output that uses this tree's C ABI and links with `l
 | `work.p2c`, `workmain.p2c` | the self-hosted compiler; still the Dubna original, not yet ported |
 | `p1d_values.h` | the Dubna runtime's constant block; leaves with the Dubna ABI |
 | `test/compare-base.sh` | the code generation gate, below |
+| `test/checkwords.py` | its second half: did `b6as` make what the compiler meant? |
 
 ## State
 
@@ -17,14 +18,21 @@ compiles on v7 itself, with output that uses this tree's C ABI and links with `l
 still follows the **Dubna** ABI and links with nothing here.
 
 `test/compare-base.sh` runs every positive P2C test and both halves of the compiler through
-`b6ccom -W` and the original `base`. It needs a built pas2c-metamorph checkout. It asserts:
+`b6ccom -W` and the original `base`. It needs a built pas2c-metamorph checkout:
+
+```sh
+cmd/ccom/test/compare-base.sh build/cmd/ccom/b6ccom ../leobru/pas2c-metamorph build/cmd
+```
+
+It asserts, for all 153 modules:
 
 * the two Dubna object modules are identical byte for byte;
-* the text assembles, and to exactly the number of code words the compiler counted.
+* the text assembles, and `checkwords.py` finds the same program in the `a.out`: the register,
+  opcode and *meaning* of the address of every instruction, the constant pool, the initialized
+  data, the commons and the exported entry points.
 
-One module fails, `work.p2c`. Its object is identical and its text is 9,797 words as counted, but
-`b6as` rejects a short address that names a word of `.data` out of its reach. That is module data
-addressing, which is the next step.
+The second part is what makes the first worth having. Counting words was not enough: 148
+instructions of `work.p2c` assembled cleanly to the wrong address.
 
 ## The text printer
 
@@ -34,13 +42,33 @@ with invented labels. That needed strings and maps the machine does not have, an
 halves unpatched, so they could not be compared with anything.
 
 **Only a routine's first word gets a label; a branch is `.L<routine>+N`.** One label per target came
-to some 2,400 symbols for `work.p2c`, against 1,843 in the host `b6as` and 921 in the native one.
-The price is that the text must assemble word for word into what the compiler counted. Hence
-`printAsmWord()` drops the filler after a `vjm` or an extracode: `b6as` pads those itself, and a
-printed one landed in the next word.
+to some 2,400 symbols for `work.p2c`, against 1,843 in the host `b6as` and 921 in the native one. It
+now takes 263. The price is that the text must assemble word for word into what the compiler
+counted. Hence `printAsmWord()` drops the filler after a `vjm` or an extracode: `b6as` pads those
+itself, and a printed one landed in the next word.
+
+**There are no negative addresses in a Dubna object.** A short address from `04000` up, or a long one
+from `074000` up, names a symbol-table entry: a number that did not fit, an external, a code
+address, or a base and an offset. `asmSymRef()` renders each by kind. `baseasm.cc` printed the short
+ones as negative numbers.
+
+**An entry named before it is filled in is `.S<entry>`**, and `finalize()` equates it. That covers
+forward calls, gotos out of a nested routine and the jump to `main`.
+
+**The base registers stay on the instruction, with numeric offsets**: r8 the constant pool
+(`.Lfcst`, in `.const`), r1 the globals (`.Lglob`), r6 the statics (`.Lstat`). The blocks are laid
+out whole in `finalize()`, at the compiler's own offsets, exported variables being labels inside
+`.Lglob`. `baseasm.cc` gave each variable a symbol and dropped the register, which put `.data` out of
+a short address's reach. The first 40 words of `.Lglob` are the Dubna runtime's, constants included.
+An `extern` variable is a `.comm`, or `.data` in the module that initializes it.
+
+**The constant pool is not `#` literals yet.** It also holds strings, enum name tables read by index,
+and multiword constants, and all of those are addressed as runs. Pooling the single words, dropping
+r8 and the Dubna head of `.Lglob`, and moving the statics under r1 change the code generated, so
+they belong to the ABI retarget, where programs can be run.
 
 **The long branches are named.** `baseasm.cc` printed `vzm` and `vlm` as `$34` and `$37`, which are
-raw *short* opcodes and different instructions. It assembled without complaint.
+raw *short* opcodes and different instructions.
 
 **Only `extern` routines are exported**, as in `base.cc`. `baseasm.cc` exported all of them, which
 changed their prologues and overflowed the 41-slot entry table on `work.p2c`.

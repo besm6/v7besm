@@ -1116,32 +1116,17 @@ Entries entryPtTable;
 int64_t indexreg[16];
 int64_t opToMode[48];
 int64_t InsnTemp[48];
-std::map<int64_t, std::string> asmSymNames;
-// b6as: moduleDataSize offset -> variable name, for a plain file-scope
-// global (always addressed via M1, "[M1 + moduleDataSize]" per AGENTS.md).
-// Keyed separately from asmSymNames because the same small offset value
-// can also be a frame-relative (M7) local in some other routine -- M1 is
-// the one register this ABI dedicates to the module's own global data, so
-// checking m == 1 before the lookup (formatAsmHalf) is what keeps the two
-// address spaces from colliding.
+// Exported file-scope variables: offset from M1 -> name.  They are labels inside
+// the .Lglob block that finalize() lays down.
 std::map<int64_t, std::string> asmGlobalNames;
-// b6as: staticSize offset -> variable name, for a `static` (always addressed
-// via M6, the module's own private common CSTA -- AGENTS.md's "Three kinds
-// of module-level storage").  Kept separate from asmGlobalNames for the same
-// reason that one is separate from asmSymNames: the offset alone does not
-// say which base register it is relative to.
-std::map<int64_t, std::string> asmStaticNames;
-// b6as: how many function-scoped statics of each source name have been
-// emitted so far.  Gold (./goldasm.sh) keeps the first as the plain name
-// and suffixes later ones `$1`, `$2`, ... so two `static int x` in different
-// routines do not define the same label.
-std::map<std::string, int> asmStaticNameCount;
 // The routine being flushed, [asmRtnStart, asmRtnEnd).  Only its first word gets
 // a label; its other words are named .L<start>+N, since b6as's symbol table has
 // no room for a label per branch target.  That makes the text's layout a
 // contract: it must assemble word for word into what the compiler counted.
 int64_t asmRtnStart, asmRtnEnd;
-// Disp of SETREG12's destination, captured for gold `.word` placement.
+// Symbol-table entries named before they were filled in.
+std::set<int64_t> asmLateSyms;
+// Displacement and kind of SETREG12's destination, for placing initializers.
 int64_t lastSetregDisp = 0;
 
 // Spellings for opcodes 002, 024, 025, 033, 034, 035 (OP2/EADD/ESUB/OP33/
@@ -1203,161 +1188,111 @@ int64_t constUses[MAXLIT];
 
 std::vector<int64_t> CHILD; // file of int64_t;
 
+// A name of six-bit characters as b6as spells it: lower case, '$' for the '/' of
+// the runtime's names, '_' for '*'.  The packed-array helpers C/00C carry the
+// element width in their fourth character, which need not be a letter: such a
+// one is '$' and its octal code.
 static std::string trimTextName(int64_t val)
 {
-    std::string s = toAscii(val);
-    while (!s.empty() && s.back() == ' ')
-        s.pop_back();
-    while (!s.empty() && s.front() == ' ')
-        s.erase(s.begin());
-    for (char c : s) {
-        if (c == '?')
-            return "";
-    }
-    // b6as: '/' in runtime names becomes '$' (C/NW -> c$nw); '*' is not a
-    // name character, map it to '_'.
-    for (char &c : s) {
-        if (c == '/')
-            c = '$';
-        else if (c == '*')
-            c = '_';
-    }
-    // Prefer the lowercase spelling used in the unix/*.s ports.
-    for (char &c : s) {
-        if ('A' <= c && c <= 'Z')
-            c = char(c - 'A' + 'a');
+    std::string s;
+    for (int i = 42; i >= 0; i -= 6) {
+        int c = (val >> i) & 077;
+        char buf[8];
+        if (c == 0)
+            continue;
+        if (020 <= c && c <= 031)
+            s += char(c - 020 + '0');
+        else if (041 <= c && c <= 072)
+            s += char(c - 041 + 'a');
+        else if (c == 012)
+            s += '_';
+        else if (c == 017)
+            s += '$';
+        else {
+            snprintf(buf, sizeof buf, "$%02o", c);
+            s += buf;
+        }
     }
     return s;
 }
 
-// Gold's static_locals_add: the first function-scoped static of a given
-// source name keeps that name; later ones in the same module get name$N.
-static std::string asmFuncStaticName(int64_t id)
+// The name of a symbol-table entry that has one, "" for the rest: the two
+// blocks, the constant pool, externals, and anything not yet known.
+static std::string asmSymName(int64_t addr)
 {
-    std::string sname = trimTextName(id);
-    if (sname.empty())
-        return sname;
-    int n = asmStaticNameCount[sname]++;
-    if (n == 0)
-        return sname;
-    char buf[32];
-    snprintf(buf, sizeof buf, "$%d", n);
-    return sname + buf;
-}
+    int64_t entry = symTab[addr - 074000];
+    int64_t kind = (entry & halfWord) >> 18;
 
-// Gold/b6as integer for a `.word`: decimal below 8, leading-0 octal above
-// (emit_unix.c unix_octal_prefix).
-static std::string asmWordLit(int64_t val)
-{
-    val &= 0xFFFFFFFFFFFFL;
-    char buf[32];
-    if ((unsigned long)val < 8)
-        snprintf(buf, sizeof buf, "%lu", (unsigned long)val);
-    else
-        snprintf(buf, sizeof buf, "0%lo", (unsigned long)val);
-    return buf;
-}
-
-// Gold emit_unix_data_section: a tentative (no-initializer) global is a
-// `.comm` so duplicate tentatives merge at link time.  `.comm` does not
-// switch segments.
-static void asmEmitComm(const std::string &name, int64_t words)
-{
-    if (asmOut == NULL || name.empty())
-        return;
-    if (words < 1)
-        words = 1;
-    fprintf(asmOut, "    .comm %s, %ld\n", name.c_str(), (long)words);
-}
-
-static void asmEmitBssVar(const std::string &name, bool globl, int64_t words)
-{
-    if (asmOut == NULL || name.empty())
-        return;
-    fprintf(asmOut, "    .bss\n");
-    if (globl)
-        fprintf(asmOut, "    .globl %s\n", name.c_str());
-    fprintf(asmOut, "%s:\n    . = . + %ld\n    .text\n",
-            name.c_str(), (long)words);
-}
-
-static void asmEmitDataWords(const std::string &name, bool globl,
-                             const std::vector<int64_t> &words)
-{
-    if (asmOut == NULL || name.empty())
-        return;
-    fprintf(asmOut, "    .data\n");
-    if (globl)
-        fprintf(asmOut, "    .globl %s\n", name.c_str());
-    fprintf(asmOut, "%s:\n", name.c_str());
-    for (int64_t w : words)
-        fprintf(asmOut, "    .word %s\n", asmWordLit(w).c_str());
-    fprintf(asmOut, "    .text\n");
-}
-
-// Format a 48-bit FCST word as a b6as constant-pool operand: leading 0 for
-// octal (bare ints are decimal), '#' pool operator, and `'` digit groups.
-static std::string asmOctalLit(int64_t val)
-{
-    val &= 0xFFFFFFFFFFFFL;
-    char digs[24];
-    snprintf(digs, sizeof digs, "0%lo", (unsigned long)val);
-    std::string s = digs;
-    std::string out = "#";
-    int n = (int)s.size();
-    for (int i = 0; i < n; ++i) {
-        if (i > 0 && (n - i) % 4 == 0)
-            out += '\'';
-        out += s[i];
-    }
-    return out;
-}
-
-static std::string asmAddrName(int64_t addr)
-{
-    auto it = asmSymNames.find(addr);
-    if (it != asmSymNames.end() && !it->second.empty())
-        return it->second;
-    if (addr >= 074000 && addr < symTabPos) {
-        int64_t entry = symTab[addr - 074000];
-        if (entry & 020000000) {
-            for (int i = 0; i < longSymCnt; ++i) {
-                if (longSymTabBase[i] == addr) {
-                    std::string nm = trimTextName(longSyms[i]);
-                    if (!nm.empty())
-                        return nm;
-                }
-            }
-        } else {
-            int64_t name = entry & ~(BitRange(24, 29) | 020000000);
-            std::string nm = trimTextName(name);
-            if (!nm.empty())
-                return nm;
+    if (addr == 074001)
+        return ".Lfcst";
+    if (addr == 074003)
+        return ".Lglob";
+    if (addr == staticBlk)
+        return ".Lstat";
+    if ((kind & ~020) == 043 || (kind & ~020) == 047) {
+        if (kind & 020) {
+            for (int i = 0; i < longSymCnt; ++i)
+                if (longSymTabBase[i] == addr)
+                    return trimTextName(longSyms[i]);
         }
+        return trimTextName(entry & ~halfWord);
+    }
+    return "";
+}
+
+static std::string asmPlus(const std::string &name, int64_t off)
+{
+    char buf[32];
+    off &= 077777;
+    if (off == 0)
+        return name;
+    snprintf(buf, sizeof buf, "%+ld", (long)(off < 040000 ? off : off - 0100000));
+    return name + buf;
+}
+
+// A code address as an offset from the routine being flushed.  Any other
+// routine will do for a reference as well, the layout being fixed.
+static std::string asmCodeName(int64_t addr)
+{
+    char buf[32];
+    snprintf(buf, sizeof buf, ".L%lo", (unsigned long)asmRtnStart);
+    return asmPlus(buf, addr - asmRtnStart);
+}
+
+// An absolute address, as b6as takes it: decimal, and negative when it lies in
+// the top part, which is the only spelling a short instruction accepts there.
+static std::string asmAbsName(int64_t addr)
+{
+    return addr == 0 ? "" : std::to_string((long)(addr < 040000 ? addr : addr - 0100000));
+}
+
+// What a symbol-table reference stands for.  An entry still empty belongs to a
+// routine or a label yet to be defined: finalize() equates its name.
+static std::string asmSymRef(int64_t addr)
+{
+    int64_t entry = symTab[addr - 074000];
+    int64_t kind = (entry & halfWord) >> 18;
+    std::string name = asmSymName(addr);
+
+    if (!name.empty())
+        return name;
+    if (entry == 0 || addr == 074002) {
         char buf[32];
         snprintf(buf, sizeof buf, ".S%lo", (unsigned long)addr);
+        asmLateSyms.insert(addr);
         return buf;
     }
-    if (addr >= 040000) {
-        char buf[32];
-        // Local code labels: leading '.' matches b6as compiler-local convention.
-        if (asmRtnStart < addr && addr < asmRtnEnd) {
-            snprintf(buf, sizeof buf, ".L%lo+%ld", (unsigned long)asmRtnStart,
-                     (long)(addr - asmRtnStart));
-            return buf;
-        }
-        snprintf(buf, sizeof buf, ".L%lo", (unsigned long)addr);
-        return buf;
-    }
-    if (addr == 0)
-        return "";
-    // b6as bare integers are decimal (a leading 0 would mean octal).
-    char buf[32];
-    snprintf(buf, sizeof buf, "%ld", (long)addr);
-    return buf;
+    if (kind == 041)
+        return asmCodeName(040000 + (entry & 077777));
+    if (kind == 0)      // symbol and offset; the symbol is in 12 bits, as in a short address
+        return asmPlus(asmSymRef((entry >> 24 & 07777) + 070000), entry);
+    return asmAbsName(entry & 077777);
 }
 
-// Format one half-word.
+// Format one half-word.  Every instruction keeps its base register; only the
+// address is rendered.  In the Dubna object a short address from 04000 up, and
+// a long one from 074000 up, names a symbol-table entry -- there is no such
+// thing as a negative address.
 static std::string formatAsmHalf(int64_t insn)
 {
     insn &= halfWord;
@@ -1366,13 +1301,6 @@ static std::string formatAsmHalf(int64_t insn)
     int64_t addrMask = fmt2 ? 077777 : 07777;
     int64_t opBits = insn & ~(017L << 20) & ~addrMask;
     int64_t addr = insn & addrMask;
-
-    // Sign-extend a short (12-bit) address when its high bit is set, so
-    // frame/stack offsets like `utm -2` print the way unix/*.s does.  Long
-    // (15-bit) addresses must not be sign-extended: code labels and symtab
-    // indices live in that range with the same high bit.
-    if (!fmt2 && (addr & 04000))
-        addr |= ~07777L;
 
     const char *mnem = NULL;
     for (int i = (int)ATX; i <= (int)VJM; ++i) {
@@ -1396,45 +1324,29 @@ static std::string formatAsmHalf(int64_t insn)
         mnem = opbuf;
     }
 
-    char line[160];
-    // I8 is the const-pool pointer: a short `8 xta N` (etc.) loads FCST[N].
-    // Print the literal as `#octal` and drop the modreg, as in unix/*.s.
-    if (!fmt2 && m == 8 && addr >= 0 && addr < FcstCnt &&
-        (size_t)addr < FCST.size()) {
-        std::string lit = asmOctalLit(FCST[(size_t)addr]);
-        snprintf(line, sizeof line, "%3s %s %s", "", mnem, lit.c_str());
-        return line;
+    if (!fmt2 && addr >= 04000)
+        addr += 070000;
+    std::string a;
+    if (addr >= 074000) {
+        a = asmSymRef(addr);
+    } else if (addr < 040000) {
+        a = asmAbsName(addr);
+    } else if ((asmRtnStart <= addr && addr < asmRtnEnd) ||
+               (opBits == KUJ && m == 14)) {
+        // An indexed jump's address is a case table less its lowest label, and
+        // need not be in the routine at all.
+        a = asmCodeName(addr);
+    } else {
+        // Another routine's entry.
+        char buf[32];
+        snprintf(buf, sizeof buf, ".L%lo", (unsigned long)addr);
+        a = buf;
     }
-    // I1 is the module-global base: a plain global lives at [M1+offset].
-    // Print its name and drop the modreg, matching gold's b6as output
-    // (`utc a`), where a named global is an ordinary symbol the linker
-    // resolves rather than a register-relative access.
-    if (!fmt2 && m == 1) {
-        auto git = asmGlobalNames.find(addr);
-        if (git != asmGlobalNames.end() && !git->second.empty()) {
-            snprintf(line, sizeof line, "%3s %s %s", "", mnem, git->second.c_str());
-            return line;
-        }
-    }
-    // I6 is the module's private-common (CSTA) base: a `static` lives at
-    // [M6+offset].  Same treatment as a global, via an unexported .bss
-    // label (no .globl).
-    if (!fmt2 && m == 6) {
-        auto sit = asmStaticNames.find(addr);
-        if (sit != asmStaticNames.end() && !sit->second.empty()) {
-            snprintf(line, sizeof line, "%3s %s %s", "", mnem, sit->second.c_str());
-            return line;
-        }
-    }
-
-    std::string a = asmAddrName(addr);
     char reg[8] = "";
     if (m != 0)
         snprintf(reg, sizeof reg, "%d", m);
-    if (a.empty())
-        snprintf(line, sizeof line, "%3s %s", reg, mnem);
-    else
-        snprintf(line, sizeof line, "%3s %s %s", reg, mnem, a.c_str());
+    char line[160];
+    snprintf(line, sizeof line, "%3s %s%s%s", reg, mnem, a.empty() ? "" : " ", a.c_str());
     return line;
 }
 
@@ -2171,10 +2083,8 @@ void putToSymTab(int64_t arg)
 int64_t allocExtSymbol(int64_t newSym)
 {
     int64_t ret = symTabPos;
-    int64_t nameWord = curVal.ii;
 
     curVal.ii &= 0xFFFFFFFFFFFFL; // 48-bit word; see allocSymtab
-    nameWord = curVal.ii;
     if (curVal.ii & halfWord) {
         int64_t i;
         for (i = 0; i < longSymCnt; ++i) {
@@ -2194,11 +2104,6 @@ int64_t allocExtSymbol(int64_t newSym)
         newSym |= curVal.ii;
     }
     putToSymTab(newSym);
-    {
-        std::string nm = trimTextName(nameWord);
-        if (!nm.empty())
-            asmSymNames[ret] = nm;
-    }
     return ret;
 }
 
@@ -2717,7 +2622,7 @@ struct inSymbol {
     IdentRecPtr l3var135z;
     Real expMultiple, expValue;
     char curChar;
-    int64_t numstr[17];
+    int64_t numstr[18];   // indexed 1..17
     int64_t expLiteral;
     int64_t expMagnitude;
     int64_t charBits, charMask, charsPerWord, fillByte;
@@ -7342,15 +7247,8 @@ void parseDecls(int64_t l3arg1z)
                 // [1] + frame.ii - [0, 3]
                 entryPtTable[entryPtCnt+1] = (1L << 46) | frame.ii;
                 entryPtCnt = entryPtCnt + 2;
-                // b6as: mark the routine's own entry word with its real
-                // name (asmAddrName's asmSymNames override, also picked up
-                // by outputObjFile's .L%o: label printer) and export it.
-                std::string exportName = trimTextName(procName->id);
-                if (!exportName.empty()) {
-                    asmSymNames[moduleOffset] = exportName;
-                    if (asmOut)
-                        fprintf(asmOut, "    .globl %s\n", exportName.c_str());
-                }
+                std::string name = trimTextName(procName->id);
+                fprintf(asmOut, "    .globl %s\n%s:\n", name.c_str(), name.c_str());
             } else
                 error(87); /* errTooManyEntryProcs */
         }
@@ -8920,7 +8818,7 @@ int64_t allocDataRef(int64_t arg) {
    a word is in the constant pool already, six characters to the word: words
    names how long it is and value where it sits. */
 struct InitItem { int64_t value, count; };
-struct InitSeg  { int64_t base, wordOff; std::vector<InitItem> items; };
+struct InitSeg  { int64_t base, sym, off; std::vector<InitItem> items; };
 std::vector<InitSeg> initSegs;
 
 // Start a new destination segment: 'var' bare (offset 0), or -- when
@@ -8937,10 +8835,11 @@ void beginInitSeg(IdentRecPtr var, bool designator) {
     (void) formOperator(SETREG12);
     if ((objHalfIdx >> 1) != 1)
         error(errVarTooComplex);
-    int64_t wordOff = lastSetregDisp - var->value();
-    if (wordOff < 0)
-        wordOff = 0;
-    initSegs.push_back(InitSeg{ (getObjHalf(2) & 07777) << 24, wordOff, {} });
+    // For the text: the block or common the destination is in, and where.
+    int64_t sym = var->value() >= 074000 ? var->value() :
+                  var->pck.cl == STATICID ? staticBlk : 074003;
+    initSegs.push_back(InitSeg{ (getObjHalf(2) & 07777) << 24, sym,
+                                lastSetregDisp, {} });
     /* Only the address field of that instruction was wanted.  Put the buffer
        back the way this routine found it, so the instruction itself is
        overwritten by whatever comes next rather than flushed into the code:
@@ -9054,23 +8953,50 @@ void parseInitializer(IdentRecPtr var) {
     /* the trailing ';' is consumed by the declarator loop */
 }
 
-// Lay parseInitializer's new segments into a word image of the object, so
-// gold-style `.data` / `.word` can replay them.  wordOff is the destination's
-// word index in the object (0 for the bare variable, i for `[i]=`).
-static void asmFillInitImage(std::vector<int64_t> &image, size_t mark)
+// Lay down one data area of the module: its initializers, if it has any, over
+// 'image', and the exported names inside it when it is the M1 block.
+static void asmEmitBlock(int64_t sym, const char *name, std::vector<int64_t> image)
 {
-    size_t n = image.size();
-    for (size_t s = mark; s < initSegs.size(); ++s) {
-        int64_t pos = initSegs[s].wordOff;
-        if (pos < 0)
-            pos = 0;
-        for (const InitItem &it : initSegs[s].items) {
-            for (int64_t c = 0; c < it.count; ++c) {
-                if (pos >= 0 && (size_t)pos < n)
-                    image[(size_t)pos] = it.value;
-                ++pos;
-            }
+    bool hasInit = false;
+
+    for (int64_t w : image)
+        hasInit |= w != 0;
+    for (const InitSeg &seg : initSegs) {
+        int64_t pos = seg.off;
+        if (seg.sym != sym)
+            continue;
+        hasInit = true;
+        for (const InitItem &it : seg.items)
+            for (int64_t c = 0; c < it.count; ++c)
+                if (pos < (int64_t)image.size())
+                    image[pos++] = it.value;
+    }
+    if (sym != 074003 && sym != staticBlk) {
+        // A shared common.  Only a module that initializes it defines it.
+        if (!hasInit) {
+            fprintf(asmOut, "    .comm %s, %ld\n", name, (long)image.size());
+            return;
         }
+        fprintf(asmOut, "    .globl %s\n", name);
+    }
+    fprintf(asmOut, "    .%s\n%s:\n", hasInit ? "data" : "bss", name);
+    size_t n = image.size(), i = 0;
+    while (i < n) {
+        size_t start = i;
+        if (sym == 074003) {
+            auto g = asmGlobalNames.find(i);
+            if (g != asmGlobalNames.end())
+                fprintf(asmOut, "    .globl %s\n%s:\n", g->second.c_str(), g->second.c_str());
+        }
+        if (image[i]) {
+            fprintf(asmOut, "    .word 0%lo\n", (unsigned long)(image[i] & MASK48));
+            ++i;
+            continue;
+        }
+        do
+            ++i;
+        while (i < n && image[i] == 0 && !(sym == 074003 && asmGlobalNames.count(i)));
+        fprintf(asmOut, "    . = . + %ld\n", (long)(i - start));
     }
 }
 
@@ -9667,9 +9593,6 @@ void outputObjFile()
     asmRtnStart = moduleOffset - nwords;
     if (asmOut and nwords > 0) {
         fprintf(asmOut, ".L%lo:\n", (unsigned long)asmRtnStart);
-        auto named = asmSymNames.find(asmRtnStart);
-        if (named != asmSymNames.end() && !named->second.empty())
-            fprintf(asmOut, "%s:\n", named->second.c_str());
     }
     for (int64_t idx = 1; idx <= nwords; ++idx) {
         CHILD.push_back(objBuffer[idx]);
@@ -10004,10 +9927,7 @@ initScalars::initScalars() :
        at each entry point.  The pair of VTMs fills the first word; the jump
        takes the left half of the second, and the right half is the KUTC
        padToLeft pads with. */
-    if (asmOut) {
-        fprintf(asmOut, "// --- module prologue ---\n");
-        fprintf(asmOut, ".L40000:\n");
-    }
+    fprintf(asmOut, ".L40000:\n");
     {
         int64_t w0 = int64_t(KVTM+I8+074001) << 24 |
                      (KVTM + moduleRegTemplate + staticBlk);
@@ -10017,6 +9937,7 @@ initScalars::initScalars() :
         printAsmWord(w0);
         printAsmWord(w1);
     }
+    asmRtnStart = 040000;
     moduleOffset = 040002;
     programObj->setSig(NULL);
     programObj->flags() = int64_t();
@@ -10628,28 +10549,12 @@ programme::programme(int64_t & l2arg1z, IdentRecPtr const l2idr2z_, bool bodyBlo
                         }
                     }
                 }
-                std::string dataName;
                 if (l2bool8z) {
                     if (staticDecl) {
                         curIdRec->value() = staticSize;
-                        // b6as: name this static for formatAsmHalf's M6
-                        // (private-common-base) operand lookup.  A function-
-                        // scoped static is disambiguated the way gold does
-                        // (first keeps the source name, later ones get $N).
-                        dataName = (curProcNesting != 1)
-                            ? asmFuncStaticName(d.name)
-                            : trimTextName(d.name);
-                        if (!dataName.empty())
-                            asmStaticNames[curIdRec->value()] = dataName;
                     } else if (curProcNesting == 1) {
                         curIdRec->value() = moduleDataSize;
-                        // b6as: name this global for formatAsmHalf's M1
-                        // (module-global-base) operand lookup.  A tentative
-                        // (uninitialized) one is `.comm`; an initialized one
-                        // is `.data` / `.globl` / `.word`, matching gold.
-                        dataName = trimTextName(d.name);
-                        if (!dataName.empty())
-                            asmGlobalNames[curIdRec->value()] = dataName;
+                        asmGlobalNames[moduleDataSize] = trimTextName(d.name);
                     } else
                         curIdRec->value() = localSize;
                     if (listMode == 3) {
@@ -10671,9 +10576,7 @@ programme::programme(int64_t & l2arg1z, IdentRecPtr const l2idr2z_, bool bodyBlo
                         localSize = localSize + jj;
                     curExternFile = NULL;
                 }
-                bool hasInit = (SY == BECOMES);
-                size_t initMark = initSegs.size();
-                if (hasInit) {
+                if (SY == BECOMES) {
                     if (curProcNesting != 1 and not staticDecl)
                         error(errVarTooComplex); /* load-time init: globals only */
                     parseInitializer(curIdRec);
@@ -10697,35 +10600,6 @@ programme::programme(int64_t & l2arg1z, IdentRecPtr const l2idr2z_, bool bodyBlo
                         } else
                             localSize = localSize + typeSize(curIdRec->typ);
                     }
-                }
-                // Gold (./goldasm.sh / emit_unix_data_section):
-                //   int x;            → .comm x, N
-                //   int x = 5;        → .data / .globl x / .word 5
-                //   int x = 0;        → .bss / .globl x  (strong, not common)
-                //   static int s;     → .bss / s:
-                //   static int s = 7; → .data / s: / .word 7
-                //   function static   → .data / .word (zeros explicit)
-                if (l2bool8z && !dataName.empty() &&
-                    (staticDecl || curProcNesting == 1)) {
-                    int64_t nwords = typeSize(curIdRec->typ);
-                    std::vector<int64_t> image((size_t)(nwords < 1 ? 1 : nwords), 0);
-                    if (hasInit)
-                        asmFillInitImage(image, initMark);
-                    bool allZero = true;
-                    for (int64_t w : image) {
-                        if (w) {
-                            allZero = false;
-                            break;
-                        }
-                    }
-                    bool globl = not staticDecl;
-                    bool funcStatic = staticDecl && curProcNesting != 1;
-                    if (globl && not hasInit)
-                        asmEmitComm(dataName, nwords);
-                    else if (funcStatic || (hasInit && not allZero))
-                        asmEmitDataWords(dataName, globl, image);
-                    else
-                        asmEmitBssVar(dataName, globl, nwords);
                 }
                 moreDecls = (SY == COMMA);
                 if (moreDecls) {
@@ -11095,29 +10969,32 @@ void finalize()
     curVal.ii = moduleOffset - 040000;
     symTab[1] = 041000000 | curVal.ii;
     symTab[staticBlk - 074000] = symTab[staticBlk - 074000] | staticSize;
-    if (asmOut) {
-        fprintf(asmOut, "//\n// --- end of code (offset %lo) ---\n",
-                (unsigned long)moduleOffset);
-        fprintf(asmOut,
-                "// sizes: cmds=%ld syms=%ld fcst=%ld long=%ld data=%ld sets=%ld\n",
-                (long)sizes[6], (long)sizes[2], (long)sizes[8],
-                (long)sizes[5], (long)sizes[9], (long)sizes[10]);
-        if (FcstCnt) {
-            fprintf(asmOut, "//\n// --- FCST pool (%ld words) ---\n", (long)FcstCnt);
-            for (cnt = 0; cnt < FcstCnt; ++cnt)
-                fprintf(asmOut, "// FCST+%ld: %016llo\n",
-                        (long)cnt, (unsigned long long)FCST[cnt]);
-        }
-        if (sizes[2] > 0) {
-            fprintf(asmOut, "//\n// --- symbol table ---\n");
-            for (cnt = 0; cnt <= symTabPos - 074000 - 1; ++cnt) {
-                auto it = asmSymNames.find(074000 + cnt);
-                const char *nm = it != asmSymNames.end() ? it->second.c_str() : "";
-                fprintf(asmOut, "// .S%lo %-8s %016llo\n",
-                        (unsigned long)(074000 + cnt), nm,
-                        (unsigned long long)symTab[cnt]);
-            }
-        }
+    // The rest of the text: names used before their value was known, the
+    // constant pool, the module's data and the commons it shares.
+    asmRtnStart = 040000;
+    for (int64_t late : asmLateSyms) {
+        int64_t entry = symTab[late - 074000];
+        std::string val = ((entry & halfWord) >> 18) == 041 ?
+            asmCodeName(040000 + (entry & 077777)) : asmAbsName(entry & 077777);
+        fprintf(asmOut, ".S%lo = %s\n", (unsigned long)late,
+                val.empty() ? "0" : val.c_str());
+    }
+    fprintf(asmOut, "    .const\n.Lfcst:\n");
+    for (cnt = 0; cnt < FcstCnt; ++cnt)
+        fprintf(asmOut, "    .word 0%lo\n", (unsigned long)(FCST[cnt] & MASK48));
+    {
+        // The head of the M1 block is the Dubna runtime's, constants included.
+        std::vector<int64_t> glob(std::max(moduleDataSize, (int64_t)40), 0);
+        for (cnt = 0; cnt < 17; ++cnt)
+            glob[cnt + 6] = P1D_VALUES[cnt];
+        asmEmitBlock(074003, ".Lglob", glob);
+        asmEmitBlock(staticBlk, ".Lstat", std::vector<int64_t>(staticSize, 0));
+    }
+    for (cnt = 074004; cnt < symTabPos; ++cnt) {
+        int64_t entry = symTab[cnt - 074000];
+        if (((entry & halfWord) >> 18 & ~020) == 047)
+            asmEmitBlock(cnt, asmSymName(cnt).c_str(),
+                         std::vector<int64_t>(entry & 077777, 0));
     }
     // Forming the compact form of the module header.
     CHILD[7] = sizes[1] | (sizes[2] << 12);
