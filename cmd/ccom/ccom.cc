@@ -57,7 +57,6 @@ constexpr int64_t toText(const char (&str)[N])
 FILE * pasinput = stdin;
 int PASINPUT;
 const char *outFileName = "output.s";
-const char *objFileName = NULL;   // -W: also write the Dubna object module
 FILE * asmOut = NULL;
 
 const char * boilerplate = " BESM-6 C CROSS-COMPILER (b6ccom) ";
@@ -137,20 +136,15 @@ const int64_t
 
 const int64_t
     ASN64 = 0360100,
-    ZERO =      04000006,
-    ASCII0 =    04000007,
-    E1 =        04000010,
-    INTEXP =    04000011,
-    MULTMASK =  04000012,
-    MANTISSA =  04000014,
-    MINUS1 =    04000017,
-    PLUS1 =     04000021,
-    BITS15 =    04000022,
-//  REAL05 =    04000023,
-    ALLONES =   04000024,
-    MSB =       04000025,
-    HEAPPTR =   04000027,
-    HEAPLIM =   04000030,      // complement of the heap's top address
+    /* Words of the literal table, tagged I8: such an operand is printed as
+       `#value'.  fixedLits[] below is the same list. */
+    ZERO =      040000000,
+    E1 =        040000001,
+    INTEXP =    040000002,      /* also the mark of a pointer to byte 0 */
+    ALLONES =   040000003,
+    MSB =       040000004,      /* also the mark of a pointer to byte 5 */
+    /* ...and not one: the 0 of a 0, 1 pair that UTC can step along. */
+    BOOLPAIR =  040003776,
 
     KATX =      0000000,
     KXTS =      0030000,
@@ -192,9 +186,8 @@ const int64_t
 //  KV1M =      03500000,
     KVLM =      03700000,
 
-    I1 =        04000000,       /* P/1D pointer, for tagging findLit()'s offset */
-    I7 =        034000000,      /* frame pointer */
-    I8 =        040000000,      /* const pointer */
+    I1 =        04000000,       /* the module's data */
+    I8 =        040000000,      /* not a register: the mark of a literal */
     I9 =        044000000,      /* temp register */
     I10 =       050000000,      /* temp register */
     I11 =       054000000,      /* temp register */
@@ -982,6 +975,7 @@ Operator charClass;
 Symbol   SY;
 
 int64_t savedHalf,
+        entryEnd,
         FcstCnt,
         symTabPos,
         entryPtCnt,
@@ -1002,12 +996,6 @@ int64_t curInsnTemplate,
         // Module-lifetime globals and routine statics share this high-water
         // mark; routine locals continue to use programme::localSize.
         moduleDataSize,
-        /* Explicit statics go in a private common of their own, so that every
-           separately compiled module has its own.  Private commons of the same
-           name do not merge, so the name is fixed; the block arrives
-           zero-filled.  staticBlk is its symbol-table entry, allocated once at
-           module start because the module's own start word names it. */
-        staticSize, staticBlk,
         totalErrors,
         lineCnt,
         eofOverreads,
@@ -1107,7 +1095,6 @@ const int64_t calleeSaved = BitRange(2,6);
 ExprPtr uVarPtr, curExpr;
 InsnList *  insnList;
 InternRec * internHead;
-ExtFileRec * fileForOutput, * fileForInput;
 int64_t symTabCnt;
 Entries entryPtTable;
 int64_t indexreg[16];
@@ -1150,11 +1137,6 @@ void printAsmWord(int64_t word);
 
 
 int64_t frameRegTemplate = 04000000;
-/* M6 bases the module's private common, where the explicit statics live.  It
-   is not a display level: the display runs M2..M5 and stops, which is why the
-   nesting limit is four, and freeRegs is [curProcNesting+1:5] so that nothing
-   pins a base here. */
-int64_t moduleRegTemplate = 030000000;
 
 char lineBufBase[132]; // array [1..130] of char;
 int64_t errMapBase[10];
@@ -1167,7 +1149,8 @@ KeyWord * KeyWordHashTabBase[128]; // array [0..127] of @KeyWord;
 Symbol charSymTabBase[256]; // array ['_000'..'_177'] of Symbol;
 IdentRecPtr symHash[128]; // array [0..127] of IdentRecPtr;
 IdentRecPtr fieldHash[128]; //array [0..127] of IdentRecPtr;
-extern int64_t helperNames[31]; // array [1..30] of int64_t;
+const int HELPERS = 43;
+extern int64_t helperNames[HELPERS];
 
 // Zero-based backing storage; symTabPos and stored references remain BESM
 // symbol-table addresses starting at 074000.
@@ -1178,11 +1161,11 @@ int64_t longSyms[90];
 // Word 0 is unused; even half indices are left instructions and odd are right.
 int64_t objBuffer[OBJBUF_SIZE+1];
 char koi2text[256];
-std::vector<int64_t> FCST; // file of int64_t; /* last */
+std::vector<int64_t> FCST;      // the literal table, printed as `#value'
+std::vector<int64_t> POOL;      // strings and whatever else has an address
+static bool usesBoolPair;
 Word constVals[MAXLIT];
 int64_t constNums[MAXLIT];
-
-std::vector<int64_t> CHILD; // file of int64_t;
 
 // A name of six-bit characters as b6as spells it: lower case, '$' for the '/' of
 // the runtime's names, '_' for '*'.  The packed-array helpers C/00C carry the
@@ -1220,11 +1203,9 @@ static std::string asmSymName(int64_t addr)
     int64_t kind = (entry & halfWord) >> 18;
 
     if (addr == 074001)
-        return ".Lfcst";
+        return ".Lpool";
     if (addr == 074003)
         return ".Lglob";
-    if (addr == staticBlk)
-        return ".Lstat";
     if ((kind & ~020) == 043 || (kind & ~020) == 047) {
         if (kind & 020) {
             for (int i = 0; i < longSymCnt; ++i)
@@ -1320,10 +1301,21 @@ static std::string formatAsmHalf(int64_t insn)
         mnem = opbuf;
     }
 
-    if (!fmt2 && addr >= 04000)
-        addr += 070000;
     std::string a;
-    if (addr >= 074000) {
+    if (!fmt2 && m == 8) {
+        char buf[32];
+        if (addr >= (BOOLPAIR & 07777))
+            snprintf(buf, sizeof buf, ".Lbool%s", addr & 1 ? "+1" : "");
+        else
+            snprintf(buf, sizeof buf, "#0%lo", (unsigned long)(FCST[addr] & MASK48));
+        a = buf;
+        m = 0;
+        usesBoolPair |= addr >= (BOOLPAIR & 07777);
+    } else if (!fmt2 && addr >= 04000)
+        addr += 070000;
+    if (!a.empty()) {
+        // a literal
+    } else if (addr >= 074000) {
         a = asmSymRef(addr);
     } else if (addr < 040000) {
         a = asmAbsName(addr);
@@ -1425,30 +1417,6 @@ TPtr makeArrayType(int64_t, TPtr, bool);
 
 void defExtern()
 {
-    int64_t line = 0;
-    Word aligned;
-    IdentRecPtr idRec;
-
-    aligned.ii = leftAlign(curIdent);
-    if (curIdent == toText("STDIN") || curIdent == toText("STDOUT")) {
-        idRec = besm6_alloc_record<IdentRec>(offsetof(IdentRec, szIdent));
-        idRec->id = curIdent;
-        idRec->pck.offset = 0;
-        // An FCB is 30 words; int[30] gives it the same shape as an
-        // ordinary array formal (fgetc(int fcb[30])), so it decays to a
-        // pointer at any call site instead of needing an explicit &.
-        idRec->typ = makeArrayType(30, IntegerType, false);
-        idRec->pck.cl = VARID;
-        idRec->list() = NULL;
-        curVal = aligned;
-        idRec->value() = allocExtSymbol(047000000 | 30);
-        addToHashTab(idRec);
-        if (curIdent == toText("STDIN"))
-            inputFile = idRec;
-        else
-            outputFile = idRec;
-        line = lineCnt;
-    }
     curExternFile = externFileList;
     while (curExternFile) {
         if (curExternFile->id == curIdent) {
@@ -1461,14 +1429,8 @@ void defExtern()
     curExternFile = new ExtFileRec;
     curExternFile->id = curIdent;
     curExternFile->next = externFileList;
-    curExternFile->line = line;
-    curExternFile->offset = aligned.ii;
-    if (line) {
-        if (curIdent == toText("STDOUT"))
-            fileForOutput = curExternFile;
-        else
-            fileForInput = curExternFile;
-    }
+    curExternFile->line = 0;
+    curExternFile->offset = leftAlign(curIdent);
     externFileList = curExternFile;
     curExternFile->location = 512;
 }
@@ -1480,7 +1442,6 @@ struct programme {
     IdentRecPtr preDefHead, typelist, scopeBound, l2var4z, curIdRec, workidr;
     bool isPredefined, l2bool8z, inTypeDef, externDecl;
     bool done, retSeen, hadParens, typedefPending, isFortranEntry;
-    int64_t fileExit;
     int64_t l2var12z;
     TPtr l2typ13z, l2typ14z, typedRetType, ceTyp;
     Word ceVal;
@@ -2107,7 +2068,7 @@ int64_t getHelperProc(int64_t l3arg1z)
        helper named twice costs one symbol.  Nothing else reads it, and it has
        to survive the call, so it is this routine's own static; zero-initialised
        is what work.p2c's '0:30' fill says. */
-    static int64_t helperMap[31];
+    static int64_t helperMap[HELPERS];
     if (helperMap[l3arg1z] == 0)  {
         curVal.ii = helperNames[l3arg1z];
         helperMap[l3arg1z] = allocExtSymbol(extSymMask);
@@ -2122,20 +2083,28 @@ void toFCST()
     FcstCnt = FcstCnt + 1;
 }
 
-// Lay the buffered string into the constant pool; answer where it starts.
-// Lay the buffered string into the constant pool; answer where it starts.
-// Not tagged with I8: unlike getFCSToffset(), this feeds both prepLoad
-// (wants an I8-tagged value, to load the string's own words) and
-// setAddrTo (wants the raw offset, to fold into its own macro*l4var5z
-// address encoding when taking the string's address) -- callers combine
-// it however each of them needs.
-int64_t strToFCST()
+// Lay a word into the pool that has addresses; answer where it is.
+int64_t toPool(int64_t word)
 {
-    int64_t start = FcstCnt;
-    for (int64_t i = 0; i < strWords; ++i) {
-        curVal.ii = strBuf[i];
-        toFCST();
-    }
+    POOL.push_back(word & MASK48);
+    return POOL.size() - 1;
+}
+
+// A word whose address is taken: any pool word of the same value will do.
+int64_t findInPool(int64_t word)
+{
+    for (size_t i = 0; i < POOL.size(); ++i)
+        if (POOL[i] == (word & MASK48))
+            return i;
+    return toPool(word);
+}
+
+// The buffered string, as setAddrTo wants it: where it starts in the pool.
+int64_t strToPool()
+{
+    int64_t start = POOL.size();
+    for (int64_t i = 0; i < strWords; ++i)
+        toPool(strBuf[i]);
     return start;
 }
 
@@ -2245,53 +2214,18 @@ int64_t allocSymtab(int64_t newSym)
     return ret;
 }
 
-/* Mirror of libc/findlit_.madlen's FINDLIT*: search the P/1D runtime
- * constant block ([M1+6]..[M1+22], see paslib/p_bx.asm) for a value equal
- * to the argument, returning its offset (6..22) or 0 if none matches.
- * P1D_VALUES (p1d_values.h) holds the block's actual initialized
- * contents, read by running a probe under DUBNA (probe1d.sh, a P2C
- * driver calling a peek1d assembly helper in a loop) rather than
- * hand-derived from p_bx.asm's ,REAL,/,INT,/,OCT, directives -- nine of
- * them (offsets 6, 8, 10, 11, 12, 16, 20, 21, 22 -- ZERO, E1, MULTMASK,
- * MAXREAL, MANTISSA, E15TO1, ALLONES, MSB, E40TO7) were cross-checked
- * against values independently computed from p_bx.asm and matched
- * exactly, which is why the remaining eight (two ISO/text slots, and the
- * REAL/tagged-INTEGER ones this file could not safely hand-derive) are
- * trusted too. p1d_values.h is transient -- the Makefile regenerates it
- * via probe1d.sh, not committed. */
-#include "p1d_values.h"
+static const int64_t fixedLits[] = {
+    0, 1, 06400000000000000, 07777777777777777, 04000000000000000
+};
 
-int64_t findLit(int64_t value)
-{
-    for (int64_t i = 0; i < 17; ++i)
-        if (P1D_VALUES[i] == value) return i + 6;
-    return 0;
-}
-
-// Returns an FCST offset with I8 already added in: the result selects M8
-// (the const pointer) on its own, so a caller combining it with an opcode
-// must never add I8 again -- doing so sums two index-register fields
-// (M8+M8=M16, or worse if some other tag is already present) instead of
-// picking one, corrupting the effective address. A value already sitting
-// in the P/1D runtime constant block (findLit) needs no pool entry at
-// all -- it's tagged with I1 (M1, the P/1D pointer) instead.
+// The operand naming curVal in the literal table, I8 included: a caller must
+// never add I8 again.
 int64_t getFCSToffset()
 {
-    int64_t ret;
-    int64_t offset;
-    int64_t shared;
-    shared = findLit(curVal.ii);
-    if (shared) return shared + I1;
-    ret = addCurValToFCST();
-    offset = ret;
-    if (offset < 2048) {
-        ret = offset + I8;
-    } else if (offset >= 4096)
+    int64_t ret = addCurValToFCST();
+    if (ret >= (BOOLPAIR & 07777))
         error(204);
-    else {
-        ret = allocSymtab(offset + 040000000) - 070000 + I8;
-    }
-    return ret;
+    return ret + I8;
 }
 
 int64_t minel(int64_t b)
@@ -2400,13 +2334,6 @@ L1:     addr = curVal.ii & 077777;
             arg = curVal.ii;
         };
         return;
-    } else if (mode == 2) {
-        form1Insn(KVTM+I14 + curVal.ii);
-        if (curVal.ii == 074001)
-            form1Insn(KUTM+I14 + FcstCnt);
-        form3Insn(KITA+14, InsnTemp[ASN] + arg, KAOX+I7+1);
-        form1Insn(KATX+I7+1);
-        return;
     } else if (mode < -2) {
         arg = arg - curVal.ii;
         offset = getFCSToffset();
@@ -2415,10 +2342,6 @@ L1:     addr = curVal.ii & 077777;
         arg = getFCSToffset();
         form3Insn(KATX+SP+1, KSUB+offset, work);
         form3Insn(KRSUB+arg, work, KXTA+SP+1);
-        return;
-    } else if (mode == -1) {
-        form1Insn(KVTM+I14 + lineCnt);
-        formAndAlign(getHelperProc(arg));
         return;
     };
     curVal.ii = mode;
@@ -3467,7 +3390,7 @@ L99:        litType.setRep(NULL);
             litType = makeArrayType(strLen + 1,
                                      strIsText ? mkIntScl(6) : CharType, true);
             if (strWords != 1)
-                litValue.ii = strToFCST();
+                litValue.ii = strToPool();
             break;
         default: break;
         } /* case */
@@ -3966,8 +3889,8 @@ L3556:
                 } else {
                   l4var213z = false;
                 }
-                l4var2z = l4var213z ? E1 : ZERO;
-                tempInsn.ii = (l4var213z ? ZERO : E1) - l4var2z;
+                l4var2z = BOOLPAIR + l4var213z;
+                tempInsn.ii = l4var213z ? -1 : 1;
                 if (curInsn.ii == 0) {
                     padToLeft();
                     form1Insn(InsnTemp[UZA] + moduleOffset + 1);
@@ -4088,7 +4011,6 @@ void genSliceExtract()
 
 void prepLoad()
 {
-    const int64_t constRegTemplate = I8;
     int64_t helper, l4int2z, l4int3z;
     TPtr valueType;
     Kind l4var5z;
@@ -4102,7 +4024,9 @@ void prepLoad()
             if (typeSize(valueType) == 1) {
                 addToInsnList(curInsnTemplate + getFCSToffset());
             } else {
-                addToInsnList(constRegTemplate + curInsnTemplate + curVal.ii);
+                addToInsnList(InsnTemp[UTC] +
+                    allocSymtab((macro * 074001 + curVal.ii) & 0777777777777L));
+                addToInsnList(curInsnTemplate);
             }
         } break;
         case ilLVAL: {
@@ -4194,7 +4118,7 @@ struct setAddrTo {
         if (insnList->ilm == ilCONST) {
             curVal = insnList->payload;
             if (typeSize(insnList->typ) == 1)
-                curVal.ii = addCurValToFCST();
+                curVal.ii = findInPool(curVal.ii);
             l4var6z = curVal.ii;
             l4var5z = 074001;
             goto L4654;
@@ -4206,14 +4130,6 @@ L4654:
                 l4var1z.ii = macro * l4var5z + l4var6z;
                 l4var6z = allocSymtab(l4var1z.ii & 0777777777777L);
                 addToInsnList(regField + opCode + l4var6z);
-            } else if (l4var4z == moduleRegTemplate) {
-                /* The module's private common has a symbol of its own, so a
-                   static's address is one instruction like a frame variable's
-                   -- which is also what lets an initializer name the block:
-                   beginInitSeg keeps this instruction's address field, and it
-                   is the symbol-and-offset entry interned just below. */
-                l4var5z = staticBlk;
-                goto L4654;
             } else if (l4var4z) {
                 addInsnAndOffset(l4var4z + InsnTemp[UTC], l4var6z);
                 addToInsnList(regField + opCode);
@@ -4988,9 +4904,8 @@ struct genEntry {
     // before another is loaded over it -- which is the same thing as "this is
     // not the first argument", and after the list the same thing again as
     // "argument 1 is on the stack" for the indirect call's tail macro.
-    bool isProc, needPush, isIndir, isFortrn, isAssembler, allByRef;
-    int64_t calleeFl, frameSiz, tailMacro, slot;
-    bool manyArgs;
+    bool isProc, needPush, isIndir;
+    int64_t calleeFl, nWords, tailMacro, slot;
     InsnListPtr l5inl20z;
     TPtr routTyp, resTyp;
     SigPtr curSig;
@@ -5020,10 +4935,7 @@ genEntry::genEntry()
     // three instructions per word against the unrolled one.
     const int64_t loopArgSz = 4;
     ExprPtr & exprToGen = genFullExpr::super.back()->exprToGen;
-    ExprPtr tailExp = NULL, l5exp3z;
-    SigPtr l5sig19z;
     bool isVarArg;
-    int64_t tailWords = 0, tailDisp = 0;
     l5exp1z = exprToGen->expr1;
     isIndir = exprToGen->op == INDCALL;
     if (isIndir) {
@@ -5035,21 +4947,15 @@ genEntry::genEntry()
         routTyp = ptrBase(calleeExp->vt.typ);
         resTyp = routTyp.rep()->rresult;
         curSig = routTyp.rep()->rparams;
-        manyArgs = argWords(curSig) >= 2;
         calleeFl = routTyp.rep()->rflags | BitRange(0,15);
     } else {
         l5idr5z = exprToGen->id2;
         resTyp = l5idr5z->typ;
         curSig = l5idr5z->sig();
-        manyArgs = argWords(curSig) >= 2;
         calleeFl = l5idr5z->flags();
     }
     isProc = (resTyp == NULL);
-    frameSiz = isProc ? 8 : 9;
     isVarArg = has(calleeFl, 23);
-    isFortrn = has(calleeFl, 21);
-    isAssembler = has(calleeFl, 26);
-    allByRef = has(calleeFl, 24);
     insnList = new InsnList;
     insnList->head = NULL;
     insnList->tail = NULL;
@@ -5062,52 +4968,12 @@ genEntry::genEntry()
                          & (BitRange(0,8)|BitRange(10,15));
     insnList->ilm = ilRVAL;
     insnList->st = stWORD;      // prepLoad reads st on every ilRVAL list
-    if (isFortrn) {
-        needPush = isProc;
-        if (checkFortran) {
-            addToInsnList(getHelperProc(25)); /* "P/MF" */
-        }
-    } else {
-        // The first argument travels in the accumulator and the ones after it
-        // are pushed.  An assembler routine reads those off the stack top and
-        // has no frame of its own, so nothing is skipped for it.
-        needPush = false;
-        if (isVarArg) {
-            // The tail goes down first, so it sits below the frame and the
-            // mandatory actuals still land on the slots the declaration
-            // fixed.  Each is one word and each is pushed where it stands --
-            // none of them is the argument left in the accumulator, which is
-            // the pointer built at the end.
-            tailDisp = argWords(curSig) - 1;   // the marker is one word
-            tailExp = l5exp1z;
-            l5sig19z = curSig;
-            while (tailExp and l5sig19z and l5sig19z->next) {
-                tailExp = tailExp->expr1;
-                l5sig19z = l5sig19z->next;
-            }
-            l5exp3z = tailExp;
-            while (l5exp3z) {
-                l5inl20z = insnList;
-                (void) genFullExpr(l5exp3z->expr2);
-                prepLoad();
-                addToInsnList(macro + mcPUSH);
-                if (l5inl20z->tail) {
-                    l5inl20z->tail->next = insnList->head;
-                    insnList->head = l5inl20z->head;
-                }
-                insnList->regsused = insnList->regsused | l5inl20z->regsused;
-                tailWords = tailWords + 1;
-                l5exp3z = l5exp3z->expr1;
-            }
-        }
-        // A variadic call always skips the frame: the tail is already down,
-        // so the mandatory actuals must not land on the header.
-        if (not isAssembler and (manyArgs or isVarArg)) {
-            addToInsnList(KUTM+SP + frameSiz);
-        }
-    }
-// (loop)
-    while (l5exp1z and l5exp1z != tailExp) { /* 6574 */
+    /* C's convention: every argument in its own words, pushed in the order
+       written, the last word left in the accumulator and M14 counting them
+       down from zero.  A tail actual is one word like any other. */
+    needPush = false;
+    nWords = 0;
+    while (l5exp1z) {
         l5exp2z = l5exp1z->expr2;
         l5exp1z = l5exp1z->expr1;
         l5inl20z = insnList;
@@ -5119,10 +4985,12 @@ genEntry::genEntry()
         // load that follows it into an XTS, and the last word is left in the
         // accumulator, where an argument of one word would have been.
         // A formal one word wide takes an address instead of a value when the
-        // value does not fit one -- which is how a file reaches a pointer
-        // formal -- and FORTRAN takes an address whatever the widths.
-        if (allByRef or curSig == NULL or typeSize(curSig->ptyp) == 1) {
-            if (not allByRef and typeSize(insnList->typ) == 1) {
+        // value does not fit one.
+        if (isVarArg and curSig and curSig->next == NULL)
+            curSig = NULL;      // the marker: the rest is the tail
+        nWords = nWords + (curSig ? typeSize(curSig->ptyp) : 1);
+        if (curSig == NULL or typeSize(curSig->ptyp) == 1) {
+            if (typeSize(insnList->typ) == 1) {
                 prepLoad();
             } else {
                 setAddrTo(14);
@@ -5168,49 +5036,30 @@ genEntry::genEntry()
         }
         insnList->regsused = insnList->regsused | l5inl20z->regsused;
     }; /* while -> 7061 */
-    if (isVarArg) {
-        // The last argument is the pointer to the tail.  Everything between
-        // it and the tail's first word is known here -- the tail itself, the
-        // frame the bump skipped, and the mandatory words already pushed --
-        // so the address is that much below where the stack now stands.
-        // The last mandatory actual is still in the accumulator; push it
-        // where it stands, appended rather than prepended, since a deferred
-        // push belongs in front of the next actual's own code and there is
-        // no next actual.
-        if (needPush)
-            addToInsnList(macro + mcPUSH);
-        needPush = true;
-        tailDisp = tailDisp + tailWords;
-        if (not isAssembler)
-            tailDisp = tailDisp + frameSiz;
-        addToInsnList(KMTJ + SP + 14);
-        addToInsnList(KUTM + I14 + getValueOrAllocSymtab(-tailDisp));
-        addToInsnList(KITA + 14);
-    }
-    if (isFortrn) {
-        addToInsnList(KNTR+2);
-        insnList->tail->mode = 4;
-    }
     if (isIndir) {
         // A directly addressable pointer -- one whose whole insnList is a
         // deferred address -- is reached by WTC, which puts the entry address
-        // in C for the VJM and touches neither the accumulator, where
-        // argument 1 is sitting, nor the mode register.
+        // in C for the VJM and touches neither the accumulator, where the
+        // last argument is sitting, nor the mode register.
         // Any other pointer has to be loaded, and the load wants the
         // accumulator, so it is marshalled like one more argument: the push
-        // takes argument 1 out of the accumulator and fuses with the load
-        // that follows into a single XTS.  STI then does both halves of the
-        // call at once, taking the address into M14 and popping argument 1
-        // back.  With no arguments there is nothing to pop and ATI serves.
+        // takes the last one out of the accumulator and fuses with the load
+        // that follows into a single XTS.  STI then does both halves at once,
+        // taking the address into M12 and popping the argument back.  With no
+        // arguments there is nothing to pop and ATI serves.  One based on M14
+        // has to be loaded before the count goes in there.
         l5inl20z = insnList;
         (void) genFullExpr(calleeExp);
         if (insnList->head or insnList->ilm != ilLVAL
-            or insnList->st != stWORD or insnList->addrmd == 15) {
+            or insnList->st != stWORD or insnList->addrmd == 15
+            or insnList->addrmd == 14 or insnList->payload.ii == I14) {
             prepLoad();
             if (needPush)
                 prependToInsnList(macro + mcPUSH);
-            tailMacro = mcACC2ADDR - needPush;
+            tailMacro = needPush ? KSTI+12 : KATI+12;
         } else {
+            if (nWords)
+                prependToInsnList(KVTM+I14 + getValueOrAllocSymtab(-nWords));
             curInsnTemplate = InsnTemp[WTC];
             prepLoad();
             curInsnTemplate = InsnTemp[XTA];
@@ -5221,29 +5070,24 @@ genEntry::genEntry()
             insnList->head = l5inl20z->head;
         }
         insnList->regsused = insnList->regsused | l5inl20z->regsused;
-        if (tailMacro)
-            addToInsnList(macro + tailMacro);
+        if (tailMacro) {
+            addToInsnList(tailMacro);
+            if (nWords)
+                addToInsnList(KVTM+I14 + getValueOrAllocSymtab(-nWords));
+            addToInsnList(KUTC+I12);
+        }
         addToInsnList(KVJM+I13);
     } else {
+        if (nWords)
+            addToInsnList(KVTM+I14 + getValueOrAllocSymtab(-nWords));
         addToInsnList(allocGlobalObject(l5idr5z) + (KVJM+I13));
     } /* 7132 */
-    insnList->tail->mode = 2;
-    if (tailWords) {
-        // The callee's exit puts the stack back to its own frame, which
-        // begins above the tail, so the tail is still there.  Drop it here:
-        // a call that leaks would be invisible at statement level and would
-        // corrupt the argument block of any call it sits inside.
-        addToInsnList(KUTM + SP + getValueOrAllocSymtab(-tailWords));
-    }
-    /* Nothing follows the call: the display registers a callee disturbs are
-       the ones its own entry helper saved in its frame, and C/E puts them
-       back.  A frameless routine has no helper to do that, which is why one
-       that uses a display register does not get to stay frameless. */
-    // (not isAssembler) and (isIndir or [20,21]*calleeFl)
-    if (not isAssembler
-        and (isIndir or ((Bits(20, 21) & calleeFl) != Bits()))) {
-        addToInsnList(KVTM+040074001);
-    }
+    /* Entered with R = 7, which is how it comes back. */
+    insnList->tail->mode = 1;
+    /* Nothing follows the call: the callee pops its arguments, and its entry
+       helper saves M1..M6.  A frameless routine has no helper to do that,
+       which is why one that uses a display register does not get to stay
+       frameless. */
     /* Registers 2..6 are callee-saved, so a pinned base in one of them already
        survives the call.  Reload only a spilled base in a caller-clobbered
        fallback register (normally M14).  WTC takes the saved address from the
@@ -5261,13 +5105,6 @@ genEntry::genEntry()
         l5exp2z = l5exp2z->expr1;
     }
     usedRegs = (usedRegs | (calleeFl & ~ calleeSaved)) & BitRange(1,15);
-    if (isFortrn) {
-        if (not checkFortran)
-            addToInsnList(KNTR+7);
-        else
-            addToInsnList(getHelperProc(26));    /* "P/FM" */
-        insnList->tail->mode = 2;
-    } /* 7226 */
     // NB: no `else` here -- a non-Fortran function returns
     // its value in ACC, so there is no `KXTA+SP` reload of the result.
     if (not isProc) {
@@ -5735,10 +5572,10 @@ L10122:
                 insnList->regsused = Bits();
                 insnList->ilm = ilLVAL;
                 /* A static keeps the routine template in pck.offset for
-                   lexical lookup; its generated address alone uses M6, the
-                   module's private common. */
+                   lexical lookup; its generated address alone uses M1, the
+                   module's data. */
                 insnList->payload.ii = curIdRec->pck.cl == STATICID ?
-                                       moduleRegTemplate : curIdRec->pck.offset;
+                                       I1 : curIdRec->pck.offset;
                 insnList->disp = curIdRec->value();
                 insnList->st = stWORD;
                 insnList->addrmd = 18;
@@ -5862,9 +5699,10 @@ L10122:
                        into the constant pool here, on its first use. */
                     dumpEnumNames(exprToGen->expr1->vt.typ);
                     addToInsnList(KATI+14);
-                    addToInsnList(KUTC+I14);
-                    addToInsnList(KXTA+I8 +
-                                  exprToGen->expr1->vt.typ.rep()->start);
+                    addToInsnList(KUTC+I14 +
+                        allocSymtab((macro * 074001 +
+                            exprToGen->expr1->vt.typ.rep()->start) & 0777777777777L));
+                    addToInsnList(KXTA);
                     insnMode = 1;
                     goto L10122;
                 } else if (curOP == BITNEGOP) {
@@ -5969,31 +5807,6 @@ L10122:
     insnList->typ = exprToGen->vt.typ;
     /* 10656 */
 } /* genFullExpr */
-
-void formFileInit()
-{
-    /* fcloseFile: emit the close sequence (P/61) for one file. */
-    auto fcloseFile = [](IdentRecPtr fileSym) {
-        int64_t fileAddr = fileSym->value();
-        if (fileAddr < 074000) {
-            form1Insn(getValueOrAllocSymtab(fileAddr) + InsnTemp[UTC] + I7);
-            fileAddr = 0;
-        }
-        form1Insn(KVTM+I14 + fileAddr);
-        form1Insn(KITS+14);
-        formAndAlign(getHelperProc(17)); /*"FCLOSE"*/
-    };
-
-    form2Insn(KITS+13, KATX+SP);
-    if (enableStdInput && inputFile) {
-        fcloseFile(inputFile);
-        form1Insn(KXTA+SP);  // remove FCLOSE's stacked FCB argument
-    }
-    if (outputFile)
-        fcloseFile(outputFile);
-    form1Insn(getHelperProc(18)/*"C/IT"*/ + (KUJ-KVJM-I13));
-    padToLeft();
-} /* formFileInit */
 
 formOperator::formOperator(OpGen op)
 { /* formOperator */
@@ -7081,12 +6894,14 @@ void dumpEnumNames(TPtr l3arg1z)
 {
     IdentRecPtr l3var1z;
     if (l3arg1z.rep()->start == 0) {
-        l3arg1z.rep()->start = FcstCnt;
+        /* 0 says `not yet', so no table starts there. */
+        if (POOL.empty())
+            toPool(0);
+        l3arg1z.rep()->start = POOL.size();
         l3var1z = l3arg1z.rep()->enums;
         while (l3var1z) {
-            curVal.ii = l3var1z->id;
+            toPool(l3var1z->id);
             l3var1z = l3var1z->list();
-            toFCST();
         }
     }
 } /* dumpEnumNames */
@@ -7101,43 +6916,19 @@ bool isTextWord(TPtr arg)
            arg.rep()->asize == 8 and arg.rep()->perword == 8;
 } /* isTextWord */
 
-void fopenFile(IdentRecPtr fileSym, ExtFileRec * extFileP)
+bool isMain(IdentRecPtr rout)
 {
-    int64_t fileAddr;
-    fileAddr = fileSym->value();
-    if (fileAddr < 074000) {
-        form1Insn(getValueOrAllocSymtab(fileAddr) +
-                  InsnTemp[UTC] + I7);
-        fileAddr = 0;
-    }
-    form1Insn(KVTM+I14 + fileAddr);
-    form1Insn(KITS+14);
-    // The only files opened this way are STDIN and STDOUT
-    // with known characteristics (1 word, 8 bits).
-    curVal.ii = fileBufSize * 010000000000L + 0100010;
-    form1Insn(KXTS+getFCSToffset());
-    if (extFileP == NULL) {
-        form1Insn(KXTS);
-    } else {
-        curVal.ii = extFileP->location;
-        if (curVal.ii == 512)
-            // offset holds a packed file name (e.g. "STDOUT"), not a number.
-            curVal.ii = extFileP->offset;
-        form1Insn(KXTS+getFCSToffset());
-    }
-    formAndAlign(getHelperProc(16)); /*"FOPEN"*/
-} /* fopenFile */
+    return rout->id == toText("MAIN") and curProcNesting == 2;
+} /* isMain */
 
 void parseDecls(int64_t l3arg1z)
 {
     int64_t l3int1z;
     Word frame;
-    bool l3var3z;
 
     IdentRecPtr &procName = programme::super.back()->procName;
     IdentRecPtr &curIdRec = programme::super.back()->curIdRec;
     int64_t &l2var12z = programme::super.back()->l2var12z;
-    int64_t &fileExit = programme::super.back()->fileExit;
 
     switch (l3arg1z) {
     case 0: {
@@ -7153,72 +6944,38 @@ void parseDecls(int64_t l3arg1z)
         printf(" IN LINE %ld", (long)curIdRec->pck.offset);
     } break;
     case 2: {
+        /* Entry.  See lib/frame.s. */
         padToLeft();
-        l3var3z = has(procName->flags(), 22);
         l3arg1z = procName->r1.pos;
         frame.ii = moduleOffset - 040000;
         if (l3arg1z)
             symTab[l3arg1z - 074000] = 041000000 + (frame.ii & halfWord);
         procName->r1.pos = moduleOffset;
         l3arg1z = argWords(procName->sig());
-        if (l3var3z) {
-            if (41 >= entryPtCnt) {
-                entryPtTable[entryPtCnt] = leftAlign(procName->id);
-                // [1] + frame.ii - [0, 3]
-                entryPtTable[entryPtCnt+1] = (1L << 46) | frame.ii;
-                entryPtCnt = entryPtCnt + 2;
-                std::string name = trimTextName(procName->id);
-                fprintf(asmOut, "    .globl %s\n%s:\n", name.c_str(), name.c_str());
-            } else
-                error(87); /* errTooManyEntryProcs */
+        if (has(procName->flags(), 22)) {
+            std::string name = trimTextName(procName->id);
+            fprintf(asmOut, "    .globl %s\n%s:\n", name.c_str(), name.c_str());
         }
-        if (procName->typ == voidType) {
-            frame.ii = 8;
-        } else {
-            frame.ii = 9;
-        }
-        if (l3var3z && has(procName->flags(), 21))
-            form2Insn((KVTM+I14) + l3arg1z + (frame.ii - 8) * 01000,
-                      getHelperProc(27 /*"P/NN"*/) - 010000000);
-        if (1 < l3arg1z) {
-            frame.ii = getValueOrAllocSymtab(-(frame.ii+l3arg1z));
-        }
-        l3int1z = getHelperProc(curProcNesting) - (-04000000);
-        if (l3arg1z == 1) {
-            form1Insn((KATX+SP) + frame.ii);
-        } else if (l3arg1z) {
-            form2Insn(KATX+SP, (KUTM+SP) + frame.ii);
-        }
-        formAndAlign(l3int1z);
+        form1Insn(KITS+13);
+        /* crt0 passes main three words whatever it declares. */
+        formAndAlign(getHelperProc(
+            l3arg1z == 0 and not isMain(procName) ?
+            29 + curProcNesting : curProcNesting));
         savedHalf = objHalfIdx;
-        if (curProcNesting != 1)
-            form1Insn(0);
-        if (l3var3z) {
-            form1Insn(KVTM+I8+074001);
-            form1Insn(KVTM + moduleRegTemplate + staticBlk);
+        form1Insn(0);
+        if (curProcNesting == 2)
+            form1Insn(KVTM+I1+074003);
+        if (has(procName->flags(), 23)) {
+            /* The words passed vary in number, so the named ones are copied
+               to where the declaration put them, with the address of the rest
+               in the marker's slot. */
+            for (l3int1z = 0; l3int1z < l3arg1z - 1; ++l3int1z)
+                form2Insn(KXTA + 030000000 + l3int1z,
+                          curFrameRegTemplate + KATX + l3int1z);
+            form2Insn(KMTJ + 030000000 + 14, KUTM+I14 + l3arg1z - 1);
+            form2Insn(KITA+14, curFrameRegTemplate + KATX + l3arg1z - 1);
         }
-        if (curProcNesting == 1) {
-            if (enableStdInput && inputFile)
-                fopenFile(inputFile, fileForInput);
-            if (outputFile)
-                fopenFile(outputFile, fileForOutput);
-            curVal.ii = fileExit;
-            fixup(2, 49);
-        }
-        if (curProcNesting == 1) {
-            if (heapCallsCnt and
-                heapSize == 0)
-                error(65 /*errCannotHaveK0AndNew*/);
-            l3var3z = (heapSize == 0) or
-                ((heapCallsCnt == 0) and (heapSize == 100));
-            if (heapSize == 100)
-                heapSize = 4;
-            if (not l3var3z) {
-                form2Insn(KVTM+I14+getValueOrAllocSymtab(heapSize*02000),
-                          getHelperProc(10 /*"C/GD"*/));
-                padToLeft();
-            }
-        }
+        entryEnd = objHalfIdx;
     } break;
     } /* case */
 } /* parseDecls */
@@ -8713,26 +8470,6 @@ void ifWhileStatement()
 // BUFFERED at its declaration and materialized once, at program end, by
 // flushInitializers().
 
-struct DATAREC {
-    int64_t b = 0;
-    unsigned operator[](int i) {
-        return (b >> (12*(3-i))) & 4095;
-    }
-    void assn(int i, int64_t val) {
-        val &= 4095;
-        val ^= (*this)[i];
-        b = (b ^ (val << (12*(3-i)))) & 0xFFFFFFFFFFFFL;
-    }
-};
-
-int64_t allocDataRef(int64_t arg) {
-    if (arg >= 2048) {
-        return allocSymtab((arg | 040000000) & halfWord);
-    } else {
-        return arg;
-    }
-} /* allocDataRef */
-
 /* An ordinary item carries a value and a repeat count.  A string wider than
    a word is in the constant pool already, six characters to the word: words
    names how long it is and value where it sits. */
@@ -8756,7 +8493,7 @@ void beginInitSeg(IdentRecPtr var, bool designator) {
         error(errVarTooComplex);
     // For the text: the block or common the destination is in, and where.
     int64_t sym = var->value() >= 074000 ? var->value() :
-                  var->pck.cl == STATICID ? staticBlk : 074003;
+                  074003;
     initSegs.push_back(InitSeg{ (getObjHalf(2) & 07777) << 24, sym,
                                 lastSetregDisp, {} });
     /* Only the address field of that instruction was wanted.  Put the buffer
@@ -8890,7 +8627,7 @@ static void asmEmitBlock(int64_t sym, const char *name, std::vector<int64_t> ima
                 if (pos < (int64_t)image.size())
                     image[pos++] = it.value;
     }
-    if (sym != 074003 && sym != staticBlk) {
+    if (sym != 074003) {
         // A shared common.  Only a module that initializes it defines it.
         if (!hasInit) {
             fprintf(asmOut, "    .comm %s, %ld\n", name, (long)image.size());
@@ -8919,85 +8656,6 @@ static void asmEmitBlock(int64_t sym, const char *name, std::vector<int64_t> ima
     }
 }
 
-// Materialize all buffered declaration-site initializers as the contiguous
-// trailing data-init region of FCST.  Called at program end, after the whole
-// constant pool has been laid down.
-void flushInitializers() {
-    if (initSegs.empty()) {
-        // Not modes: the two lookup globals carry the results back, so this
-        // is a data region of no words and no sets.
-        lookup2 = 0;
-        lookupMode = 0;
-        return;
-    }
-    int64_t dsize = FcstCnt;
-    int64_t setcount = 0;
-    int64_t dataLoc = FcstCnt, length = 0, dataSegLen = 0, base = 0;
-    Word savedVal;
-    std::vector<DATAREC> F;
-    auto putDataRec = [&](int64_t rep) {
-        DATAREC r;
-        r.assn(0, allocDataRef(length));
-        if (FcstCnt == dataLoc) {
-            curVal = savedVal;
-            curVal.ii = addCurValToFCST();
-        } else {
-            curVal.ii = dataLoc;
-        }
-        r.assn(1, allocSymtab(0400100000000L | (curVal.ii & halfWord)));
-        r.assn(2, allocDataRef(rep));
-        if (dataSegLen == 0) {
-            curVal.ii = shr48(base, 24);
-        } else {
-            curVal.ii = allocSymtab(base | (dataSegLen & halfWord));
-        }
-        r.assn(3, curVal.ii);
-        dataSegLen = rep * length + dataSegLen;
-        F.push_back(r);
-        setcount = setcount + 1;
-        length = 0;
-        dataLoc = FcstCnt;
-    };
-    for (size_t s = 0; s < initSegs.size(); ++s) {
-        base = initSegs[s].base;
-        dataLoc = FcstCnt;
-        length = 0;
-        dataSegLen = 0;
-        std::vector<InitItem> &items = initSegs[s].items;
-        for (size_t i = 0; i < items.size(); ++i) {
-            savedVal.ii = items[i].value;
-            int64_t count = items[i].count;
-            bool hasNext = i + 1 < items.size();
-            if (count != 1) {
-                if (length)
-                    putDataRec(1);
-                length = 1;
-                putDataRec(count);
-            } else {
-                length = length + 1;
-                if (hasNext) {
-                    curVal = savedVal;
-                    toFCST();
-                } else {
-                    if (length != 1) {
-                        curVal = savedVal;
-                        toFCST();
-                    }
-                    putDataRec(1);
-                }
-            }
-        }
-    }
-    for (size_t s = 0; s < F.size(); ++s)
-        FCST.push_back(F[s].b);
-    /* The two lookup globals carry the results back: they are dead between
-       declarations, and this runs at program end.  Neither is a mode here. */
-    lookup2 = FcstCnt - dsize;
-    FcstCnt = dsize;
-    lookupMode = setcount;
-} /* flushInitializers */
-
-
 /* One constant expression, with SY already on its first token: parse it, take
    the folded value into ceVal and its type into ceTyp.  The nodes it builds
    live no longer than the expression, so the arena goes back to where it
@@ -9018,6 +8676,16 @@ void constExpr()
     ceVal = curVal;
     myrollup(boundary);
 } /* constExpr */
+
+/* The exit: A is the value, and a void main's is its exit status. */
+void formReturn()
+{
+    IdentRecPtr &procName = programme::super.back()->procName;
+
+    if (isMain(procName) and procName->typ == voidType)
+        form1Insn(InsnTemp[XTA]);
+    form1Insn(getHelperProc(33 + curProcNesting) + (KUJ-KVJM-I13));
+} /* formReturn */
 
 void returnOp() {
     IdentRecPtr &procName = programme::super.back()->procName;
@@ -9043,7 +8711,7 @@ void returnOp() {
         }
     } else if (procName->typ != voidType)
         error(errNeedOtherTypesOfOperands);
-    form1Insn(getHelperProc(11) + (KUJ-KVJM-I13));
+    formReturn();
 } /* returnOp */
 
 struct standProc {
@@ -9509,7 +9177,6 @@ void outputObjFile()
         fprintf(asmOut, ".L%lo:\n", (unsigned long)asmRtnStart);
     }
     for (int64_t idx = 1; idx <= nwords; ++idx) {
-        CHILD.push_back(objBuffer[idx]);
         printAsmWord(objBuffer[idx]);
     }
     prevOpcode = -1;
@@ -9523,23 +9190,17 @@ void defineRoutine(bool bodyBlock = false)
     Word l3var7z;
     bool hasMain = false;
     SigPtr mainSig = NULL;
-    int64_t mainFrm = 0;
     IdentRecPtr &procName = programme::super.back()->procName;
     int64_t &sizeCount = programme::super.back()->sizeCount;
-    int64_t &jj = programme::super.back()->jj;
     int64_t &localSize = programme::super.back()->localSize;
     bool &done = programme::super.back()->done;
-    int64_t &fileExit = programme::super.back()->fileExit;
 
     objHalfIdx = 2;
     objBuffer[1] = 0;
     curInsnTemplate = InsnTemp[XTA];
-    bool48z = has(procName->flags(), 22);
+    bool48z = has(procName->flags(), 22) or has(procName->flags(), 23);
     if (curProcNesting == 1) {
-        // The level 1 block is a call of the routine named MAIN.  A module
-        // without one has nothing to run, so neither the block nor the file
-        // open/close that frames it is emitted, and the module keeps only the
-        // entry points its explicitly extern-defined routines declare.
+        // Nothing is generated at level 1: crt0 calls main().
         bucket = toText("MAIN") % 65535 % 128;
         l3idr5z = symHash[bucket];
         while (l3idr5z and l3idr5z->id != toText("MAIN"))
@@ -9549,24 +9210,13 @@ void defineRoutine(bool bodyBlock = false)
         if (hasMain) {
             // main must be declared as in C: main(int argc, char **argv).
             mainSig = l3idr5z->sig();
-            if (mainSig == NULL or mainSig->next == NULL or
-                mainSig->next->next != NULL)
+            if (mainSig == NULL)
+                ;
+            else if (mainSig->next == NULL or mainSig->next->next != NULL)
                 error(errNoCommaOrParenOrTooFewArgs);
             else if (not isIntTyp(mainSig->ptyp) or
                      mainSig->next->ptyp != getPtrType(charPtrType))
                 error(40); /*errIncompatibleArgumentTypes*/
-            fileExit = moduleOffset;
-            formFileInit();
-        } else {
-            // The module header's start word is emitted whatever happens, so
-            // its symbol must resolve to something: absolute 20, the abort
-            // entry, since a module with no MAIN is not meant to be started.
-            // 040000000 alone is the absolute tag; 041000000 would relocate it.
-            // The module names itself NOPROGRA for the same reason: PASCOMPL
-            // is the name of a program, and two libraries carrying it would
-            // collide.
-            symTab[2] = 040000000 | 020;
-            entryPtTable[1] = symTab[0] = toText("NOPROGRA");
         }
     }
     l3var1z.ii = moduleOffset;    /* l3var1z := ; (accumulator = moduleOffset) */
@@ -9598,18 +9248,7 @@ void defineRoutine(bool bodyBlock = false)
             error(errBadSymbol);
             skipToEnd();
         }
-        if (hasMain) {
-            // C/ARGV leaves [vector][argc] with ACC = argv.  Rearrange into
-            // the normal two-arg calling sequence: [frame][argc], ACC = argv.
-            mainFrm = l3idr5z->typ == voidType ? 8 : 9;
-            formAndAlign(getHelperProc(30)); /* C/ARGV */
-            form1Insn(KATI+14);             /* M14 := argv */
-            form1Insn(KXTA+SP);             /* pop argc */
-            form1Insn(KUTM+SP + mainFrm);   /* reserve callee frame */
-            form1Insn(KATX+SP);             /* push argc */
-            form1Insn(KITA+14);             /* ACC := argv */
-            formAndAlign(allocGlobalObject(l3idr5z) + (KVJM+I13));
-        }
+        return;
     } else if (CH) {
         do {
             Statement();
@@ -9624,25 +9263,18 @@ void defineRoutine(bool bodyBlock = false)
        a scratch display register to hold the link, and a routine without a
        frame has nowhere to save what it borrows -- its callers no longer
        rebuild the display, so it gets a frame like everything else. */
-    if (not bool48z and ((objHalfIdx >> 1) == 2) and (sizeCount == 8) and
-        (curProcNesting != 1) and ((usedRegs & BitRange(1,15)) != BitRange(1,15))) {
-        objBuffer[1] = int64_t(KUJ+I13) << 24;          /* 13,UJ, */
+    if (not bool48z and objHalfIdx == entryEnd and sizeCount == 0 and
+        (usedRegs & BitRange(1,15)) != BitRange(1,15)) {
+        l3var7z.ii = argWords(procName->sig());
+        objBuffer[1] = l3var7z.ii < 2 ?
+            int64_t(KUJ+I13) << 24 | KUTC :
+            int64_t(KUTM+SP + getValueOrAllocSymtab(1 - l3var7z.ii)) << 24 | (KUJ+I13);
+        objHalfIdx = 4;
+        moduleOffset = l3var1z.ii + 1;
         procName->flags() = procName->flags() | Bits(25);
-    } else if (curProcNesting != 1 or hasMain) {
-        jj = curProcNesting == 1 ? 12 /* C/EF */ : 11; /* C/E */
-        form1Insn(getHelperProc(jj) + (KUJ-KVJM-I13));
-        if (curProcNesting == 1) {
-            parseDecls(2);
-            form1Insn(InsnTemp[UJ] + l3var1z.ii);
-            curVal.ii = procName->r1.pos - 040000;
-            symTab[2] = 041000000 | (curVal.ii & halfWord);
-        }
-        curVal.ii = sizeCount;
-        if (curProcNesting != 1) {
-            curVal.ii = curVal.ii - 2;
-            setObjHalf(savedHalf,
-                getObjHalf(savedHalf) | curVal.ii | (KUTM+SP));
-        }
+    } else {
+        formReturn();
+        setObjHalf(savedHalf, sizeCount | (KUTM+SP));
     }
     outputObjFile();
 } /* defineRoutine */
@@ -9821,63 +9453,25 @@ initScalars::initScalars() :
     programObj->r1.pos = 0;
     symTab[0] = leftAlign(curVal.ii);
 
-    entryPtTable[1] = symTab[0];
-    entryPtTable[3] = toText("PROGRAM ");
-    entryPtTable[2] = Bits(1);
-    entryPtTable[4] = Bits(1);
-    entryPtCnt = 5;
-    staticSize = 0;
-    curVal.ii = leftAlign(toText("CSTA"));
-    /* [24,27,28] is [24,27,28,29] with bit 29 cleared, which is what tells a
-       private common from a shared one. */
-    staticBlk = allocExtSymbol(Bits(24,27,28));
-    /* M6 is established wherever M8 is, and nowhere else: both are module-wide
-       bases that the callee-saved convention carries down every internal call,
-       so they need setting only where control enters the module -- here, and
-       at each entry point.  The pair of VTMs fills the first word; the jump
-       takes the left half of the second, and the right half is the KUTC
-       padToLeft pads with. */
-    fprintf(asmOut, ".L40000:\n");
-    {
-        int64_t w0 = int64_t(KVTM+I8+074001) << 24 |
-                     (KVTM + moduleRegTemplate + staticBlk);
-        int64_t w1 = int64_t(KUJ+074002) << 24 | KUTC;
-        CHILD.push_back(w0);
-        CHILD.push_back(w1);
-        printAsmWord(w0);
-        printAsmWord(w1);
-    }
     asmRtnStart = 040000;
-    moduleOffset = 040002;
+    moduleOffset = 040000;
     programObj->setSig(NULL);
     programObj->flags() = int64_t();
     objHalfIdx = 2;
     lookupMode = lookDef;
-    outputObjFile();
-    outputFile = NULL;
-    inputFile = NULL;
+    for (int64_t lit : fixedLits) {
+        curVal.ii = lit;
+        (void) addCurValToFCST();
+    }
     externFileList = NULL;
 
-    l3var5z = 1;
-    savedIdent.ii = curIdent;
-    curIdent = toText("STDOUT");
-    defExtern();
-    curIdent = toText("STDIN");
-    defExtern();
-    curIdent = savedIdent.ii;
     lookupMode = lookUse;
-    l3var6z = 40;
-    moduleDataSize = l3var6z;
+    l3var6z = 1;        // not 0, which is what brought us here
+    moduleDataSize = 0;
     do {
         programme(l3var6z, programObj, false);
     } while (CH);
-    // Emit the data-init region from the declaration-site initializers
-    // buffered during parsing.
-    flushInitializers();
     readToPos80();
-    curVal.ii = l3var6z;
-    symTab[3] = (helperNames[9] | Bits(24,27,28,29)) |
-                     (curVal.ii & halfWord);
 } /* initScalars */
 
 // C-style 'individual' form: each comma-separated parameter carries its
@@ -9907,6 +9501,7 @@ void parseParameters(SigPtr matchTo)
 {
     SigPtr newSig, lastSig;
     bool noComma, matching, sawEllips;
+    int64_t ii;
     IdentRecPtr &curIdRec = programme::super.back()->curIdRec;
     int64_t &l2int18z = programme::super.back()->l2int18z;
 
@@ -10013,7 +9608,7 @@ void parseParameters(SigPtr matchTo)
             if (d.name) {
                 if (d.wasDefined)
                     error(errIdentAlreadyDefined);
-                for (int64_t ii = 0; ii < formalCnt; ++ii)
+                for (ii = 0; ii < formalCnt; ++ii)
                     if (formalNames[ii].name == d.name)
                         error(errIdentAlreadyDefined);
             }
@@ -10027,6 +9622,20 @@ void parseParameters(SigPtr matchTo)
             inSymbol();
         }
     } while (!noComma);
+    if (not matching) {
+        /* The arguments stand just below the seven words the entry saves, at
+           fixed offsets from the locals -- unless they vary in number: then
+           the entry copies them to the start of the locals. */
+        ii = argWords(curIdRec->sig());
+        if (has(curIdRec->flags(), 23)) {
+            l2int18z = ii;
+        } else {
+            l2int18z = 0;
+            ii = -7 - (isMain(curIdRec) ? 3 : ii);
+            for (newSig = curIdRec->sig(); newSig; newSig = newSig->next)
+                newSig->s1.poffset += ii;
+        }
+    }
     /* 22276 */
     if (matching) {
         // The declaration settled the frame layout and recorded it in the
@@ -10146,7 +9755,7 @@ programme::programme(int64_t & l2arg1z, IdentRecPtr const l2idr2z_, bool bodyBlo
 {
     super.push_back(this);
     localSize = l2arg1z;
-    if (localSize == 0) {
+    if (curProcNesting == 1 and localSize == 0) {
         initScalars();          // reads the first token itself
         return;
     }
@@ -10411,10 +10020,7 @@ programme::programme(int64_t & l2arg1z, IdentRecPtr const l2idr2z_, bool bodyBlo
             while (moreDecls) {
                 if (externDecl and curProcNesting == 1) {
                     curIdent = d.name;
-                    if (curIdent == toText("STDIN") or curIdent == toText("STDOUT"))
-                        error(errIdentAlreadyDefined);
-                    else
-                        defExtern();
+                    defExtern();
                 }
                 /* Declaring a name this scope already has is an error, not a
                    silent shadow: the record below would go in front of the
@@ -10459,14 +10065,16 @@ programme::programme(int64_t & l2arg1z, IdentRecPtr const l2idr2z_, bool bodyBlo
                 }
                 if (l2bool8z) {
                     if (staticDecl) {
-                        curIdRec->value() = staticSize;
+                        curIdRec->value() = moduleDataSize;
                     } else if (curProcNesting == 1) {
                         curIdRec->value() = moduleDataSize;
                         asmGlobalNames[moduleDataSize] = trimTextName(d.name);
                     } else
                         curIdRec->value() = localSize;
                     if (staticDecl) {
-                        staticSize = staticSize + jj;
+                        moduleDataSize = moduleDataSize + jj;
+                        if (curProcNesting == 1)
+                            localSize = moduleDataSize;
                     } else if (curProcNesting == 1) {
                         moduleDataSize = moduleDataSize + jj;
                         localSize = moduleDataSize;
@@ -10490,7 +10098,8 @@ programme::programme(int64_t & l2arg1z, IdentRecPtr const l2idr2z_, bool bodyBlo
                         curIdRec->typ = makeArrayType(jj, d.type.rep()->base,
                                                       d.type.p.pad != 0);
                         if (staticDecl) {
-                            staticSize = staticSize + typeSize(curIdRec->typ);
+                            moduleDataSize = moduleDataSize +
+                                             typeSize(curIdRec->typ);
                         } else if (curProcNesting == 1) {
                             moduleDataSize = moduleDataSize +
                                              typeSize(curIdRec->typ);
@@ -10532,10 +10141,7 @@ programme::programme(int64_t & l2arg1z, IdentRecPtr const l2idr2z_, bool bodyBlo
                 curIdRec->flags() = BitRange(0,15);
                 curIdRec->r1.pos = 0;
                 curFrameRegTemplate = curFrameRegTemplate + frameRegTemplate;
-                if (done)
-                    l2int18z = 8;
-                else
-                    l2int18z = 9;
+                l2int18z = 0;
                 curProcNesting = curProcNesting + 1;
                 /* The display takes one index register per level, and
                    freeRegs is [curProcNesting+1:6]: level 5 leaves the
@@ -10597,6 +10203,8 @@ programme::programme(int64_t & l2arg1z, IdentRecPtr const l2idr2z_, bool bodyBlo
             //     }
             // }
             if (SY == BEGINSY) {
+                if (isMain(curIdRec))
+                    curIdRec->flags() = curIdRec->flags() | Bits(22);
                 if (externDecl) {
                     if (curProcNesting != 2)
                         error(errBadSymbol);
@@ -10626,11 +10234,8 @@ programme::programme(int64_t & l2arg1z, IdentRecPtr const l2idr2z_, bool bodyBlo
                     curVal.ii = Bits(20);
                 } else if (curIdent == toText("ASSEMBLE")) {
                     curVal.ii = Bits(20,26);
-                } else if (checkFortran) {
-                    curVal.ii = Bits(21,24);
-                    checkFortran = false;
                 } else {
-                    curVal.ii = Bits(21);
+                    curVal.ii = Bits(20);
                 }
                 curIdRec->flags() = curIdRec->flags() | curVal.ii;
                 if (SY != SEMICOLON)
@@ -10829,9 +10434,6 @@ struct initTables {
                "\034\015\060\043\064\071\016\042" // 360-367 (П - В)
                "\032\037\040\073\074\075\076\000" // 370-377 (Ь - Ъ)
                , 64);
-        CHILD.clear();
-        for (jdx = 1; jdx <= 10; ++jdx)
-            CHILD.push_back(0);
         for (idx = 0; idx <= 127; ++idx) {
             symHash[idx] = NULL;
             fieldHash[idx] = NULL;
@@ -10851,24 +10453,10 @@ struct initTables {
 
 void finalize()
 {
-    int64_t idx, cnt;
-    int64_t sizes[11];
+    int64_t cnt;
 
-    sizes[1] = 1;
-    sizes[2] = symTabPos - 074000 - 1;
-    sizes[5] = longSymCnt;
-    sizes[6] = moduleOffset - 040000;
-    sizes[8] = FcstCnt;
-    sizes[3] = 0;
-    sizes[4] = 0;
-    sizes[7] = 0;
-    sizes[9] = lookup2;
-    sizes[10] = lookupMode;
-    curVal.ii = moduleOffset - 040000;
-    symTab[1] = 041000000 | curVal.ii;
-    symTab[staticBlk - 074000] = symTab[staticBlk - 074000] | staticSize;
     // The rest of the text: names used before their value was known, the
-    // constant pool, the module's data and the commons it shares.
+    // pool, the module's data and the commons it shares.
     asmRtnStart = 040000;
     for (int64_t late : asmLateSyms) {
         int64_t entry = symTab[late - 074000];
@@ -10877,57 +10465,20 @@ void finalize()
         fprintf(asmOut, ".S%lo = %s\n", (unsigned long)late,
                 val.empty() ? "0" : val.c_str());
     }
-    fprintf(asmOut, "    .const\n.Lfcst:\n");
-    for (cnt = 0; cnt < FcstCnt; ++cnt)
-        fprintf(asmOut, "    .word 0%lo\n", (unsigned long)(FCST[cnt] & MASK48));
-    {
-        // The head of the M1 block is the Dubna runtime's, constants included.
-        std::vector<int64_t> glob(std::max(moduleDataSize, (int64_t)40), 0);
-        for (cnt = 0; cnt < 17; ++cnt)
-            glob[cnt + 6] = P1D_VALUES[cnt];
-        asmEmitBlock(074003, ".Lglob", glob);
-        asmEmitBlock(staticBlk, ".Lstat", std::vector<int64_t>(staticSize, 0));
+    if (usesBoolPair)
+        fprintf(asmOut, "    .const\n.Lbool:\n    .word 0, 1\n");
+    if (not POOL.empty()) {
+        fprintf(asmOut, "    .data\n.Lpool:\n");
+        for (int64_t w : POOL)
+            fprintf(asmOut, "    .word 0%lo\n", (unsigned long)w);
     }
+    asmEmitBlock(074003, ".Lglob", std::vector<int64_t>(moduleDataSize, 0));
     for (cnt = 074004; cnt < symTabPos; ++cnt) {
         int64_t entry = symTab[cnt - 074000];
         if (((entry & halfWord) >> 18 & ~020) == 047)
             asmEmitBlock(cnt, asmSymName(cnt).c_str(),
                          std::vector<int64_t>(entry & 077777, 0));
     }
-    // Forming the compact form of the module header.
-    CHILD[7] = sizes[1] | (sizes[2] << 12);
-    CHILD[8] = sizes[5] << 30 | sizes[9] << 15 | sizes[10];
-    CHILD[9] = sizes[8] << 30 | sizes[7] << 15 | sizes[6];
-    /*
-    reset(FCST);
-    while not eof(FCST) do {
-        write(CHILD, FCST@);
-        get(FCST);
-    };
-    */
-    CHILD.insert(CHILD.end(), FCST.begin(), FCST.end());
-    curVal.ii = (symTabPos - 070000L) * 0100000000L;
-    for (cnt = 0; cnt < longSymCnt; ++cnt) {
-        idx = longSymTabBase[cnt] - 074000;
-        symTab[idx] |= curVal.ii & leftAddr;
-        curVal.ii = (curVal.ii + 0100000000L);
-    }
-    symTabPos = symTabPos - 1;
-    for (cnt = 0; cnt <= symTabPos - 074000; ++cnt)
-        CHILD.push_back(symTab[cnt]);
-    for (cnt = 0; cnt < longSymCnt; ++cnt)
-        CHILD.push_back(longSyms[cnt]);
-    entryPtTable[entryPtCnt] = 0;
-    // reconstruct-bin-header.py has no other way to learn a module's entry
-    // points (name, offset): the raw object never carries entryPtTable, it
-    // only exists here in memory (the DUBNA-hosted compiler hands its own
-    // copy to the runtime, which the cataloging step reads directly -- see
-    // work.p2c's finalize and pasinfor.entryptr).  Print it so the host
-    // build path has an equivalent channel.
-    printf("ENTRYCNT %ld\n", entryPtCnt);
-    for (idx = 1; idx <= entryPtCnt; ++idx)
-        printf("ENTRYPT %ld %016lo\n", idx, entryPtTable[idx]);
-
 } /* finalize */
 
 void usage ()
@@ -10987,7 +10538,7 @@ void initOptions(int argc, char **argv)
     progname = progname ? progname+1 : argv[0];
 
     for (;;) {
-        switch (getopt(argc, argv, "vVhiFH:W:e:c:r:u:f:a:k:b:")) {
+        switch (getopt(argc, argv, "vVhiFH:e:c:r:u:f:a:k:b:")) {
         case EOF:
             break;
         case 'a':
@@ -11009,9 +10560,6 @@ void initOptions(int argc, char **argv)
             continue;
         case 'f':
             checkFortran = (optarg[0] == '+');
-            continue;
-        case 'W':
-            objFileName = optarg;
             continue;
         case 'F':
             sortFcst = true;
@@ -11223,55 +10771,52 @@ L9999:  printf(" IN %ld LINES %ld ERRORS\n", lineCnt-1, totalErrors);
         finalize();
         if (verbose)
             fprintf(stderr, "arena %ld words\n", (long)maxHeap);
-        if (objFileName) {
-            // Dump CHILD here
-            FILE *f = fopen(objFileName, "w");
-            if (f == NULL) {
-                fprintf(stderr, "%s: Cannot open output file\n", progname);
-                perror(objFileName);
-                exit(-1);
-            }
-            fwrite("BESM6\0", 6, 1, f);
-            for (size_t i = 7; i < CHILD.size(); ++i) {
-                for (int j = 40; j >= 0; j -= 8)
-                    fputc((CHILD[i] >> j) & 0xFF, f);
-            }
-            fclose(f);
-        }
         fclose(asmOut);
         asmOut = NULL;
         exit(0);
     }
 }
 
-int64_t helperNames[31] = { 0L,
-        toText("C/1     "),
+int64_t helperNames[HELPERS] = { 0L,
+        0,
         toText("C/2     "),
         toText("C/3     "),
         toText("C/4     "),
         toText("C/5     "),
-        toText("C/MD    "),
+        toText("B/MOD   "),
         toText("C/MI    "),
-        toText("C/DI    "),
-        toText("P/1D    "),
-/*10*/  toText("C/GD    "),
-        toText("C/E     "),
-        toText("C/EF    "),
+        toText("B/DIV   "),
+        0,
+/*10*/  0,
+        0,
+        0,
         toText("C/NW    "),
         toText("C/RR    "),
         toText("C/TR    "),
-        toText("FOPEN   "),
-        toText("FCLOSE  "),
-        toText("C/IT    "),
+        0,
+        0,
+        0,
         toText("C/LNGPAR"),
 /*20*/  toText("C/LDAR  "),
         toText("C/00C   "),
         toText("C/STAR  "),
         toText("P/EQ    "),
         toText("P/GE    "),
-        toText("P/MF    "),
-        toText("P/FM    "),
-        toText("P/NN    "),
-        toText("C/SHL   "),
-        toText("C/SHR   "),
-/*30*/  toText("C/ARGV  ")};
+        0,
+        0,
+        0,
+        toText("B/LSH   "),
+        toText("B/RSH   "),
+/*30*/  0,
+        toText("C/Z2    "),     /* entry without parameters, level 2 up */
+        toText("C/Z3    "),
+        toText("C/Z4    "),
+        toText("C/Z5    "),
+        toText("C/R2    "),     /* exit, level 2 up */
+        toText("C/R3    "),
+        toText("C/R4    "),
+        toText("C/R5    "),
+        toText("B/PADD  "),
+/*40*/  toText("B/PDIFF "),
+        toText("C/LDB   "),
+        toText("C/STB   ")};

@@ -8,31 +8,30 @@ compiles on v7 itself, with output that uses this tree's C ABI and links with `l
 |---|---|
 | `ccom.cc` | **`b6ccom`**, the host cross-compiler: P2C source in, `b6as` text out |
 | `work.p2c`, `workmain.p2c` | the self-hosted compiler; still the Dubna original, not yet ported |
-| `p1d_values.h` | the Dubna runtime's constant block; leaves with the Dubna ABI |
-| `test/compare-base.sh` | the code generation gate, below |
-| `test/checkwords.py` | its second half: did `b6as` make what the compiler meant? |
+| `lib/` | `libccom.a`, the support library |
 
 ## State
 
-`b6ccom` is `base.cc`, the original host compiler, with a text printer added. The generated code
-still follows the **Dubna** ABI and links with nothing here.
+`b6ccom` emits code for this tree's C ABI: see `doc/Besm6_Calling_Conventions.md`. Before that it
+produced, for all 153 modules of the P2C suite, the Dubna object of the original compiler byte for
+byte, and the text was checked against it word for word; commit 7f60925 is the last with that gate.
+From here on running programs are the test.
 
-`test/compare-base.sh` runs every positive P2C test and both halves of the compiler through
-`b6ccom -W` and the original `base`. It needs a built pas2c-metamorph checkout:
+Link as `crt0.o prog.o libccom.a -lc -lruntime`. Deliberate limits: a routine that is passed a
+different number of words than it declares must be variadic, and FORTRAN linkage is gone.
 
-```sh
-cmd/ccom/test/compare-base.sh build/cmd/ccom/b6ccom ../leobru/pas2c-metamorph build/cmd
-```
+## Calls and frames
 
-It asserts, for all 153 modules:
+Entry is `its 13; 13 vjm c$K; 15 utm locals; 1 vtm .Lglob`, K being the nesting level, and exit is
+`uj c$rK`; `lib/frame.s` shows the frame. A level-K routine addresses its frame through rK: locals
+from 0 up, arguments at fixed negative offsets. r1 is the module's data, set on entry to every
+file-scope routine, because any may be reached from another module. r1..r5 are saved on each entry,
+which is what keeps a pinned base alive over a call. r6 and r7 are never used by generated code.
 
-* the two Dubna object modules are identical byte for byte;
-* the text assembles, and `checkwords.py` finds the same program in the `a.out`: the register,
-  opcode and *meaning* of the address of every instruction, the constant pool, the initialized
-  data, the commons and the exported entry points.
-
-The second part is what makes the first worth having. Counting words was not enough: 148
-instructions of `work.p2c` assembled cleanly to the wrong address.
+A routine with `...` cannot have fixed negative offsets, so its entry copies the named arguments to
+the first locals and puts the address of the rest in the next one. Its body reaches the tail as
+`*(&last + 1)`, as in P2C. `main` is laid out for the three words `crt0.o` passes, whatever it
+declares, and a `void` one exits with 0.
 
 ## The text printer
 
@@ -53,25 +52,22 @@ address, or a base and an offset. `asmSymRef()` renders each by kind. `baseasm.c
 ones as negative numbers.
 
 **An entry named before it is filled in is `.S<entry>`**, and `finalize()` equates it. That covers
-forward calls, gotos out of a nested routine and the jump to `main`.
+forward calls and gotos out of a nested routine.
 
-**The base registers stay on the instruction, with numeric offsets**: r8 the constant pool
-(`.Lfcst`, in `.const`), r1 the globals (`.Lglob`), r6 the statics (`.Lstat`). The blocks are laid
-out whole in `finalize()`, at the compiler's own offsets, exported variables being labels inside
-`.Lglob`. `baseasm.cc` gave each variable a symbol and dropped the register, which put `.data` out of
-a short address's reach. The first 40 words of `.Lglob` are the Dubna runtime's, constants included.
-An `extern` variable is a `.comm`, or `.data` in the module that initializes it.
+**Module data is one block, `.Lglob`, based on r1**, laid out whole in `finalize()` at the compiler's
+own offsets, statics included, exported variables being labels inside it. `baseasm.cc` gave each
+variable a symbol and dropped the register, which put `.data` out of a short address's reach. An
+`extern` variable is a `.comm`, or `.data` in the module that initializes it.
 
-**The constant pool is not `#` literals yet.** It also holds strings, enum name tables read by index,
-and multiword constants, and all of those are addressed as runs. Pooling the single words, dropping
-r8 and the Dubna head of `.Lglob`, and moving the statics under r1 change the code generated, so
-they belong to the ABI retarget, where programs can be run.
+**Single-word constants are `#value`**, which `b6as` and `b6ld` pool. Register 8 in an instruction is
+only a mark saying that its address indexes the literal table. What needs an address, strings and
+enum name tables, is in `.Lpool` in `.data`. `.Lbool` is the 0, 1 pair a condition's value steps along
+with `utc`.
 
 **The long branches are named.** `baseasm.cc` printed `vzm` and `vlm` as `$34` and `$37`, which are
 raw *short* opcodes and different instructions.
 
-**Only `extern` routines are exported**, as in `base.cc`. `baseasm.cc` exported all of them, which
-changed their prologues and overflowed the 41-slot entry table on `work.p2c`.
+**Only `extern` routines and `main` are exported.**
 
 ## One module or several
 
