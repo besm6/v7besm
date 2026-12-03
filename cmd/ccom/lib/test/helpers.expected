@@ -1,0 +1,32 @@
+ok   f0 7
+ok   f1 42
+ok   f3 1123
+ok   regs 0
+ok   ldar 0 97
+ok   ldar 5 102
+ok   ldar 10 107
+ok   rr 7 104
+ok   star 0 65
+ok   star 7 122
+ok   star 8 73
+ok   star 11 76
+ok   ldb 105
+ok   stb value 81
+ok   stb 81
+ok   stb next 106
+ok   eq 1
+ok   ge equal 1
+ok   eq differ 0
+ok   ge below 0
+ok   ge above 1
+ok   mi 8369910
+ok   mi neg -8369910
+ok   mi negneg 15
+ok   tr 3
+ok   tr neg -3
+ok   lng 35
+ok   nw at mark 1
+ok   nw next 1
+ok   rollup 1
+ok   talloc 1
+ok   settop 1

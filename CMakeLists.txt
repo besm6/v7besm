@@ -310,6 +310,8 @@ if(B6RUNTIME_LIB)
     # cmd/libaout is added above, outside this guard.  It comes first because what it
     # covers -- the word path in fgetw()/fputw() -- is underneath every one of them.
     add_subdirectory(cmd/libaout/rootfs)
+    # libccom.a, and the test of its helpers: see cmd/ccom/README.md.
+    add_subdirectory(cmd/ccom/lib)
     # /usr/bin/as and /usr/bin/ld -- the same story one task later (C9b).  Each is
     # a subdirectory for the same reason cmd/cpp/rootfs is, and each says so.
     add_subdirectory(cmd/as/rootfs)

@@ -93,3 +93,18 @@ compile. Words of code by section:
 The first three are at file scope already. The rest are nested in `programme` and share its locals,
 so they must be hoisted before they can move. State shared between objects becomes `extern`, which
 costs a `utc` per access where a module's own data is reached off its base register.
+
+## The support library
+
+`cmd/ccom/lib/` builds `libccom.a`, linked ahead of `-lc`. It holds only what neither libc nor
+`libruntime.a` has. `lib/test/` calls every helper from hand-written code, so a fault in a helper
+is not mistaken for one in the code generator.
+
+- **`frame.s`**: entry and exit. The argument pointer `B` comes from the actual r14, while the
+  compiler puts formals at fixed negative offsets from the locals. The two agree only when a
+  routine is passed what it declares. `main` is the exception: `crt0.o` always passes three words.
+- **`packed.s`**, `width.s`: packed array elements with a variable index. `mkwidth.py` generates
+  the tables, and they were compared word for word with the Dubna originals.
+- **`mul.s`**: `c$mi` is called straight after `a*x`, with the high half of the product in A.
+- **`arena.c`**: `malloc(words)`, `setup()`, `rollup()`, `talloc()`. It is one fixed block, because
+  `rollup()` needs it contiguous and stdio moves the break as well. `ccarena` is its size.
