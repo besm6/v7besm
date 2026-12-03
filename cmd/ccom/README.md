@@ -108,3 +108,9 @@ is not mistaken for one in the code generator.
 - **`mul.s`**: `c$mi` is called straight after `a*x`, with the high half of the product in A.
 - **`arena.c`**: `malloc(words)`, `setup()`, `rollup()`, `talloc()`. It is one fixed block, because
   `rollup()` needs it contiguous and stdio moves the break as well. `ccarena` is its size.
+
+## Messages
+
+There is no listing, as with any Unix C compiler: only the lines with errors are printed, each with
+its number and the marks under it. `/*=l1*/` is still read, since P2C sources carry it, and ignored.
+`-V` reports the arena peak. `work.p2c` is to lose its listing when it is ported.

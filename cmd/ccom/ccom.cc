@@ -997,7 +997,6 @@ int64_t curInsnTemplate,
         prevErrPos,
         errsInLine,
         moduleOffset,
-        lineStartOffset,
         curFrameRegTemplate,
         curProcNesting,
         // Module-lifetime globals and routine statics share this high-water
@@ -1022,7 +1021,6 @@ int64_t curInsnTemplate,
 std::string stmtName;
 TPtr symType;                   // the type denoted by the current TYPESY
 ExtFileRec * curExternFile;
-char commentModeCH;
 unsigned char CH;
 const char *lexMemPtr;
 unsigned char lexSaveCH;
@@ -1042,8 +1040,7 @@ int64_t strBuf[21];
 // parseConstDeclValue run, so this is what they read instead.
 bool strIsText;
 
-int64_t lineNesting,
-        FcstTotal,
+int64_t FcstTotal,
         objHalfIdx,
         lookup2, lookupMode, condLabCnt,
         prevOpcode,
@@ -1184,7 +1181,6 @@ char koi2text[256];
 std::vector<int64_t> FCST; // file of int64_t; /* last */
 Word constVals[MAXLIT];
 int64_t constNums[MAXLIT];
-int64_t constUses[MAXLIT];
 
 std::vector<int64_t> CHILD; // file of int64_t;
 
@@ -1369,8 +1365,6 @@ void printAsmWord(int64_t word)
     printAsmHalf(right);
 }
 
-
-int64_t listMode = 0;
 
 static const char *koi2utf[64] = {
     "ю","а","б","ц","д","е","ф","г","х","и","й","к","л","м","н","о",
@@ -2163,7 +2157,6 @@ int64_t addCurValToFCST()
         FcstTotal = 1;
         constVals[0] = curVal;
         constNums[0] = FcstCnt;
-        constUses[0] = 1;
         toFCST();
         lits.insert(curVal.ii);
     } else {
@@ -2171,7 +2164,6 @@ int64_t addCurValToFCST()
         do {
             mid = (low + high) / 2;
             if (curVal.a.val == constVals[mid].a.val) {
-              constUses[mid] = constUses[mid] + 1;
               return constNums[mid];
             }
             if (fcstLess(curVal, constVals[mid]))
@@ -2189,12 +2181,10 @@ int64_t addCurValToFCST()
                 low = mid + 1;
                 constVals[low] = constVals[mid];
                 constNums[low] = constNums[mid];
-                constUses[low] = constUses[mid];
             }
             FcstTotal = FcstTotal + 1;
             constVals[high] = curVal;
             constNums[high] = FcstCnt;
-            constUses[high] = 1;
             lits.insert(curVal.ii);
             if (int64_t(lits.size()) != FcstTotal)
                 fprintf(stderr, "Literal divergence: %d\n", int(FcstTotal - lits.size()));
@@ -2202,29 +2192,6 @@ int64_t addCurValToFCST()
         toFCST();
     }
     return ret;
-}
-
-void printLiteralUsage()
-{
-    int64_t top[10];
-    int64_t count = FcstTotal < 10 ? FcstTotal : 10;
-    for (int64_t rank = 0; rank < 10; ++rank)
-        top[rank] = -1;
-    for (int64_t idx = 0; idx < FcstTotal; ++idx) {
-        for (int64_t rank = 0; rank < count; ++rank) {
-            if (top[rank] < 0 || constUses[idx] > constUses[top[rank]]) {
-                for (int64_t pos = count - 1; pos > rank; --pos)
-                    top[pos] = top[pos - 1];
-                top[rank] = idx;
-                break;
-            }
-        }
-    }
-    printf(" TOP LITERAL USAGE\n");
-    for (int64_t rank = 0; rank < count; ++rank)
-        printf(" %2ld %016lo %ld\n", rank + 1,
-               (unsigned long)(constVals[top[rank]].ii & MASK48),
-               constUses[top[rank]]);
 }
 
 int64_t allocSymtab(int64_t newSym)
@@ -2458,23 +2425,6 @@ L1:     addr = curVal.ii & 077777;
     goto L1;
 } /* fixup */
 
-void prInsn(int insn)
-{
-    if ((insn >> 19) & 1)
-        printf("%02o %02o %05o", insn >> 20, (insn >> 15) & 037, insn & 077777);
-    else
-        printf("%02o %03o %04o", insn >> 20, (insn >> 12) & 0177, insn & 07777);
-}
-
-void OBPROG(int64_t & start, int64_t & fin)
-{
-    for (int64_t * p = &start; p <= &fin; ++p) {
-        if (p != &start && (p - &start) % 4 == 0) putchar('\n');
-        prInsn(*p >> 24); putchar(' '); prInsn(*p & 0xFFFFFF); printf("     ");
-    }
-    putchar('\n');
-}
-
 //
 // Encode the symbol from KOI-8 to UTF-8, and output to stdout.
 //
@@ -2500,42 +2450,32 @@ static void kputc(uint8_t c)
 
 void endOfLine()
 {
-    int64_t err, errPos, prevPos,
-    startPos, lastErr;
+    int64_t err, errPos, prevPos, lastErr;
 
-    if ((listMode) or (errsInLine)) {
-        printf(" %05lo%5ld%3ld%c", (lineStartOffset - 040000),
-               lineCnt, lineNesting, commentModeCH);
-        startPos = 12;
+    /* Only a line with errors is printed, with the marks under it. */
+    if (errsInLine) {
+        printf("%5ld  ", lineCnt);
         do
             linePos = linePos-1;
         while ((lineBufBase[linePos]  == ' ') and (linePos));
         for (err = 1; err <= linePos; ++err) {
             kputc(lineBufBase[err]);
         };
-        putchar('\n');
-        if (errsInLine)  {
-            printf("%*s %*c0", int(startPos), "^^^^^", int(errMapBase[0]), ' ');
-            lastErr = errsInLine - 1;
-            for (err = 1; err <= lastErr; ++err) {
-                errPos = errMapBase[err];
-                prevPos = errMapBase[err-1];
-                if (errPos != prevPos) {
-                    if (prevPos + 1 != errPos)
-                        printf("%*c", int(errPos-prevPos-1), ' ');
-                    putchar(char(err + 48));
-                }
+        printf("\n%5s%*c0", "^^^^^", int(errMapBase[0]), ' ');
+        lastErr = errsInLine - 1;
+        for (err = 1; err <= lastErr; ++err) {
+            errPos = errMapBase[err];
+            prevPos = errMapBase[err-1];
+            if (errPos != prevPos) {
+                if (prevPos + 1 != errPos)
+                    printf("%*c", int(errPos-prevPos-1), ' ');
+                putchar(char(err + 48));
             }
-            putchar('\n');
-            errsInLine = 0;
-            prevErrPos = 0;
         }
-    } /* 1160 */
-    if ((listMode == 2) and (moduleOffset != lineStartOffset)) {
-        OBPROG(objBuffer[(objHalfIdx >> 1) - moduleOffset + lineStartOffset],
-               objBuffer[(objHalfIdx >> 1)-1]);
-    } /* 1174 */
-    lineStartOffset = moduleOffset;
+        putchar('\n');
+        errsInLine = 0;
+        prevErrPos = 0;
+    }
     linePos = 0;
     lineCnt = lineCnt + 1;
 } /* endOfLine */
@@ -2700,7 +2640,6 @@ struct parseComment {
     // non-recursive, no need for a super stack
     static parseComment * super;
     bool badOpt, flag;
-    char c;
     parseComment();
 };
 parseComment * parseComment::super;
@@ -2744,7 +2683,7 @@ parseComment::parseComment()
                 readOptFlag(enableStdInput);
                 break;
             case 'L': case 'l':
-                listMode = readOptVal(3);
+                readOptVal(3);      /* the listing level, ignored */
                 break;
             case 'C': case 'c':
                 readOptFlag(checkTypes);
@@ -2766,12 +2705,9 @@ parseComment::parseComment()
                 error(errEOFEncountered);
                 throw 9999;
             }
-            c = commentModeCH;
-            commentModeCH = '*';
             if (atEOL)
                 endOfLine();
             nextCH();
-            commentModeCH = c;
         };
         nextCH();
     } while (CH != '/');
@@ -3285,7 +3221,6 @@ exitLoop:
             break;
         }
       exitLexer:
-        commentModeCH = ' ';
         lookupMode = lookup2;
     }
 } /* inSymbol */
@@ -6803,22 +6738,7 @@ L11523:         curSlot = &cases.pairs[pairIdx];
     fld->fpk.pckfield = false;
     fld->pck.offset = cases.size;
     cases.size = cases.size + typeSize(fldType);
-L11622:
-    if (listMode == 3) {
-        printf("%16c", ' ');
-        if (fld->fpk.pckfield)
-            printf("PACKED");
-        printf(" FIELD ");
-        printTextWord(fld->id);
-        printf(".OFFSET=%05loB", (long)fld->pck.offset);
-        if (fld->fpk.pckfield) {
-            printf(".<<=SHIFT=%2ld. WIDTH=%2ld BITS", (long)fld->fpk.shift,
-                   (long)fld->fpk.width);
-        } else {
-            printf(".WORDS=%ld", typeSize(fldType));
-        }
-        putchar('\n');
-    }
+L11622: ;
 } /* packOneField */
 
 parseRecordDecl::parseRecordDecl(TPtr & rectype, bool isOuterDecl_, bool isUnion_)
@@ -7358,7 +7278,6 @@ struct Statement {
 
     ExprPtr boundary;
     StrLabel * strLabPtr;
-    bool nest;
     bool flag;
     IdClass l3var6z;
     Word curOffset;
@@ -9288,9 +9207,6 @@ Statement::Statement()
                     inSymbol();
                 }
             }
-            nest = has(Bits(BEGINSY,SWITCHSY), SY);
-            if (nest)
-                lineNesting = lineNesting + 1;
 /*(ident)*/
             if (SY == IDENT) {
                 if (hashTravPtr) {
@@ -9491,8 +9407,6 @@ Statement::Statement()
             skip(skipToSet | statEndSys);
         }
       L_cleanup:
-        if (nest)
-            lineNesting = lineNesting - 1;
         myrollup(boundary);
         if (bool110z) {
             bool110z = false;
@@ -9598,14 +9512,13 @@ void outputObjFile()
         CHILD.push_back(objBuffer[idx]);
         printAsmWord(objBuffer[idx]);
     }
-    lineStartOffset = moduleOffset;
     prevOpcode = -1;
 }
 
 
 void defineRoutine(bool bodyBlock = false)
 {
-    Word l3var1z, l3var2z;
+    Word l3var1z;
     IdentRecPtr l3idr5z = NULL;   /* only read when hasMain says it was found */
     Word l3var7z;
     bool hasMain = false;
@@ -9656,7 +9569,6 @@ void defineRoutine(bool bodyBlock = false)
             entryPtTable[1] = symTab[0] = toText("NOPROGRA");
         }
     }
-    lineStartOffset = moduleOffset;
     l3var1z.ii = moduleOffset;    /* l3var1z := ; (accumulator = moduleOffset) */
     lookup2 = lookUse;
     pinList = NULL;
@@ -9671,7 +9583,6 @@ void defineRoutine(bool bodyBlock = false)
     sizeCount = localSize;
     if (not bodyBlock and SY != BEGINSY and CH)
         requiredSymErr(BEGINSY);
-    l3var2z.ii = lineNesting;
     if (bodyBlock) {
         while (SY != ENDSY and CH)
             Statement();
@@ -9708,7 +9619,6 @@ void defineRoutine(bool bodyBlock = false)
         } while (not done);
     }
     procName->flags() = (usedRegs & BitRange(0,15)) | (procName->flags() & ~ l3var7z.ii);
-    lineNesting = l3var2z.ii - 1;
     /* An empty body needs no frame: the return goes straight back through
        M13 and no register is disturbed.  A body with anything in it borrows
        a scratch display register to hold the link, and a routine without a
@@ -9948,7 +9858,6 @@ initScalars::initScalars() :
     inputFile = NULL;
     externFileList = NULL;
 
-    lineStartOffset = moduleOffset;
     l3var5z = 1;
     savedIdent.ii = curIdent;
     curIdent = toText("STDOUT");
@@ -10249,7 +10158,6 @@ programme::programme(int64_t & l2arg1z, IdentRecPtr const l2idr2z_, bool bodyBlo
     bodyStatSys = statBegSys;
     strLabList = NULL;
     switchDepth = 0;
-    lineNesting = lineNesting + 1;
     labFence = numLabTop;
     // Not just TYPESY -- a type-spec can also open with
     // '__packed'/'struct'/'enum' (mirrors parseRecordDecl's own
@@ -10557,16 +10465,6 @@ programme::programme(int64_t & l2arg1z, IdentRecPtr const l2idr2z_, bool bodyBlo
                         asmGlobalNames[moduleDataSize] = trimTextName(d.name);
                     } else
                         curIdRec->value() = localSize;
-                    if (listMode == 3) {
-                        /* 25, not 26: work.p2c writes 'VARIABLE ':26, and
-                           the runtime counts the literal's terminator in the
-                           padding without printing it, so a width of w comes
-                           out w-1 columns wide. */
-                        printf("%25s", "VARIABLE ");
-                        printTextWord(d.name);
-                        printf(" OFFSET (%ld) %05loB. WORDS=%05loB\n",
-                               curProcNesting, curIdRec->value(), jj);
-                    }
                     if (staticDecl) {
                         staticSize = staticSize + jj;
                     } else if (curProcNesting == 1) {
@@ -11019,12 +10917,6 @@ void finalize()
         CHILD.push_back(symTab[cnt]);
     for (cnt = 0; cnt < longSymCnt; ++cnt)
         CHILD.push_back(longSyms[cnt]);
-    if (listMode) {
-        printf("%6ld LINES STRUCTURE ", lineCnt - 1);
-        for (idx=1; idx <=10; ++idx)
-            printf("%ld ", sizes[idx]);
-        putchar('\n');
-    }
     entryPtTable[entryPtCnt] = 0;
     // reconstruct-bin-header.py has no other way to learn a module's entry
     // points (name, offset): the raw object never carries entryPtTable, it
@@ -11056,11 +10948,6 @@ void usage ()
     printf("    -Hooooo             Set first host heap address in octal (9 zones)\n");
     printf("    -i                  Enable automatic fopen/fclose for STDIN\n");
     printf("    -k0 -k1 ... -k23    Heap size in 1024-word chunks (default -k4)\n");
-    printf("    -l0 -l1 -l2 -l3     Listing mode:\n");
-    printf("                        -l0: No listing, only error messages\n");
-    printf("                        -l1: Print listing with relative addresses per line\n");
-    printf("                        -l2: Also print generated object code\n");
-    printf("                        -l3: Also print offsets for variables and fields\n");
     printf("    -m+ -m-             Optimize integer multiplication (positives only)\n");
     printf("    -r+ -r-             Compare reals with predefined tolerance\n");
     printf("    -u- -u+             Set length of source lines: 120 or 72 columns\n");
@@ -11071,8 +10958,6 @@ void usage ()
 
 void initOptions(int argc, char **argv)
 {
-    commentModeCH = ' ';
-    lineNesting = 0;
     CH = ' ';
     linePos = 0;
     prevErrPos = 0;
@@ -11084,7 +10969,6 @@ void initOptions(int argc, char **argv)
     bool110z = false;
     lookup2 = lookupMode = lookUse;
     moduleOffset = 16384;
-    lineStartOffset = 16384;
     condLabCnt = 1;
     heapSize = 100;
     forValue = true;
@@ -11103,7 +10987,7 @@ void initOptions(int argc, char **argv)
     progname = progname ? progname+1 : argv[0];
 
     for (;;) {
-        switch (getopt(argc, argv, "vVhiFH:W:e:c:r:u:f:a:k:b:l:")) {
+        switch (getopt(argc, argv, "vVhiFH:W:e:c:r:u:f:a:k:b:")) {
         case EOF:
             break;
         case 'a':
@@ -11156,13 +11040,6 @@ void initOptions(int argc, char **argv)
             heapSize = strtoul(optarg, 0, 0);
             if (heapSize > 23) {
                 fprintf(stderr, "%s: Bad option -k\n", progname);
-                exit(-1);
-            }
-            continue;
-        case 'l':
-            listMode = strtoul(optarg, 0, 0);
-            if (listMode > 3) {
-                fprintf(stderr, "%s: Bad option -l\n", progname);
                 exit(-1);
             }
             continue;
@@ -11315,12 +11192,7 @@ int main(int argc, char **argv)
 
     // Main program starts here
 
-    // L0 by default: no listing, only errors
-    listMode = 0;
     initOptions(argc, argv);
-    if (listMode)
-        printf("%s\n", boilerplate);
-    printf(" INITHEAP = %05lo\n", avail);
     asmOut = fopen(outFileName, "w");
     if (asmOut == NULL) {
         fprintf(stderr, "%s: Cannot open output file\n", progname);
@@ -11349,8 +11221,8 @@ L9999:  printf(" IN %ld LINES %ld ERRORS\n", lineCnt-1, totalErrors);
         exit(1);
     } else {
         finalize();
-        printf(" MAXHEAP = %05lo\n", maxHeap);
-        printLiteralUsage();
+        if (verbose)
+            fprintf(stderr, "arena %ld words\n", (long)maxHeap);
         if (objFileName) {
             // Dump CHILD here
             FILE *f = fopen(objFileName, "w");
