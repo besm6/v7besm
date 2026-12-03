@@ -3140,7 +3140,7 @@ int l3int1z;
         prevErrPos  =  0;
         printf("IDENT ");
         printTextWord(l2var12z);
-        printf(" IN LINE %d", curIdRec->pck.p.offset);
+        printf(" IN LINE %d\n", curIdRec->pck.p.offset);
         break;
     case 2:
         /* Entry.  See lib/frame.s. */

@@ -6908,7 +6908,7 @@ void parseDecls(int64_t l3arg1z)
         prevErrPos = 0;
         printf("IDENT ");
         printTextWord(l2var12z);
-        printf(" IN LINE %ld", (long)curIdRec->pck.offset);
+        printf(" IN LINE %ld\n", (long)curIdRec->pck.offset);
     } break;
     case 2: {
         /* Entry.  See lib/frame.s. */
@@ -9921,6 +9921,17 @@ programme::programme(int64_t & l2arg1z, IdentRecPtr const l2idr2z_, bool bodyBlo
         } /* TYPEDEFSY */
         inTypeDef = false;
         curExpr = NULL;
+    // A name a typedef used before defining it, still undefined once the
+    // typedefs are over.  Not between two of them: the next may define it.
+    if (SY != TYPEDEFSY and typelist) {
+        while (typelist) {
+            l2var12z = typelist->id;
+            curIdRec = typelist;
+            parseDecls(1);
+            error(79); /* errNotFullyDefined */
+            typelist = typelist->next();
+        }
+    }
     // The file-init code is emitted once, by defineRoutine's formFileInit call.
     outputObjFile();
     markTypeSym();
