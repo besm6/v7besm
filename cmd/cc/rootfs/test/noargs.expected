@@ -18,4 +18,4 @@ Options:
     -lname          Link against library libname (for the linker)
     -nostdlib       Do not use the standard library dirs, crt0.o, -lc or -lruntime
     -nostdinc       Do not add the standard system include directory
-Inputs are dispatched by suffix: .c (compile), .S (preprocess + assemble), .s (assemble), .o (link).
+Inputs are dispatched by suffix: .c, .p2c (compile), .S (preprocess + assemble), .s (assemble), .o (link).

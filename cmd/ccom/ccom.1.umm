@@ -1,0 +1,44 @@
+# CCOM(1)
+
+## NAME
+
+ccom - P2C compiler
+
+## SYNOPSIS
+
+| **ccom** [ **-V** ] *infile* [ *outfile* ]
+
+## DESCRIPTION
+
+*Ccom* compiles one source file in P2C, a dialect of C descended from a Pascal compiler for this
+machine, into text for as(1). The text goes to *outfile*, or to *a.s*. It is ordinarily run by
+cc(1), which passes it every file whose name ends in *.p2c*.
+
+With **-V** it reports how much memory the compilation took.
+
+Compiled code follows the calling conventions of the C library, so it calls the library and is
+called by it. The language is not C:
+
+| names are eight characters, capital and small letters being one; a *$* may stand anywhere but first
+| there is no preprocessor, and so no *#include*; *printf* and its fellows are built in, and any other routine of the library is declared with *assembler* after its parameters
+| *sizeof* counts words
+| a structure may not have a tag
+
+## FILES
+
+| /usr/bin/ccom
+| /lib/libccom.a - routines the compiled code calls, to be linked before libc.a
+
+## SEE ALSO
+
+| cc(1), as(1), ld(1)
+
+## DIAGNOSTICS
+
+The lines with errors are printed on the standard output, each after its messages and above a mark
+under the place. Any error makes the exit status 1.
+
+## BUGS
+
+A program that uses *libccom.a* gets *setjmp* and *longjmp* from it, which save more registers than
+the ones in the C library.

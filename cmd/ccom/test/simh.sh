@@ -24,7 +24,7 @@ EOF
 cat >run <<EOF
 PATH=/bin:/usr/bin:.; export PATH
 cd /mnt
-ccom hello.p2c h.s && as h.s -o h.o && ld -o hello /lib/crt0.o h.o /lib/libccom.a /lib/libc.a /lib/libruntime.a && ./hello
+cc -o hello hello.p2c && ./hello
 for i in $units; do
     if ccom \$i.p2c t.s; then
         if cmp t.s \$i.s; then echo same \$i; else echo DIFFERS \$i; fi

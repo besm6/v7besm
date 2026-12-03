@@ -21,11 +21,18 @@ b6as       assemble      .s   -> .o
 b6ld       link          .o   -> a.out
 ```
 
+P2C has a compiler of one pass, [ccom](../ccom/README.md), which the machine runs too:
+
+```text
+b6ccom     compile       .p2c -> .s
+```
+
 `b6parse`, `b6lower`, and `b6codegen` are the three passes of the external
 [c-compiler](https://github.com/besm6/c-compiler/); the rest are tools from this repo. Each
 sub-tool is resolved from `~/.local/bin` then `/usr/local/bin` — from `/usr/bin` alone on the
 machine itself, where the names carry no `b6` prefix — and can be overridden with a per-tool
-environment variable (`B6CPP`, `B6PARSE`, `B6LOWER`, `B6CODEGEN`, `B6AS`, `B6LD`). **The
+environment variable (`B6CPP`, `B6PARSE`, `B6LOWER`, `B6CODEGEN`, `B6CCOM`,
+`B6AS`, `B6LD`). **The
 overrides work in both builds and are not keyed on anything**: they are how a test points
 either driver at a tool that is not on its search path.
 
@@ -36,6 +43,7 @@ Inputs are dispatched by suffix:
 | Suffix | Handling                                        |
 |--------|-------------------------------------------------|
 | `.c`   | full pipeline (preprocess → … → assemble/link)  |
+| `.p2c` | P2C (`b6ccom` → `b6as`); no preprocessor, so `-E` skips it, and no `-Sbemsh`/`-Smadlen` |
 | `.S`   | preprocessed assembly (`b6cpp` → `b6as`)        |
 | `.s`   | assembly (`b6as` only)                          |
 | `.o`   | object, passed straight to the linker           |
@@ -94,6 +102,10 @@ of the link that cannot come from here.
 The order of the two is a contract, not a preference: `b6ld` scans an archive once, where it
 stands on the line, so `libc.a` must come first — libc calls the helpers, and no helper calls
 back into libc.
+
+**`-lccom` goes before both when a `.p2c` was compiled in the same command**, and only then: that
+archive has a `setjmp` and a `longjmp` of its own, which would replace libc's in every C program.
+So P2C compiled earlier with `-c` wants it by name: `cc main.o -lccom`.
 
 A "crt0.o not found" error almost always means the library has never been installed, not that a
 freestanding link was wanted; `make && make install` is the fix (it builds and installs `lib/`
@@ -193,7 +205,7 @@ them over. So the native driver says so, before the preprocessor runs rather tha
 ```
 $ cc hello.c
 cc: error: hello.c: cannot compile C on this machine -- the parse, lower and codegen
-passes are not here.  -E works, and so do .s, .S and .o inputs.
+passes are not here.  -E works, and so do .p2c, .s, .S and .o inputs.
 ```
 
 The diagnostic comes **first** on purpose. Letting the pipeline preprocess a file it can never
@@ -206,6 +218,7 @@ What *does* work is the rest of the chain, which is the reason to have the drive
 $ cc -E foo.c              # /usr/bin/cpp, with /usr/include on the search path
 $ cc -c foo.S              # cpp, then as
 $ cc -c foo.s              # as
+$ cc foo.p2c               # ccom, as, then ld with -lccom
 $ cc -o hello hello.s      # as, then ld: /lib/crt0.o, the objects, -lc -lruntime
 $ ./hello
 ```
@@ -215,8 +228,8 @@ own with its own tools, against its own C library, and runs the result.
 
 ### The demo on the image
 
-The image ships one source file, [hello.S](hello.S), as **`/home/guest/hello.S`** — the thing
-to point `cc` at:
+The image ships [hello.p2c](hello.p2c), which `kernel/test/multi` compiles and runs, and
+[hello.S](hello.S), both in **`/home/guest`** — the things to point `cc` at:
 
 ```
 $ cc hello.S
@@ -340,7 +353,7 @@ Three things the harness does, each for a reason worth knowing:
   correctness requirement rather than a convenience.** `b6sim` resolves an `exec` on the *host*
   filesystem, and `/usr/bin/cc`'s search path is `/usr/bin` — so an unpinned run would hand the
   fixture to the build machine's own assembler. [cmd/sim/session.cpp](../sim/session.cpp) carries
-  the six names on `ENV_WHITELIST` for exactly this; `cmd/sh`'s harness meets the same hazard
+  the seven names on `ENV_WHITELIST` for exactly this; `cmd/sh`'s harness meets the same hazard
   with `PATH` and answers it by copying `./echo` in beside the script.
 * **Every link is `-nostdlib`, with `crt0.o`, `-L` and the two `-l`s named by hand.** The
   implicit search is the one thing that cannot be compared: the native driver looks in `/lib`,
@@ -367,6 +380,9 @@ preference: the tree lives on a case-insensitive filesystem, where `agree.S` and
 one file. `cc`'s own `same_file()` guard exists for the same reason.
 
 ### …and the one test that had to be a boot
+
+**`kernel/test/toolchain` is gone**, and what follows describes it as it was. `kernel/test/multi` now
+asks the part that matters, `cc`'s own search: it runs `cc /home/guest/hello.p2c && ./a.out`.
 
 Everything above pins the sub-tools, which is the right way to compare two drivers and is
 exactly what leaves **`cc`'s own search unasserted** — and with it `/lib` and `/usr/include`,

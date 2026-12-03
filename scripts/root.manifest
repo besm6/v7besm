@@ -32,8 +32,14 @@ group 3
 
 # ---- /home -----------------------------------------------------------------------
 
-file /home/guest/hello.S # cc(1) demo source, the only source file on this disk
+file /home/guest/hello.S # cc(1) demo source, in assembler
 source ../../rootfs/home/guest/hello.S
+mode 0644
+owner 7
+group 3
+
+file /home/guest/hello.p2c # and in P2C
+source ../../rootfs/home/guest/hello.p2c
 mode 0644
 owner 7
 group 3

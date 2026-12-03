@@ -64,7 +64,7 @@ cannot guard, and both bind in practice: **no struct may exceed 4,096 words** (a
 stack**, where a long function costs 1.5–2 words per source line before any array.
 `cmd/README.md` §6 is the account.
 
-**The root image has 868 free blocks of 2000**, the `/usr` pack 1,138 and the test pack 1,686.
+**The root image has 867 free blocks of 2000**, the `/usr` pack 1,137 and the test pack 1,686.
 **Take the number from a build** — `b6fsutil` prints it on every image — rather than from this
 sentence, which has drifted before. Which disk you are spending depends on the `DEST`: a
 `usr/…` path costs the `/usr` pack, everything else the root. Budget more than the program: a directory it needs is a
@@ -88,7 +88,7 @@ sees none of it**, and the program links, passes every check and dies in `malloc
 `b6ccom` (`ccom.cc`, a host tool) and `/usr/bin/ccom` (its own five `.p2c` units, built by `native.sh`
 and not by `b6_prog()`) compile P2C, a C dialect, to `as` text for this C ABI, and must write the same
 text byte for byte: **change both or neither** (ctest `ccom_self`; label `ccom` for the rest). Programs
-link with `/lib/libccom.a` before `-lc`. It is not C yet: names are eight characters, case-folded.
+link with `/lib/libccom.a` before `-lc`; `cc x.p2c` does all of it, on either machine. It is not C yet: names are eight characters, case-folded.
 
 **Bulk I/O moves a word, not a byte**: six chars pack big-endian into a 48-bit word and a word
 on disk is six big-endian bytes, the same bit pattern, so where a stdio cursor sits on a word
@@ -110,7 +110,7 @@ having no `O_CREAT` and no `O_EXCL`.
 
 `build/rootfs/` is staged only, never installed, and also carries
 `/lib/{crt0.o,libc.a,libruntime.a,libccom.a}`, `/usr/include` and `/usr/man` through the top-level
-`CMakeLists.txt`'s `B6_STAGE_*` lists (`/usr/man` is 205 pages). **`scripts/root.manifest`**
+`CMakeLists.txt`'s `B6_STAGE_*` lists (`/usr/man` is 206 pages). **`scripts/root.manifest`**
 describes the root image; paths resolve against `b6fsutil`'s working directory
 (`build/kernel/test`), and modes (seven setuid) and the hard links (`/bin/[` → `/bin/test`,
 `/bin/less` → `/bin/more`) live there rather than in the staging tree.
@@ -195,7 +195,8 @@ copy.
   still reaches a shell prompt; `multi`, which types `^D` at that prompt and goes on into
   multi-user mode — `/etc/rc` and the `/etc/update` daemon it leaves running, a getty per line
   of `/etc/ttys`, `crypt(3)`, and root on `/dev/console` with guest on `/dev/tty1` at the same
-  instant, plus the `/etc/rc` `fsck` of the `/usr` pack and the `mount` that follows it; and
+  instant, plus the `/etc/rc` `fsck` of the `/usr` pack and the `mount` that follows it, and `cc` compiling,
+  linking and running `/home/guest/hello.p2c`; and
   `core`, which mounts the test pack and runs `/mnt/test/coret`. `multi` is also the worked example for typing at the
   guest and for driving the second Consul, which needs the host program
   `kernel/test/ttyhost.c`. When a README claims `fsck` repairing a pack, the swapper under

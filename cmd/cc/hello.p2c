@@ -1,0 +1,14 @@
+// The second demo for cc(1), beside hello.S: P2C, the one language above the
+// assembler that this machine compiles for itself.  See ccom(1).
+//
+//      cc hello.p2c
+//      ./a.out
+//
+int fib(int n) {
+    return n < 2 ? n : fib(n-1) + fib(n-2);
+}
+
+int main(int argc, char **argv) {
+    printf("Hello from P2C! fib(15) = %d\n", fib(15));
+    return 0;
+}

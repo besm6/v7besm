@@ -2,7 +2,7 @@
 # Two ccs built from one source must drive the chain the same way, byte for byte.
 # Task C9e, ../../README.md.  Invoked by ctest as:
 #
-#	run-cc-test.sh HOSTCC SIM PROG HOSTCPP HOSTAS HOSTLD ROOTFS LIBCDIR RTDIR SRCDIR NAME KIND
+#	run-cc-test.sh HOSTCC SIM PROG HOSTCPP HOSTAS HOSTLD ROOTFS LIBCDIR RTDIR SRCDIR HOSTCCOM CCOMDIR NAME KIND
 #
 # HOSTCC is the freshly built host tool (build/cmd/cc/b6cc -- NOT an installed one,
 # which would be a different version of the same source and would make this test say
@@ -19,7 +19,7 @@
 # convenience but a correctness requirement.  b6sim resolves an exec on the HOST
 # filesystem, and /usr/bin/cc's search path is /usr/bin -- so an unpinned run would
 # hand the fixture to the build machine's own assembler.  cmd/sim/session.cpp carries
-# the six names on ENV_WHITELIST for exactly this, and cmd/sh/test/run-sh-test.sh meets
+# the seven names on ENV_WHITELIST for exactly this, and cmd/sh/test/run-sh-test.sh meets
 # the same hazard with PATH.  The host side is pinned for the ordinary reason: the
 # installed b6cpp/b6as/b6ld are a different build of the same sources.
 #
@@ -58,8 +58,10 @@ libcdir=$8
 rtdir=$9
 shift 9
 srcdir=$1
-name=$2
-kind=$3
+hostccom=$2
+ccomdir=$3
+name=$4
+kind=$5
 
 rm -rf "$name.dir"
 mkdir "$name.dir"
@@ -70,13 +72,13 @@ cd "$name.dir"
 # twice.
 run_host()
 {
-    B6CPP="$hostcpp" B6AS="$hostas" B6LD="$hostld" "$hostcc" "$@"
+    B6CPP="$hostcpp" B6AS="$hostas" B6LD="$hostld" B6CCOM="$hostccom" "$hostcc" "$@"
 }
 
 run_native()
 {
     env -i B6CPP="$rootfs/usr/bin/cpp" B6AS="$rootfs/usr/bin/as" \
-           B6LD="$rootfs/usr/bin/ld" "$sim" "$prog" "$@"
+           B6LD="$rootfs/usr/bin/ld" B6CCOM="$rootfs/usr/bin/ccom" "$sim" "$prog" "$@"
 }
 
 # The fixtures, one copy per side.  cp -p rather than cp for the habit cmd/ar's
@@ -84,7 +86,7 @@ run_native()
 # that did would be a silent difference.
 for d in host native; do
     mkdir $d $d/inc
-    cp -p "$srcdir/agree.s" "$srcdir/preasm.S" $d/
+    cp -p "$srcdir/agree.s" "$srcdir/preasm.S" "$srcdir/../../hello.p2c" $d/
     cp -p "$srcdir/inc/extra.h" $d/inc/
 done
 
@@ -105,6 +107,9 @@ scenario()
               $run -c preasm.S
               $run -nostdlib -o X "$libcdir/crt0.o" agree.o \
                    -L "$libcdir" -L "$rtdir" -lc -lruntime ;;
+    p2c)      $run -S hello.p2c
+              $run -nostdlib -o X "$libcdir/crt0.o" hello.p2c \
+                   -L "$ccomdir" -L "$libcdir" -L "$rtdir" -lccom -lc -lruntime ;;
     *)        echo "run-cc-test.sh: no scenario for $name" >&2; exit 2 ;;
     esac
 }

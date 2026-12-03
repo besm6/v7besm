@@ -29,7 +29,8 @@ function(cc_agree name kind)
                 $<TARGET_FILE:b6cc> ${B6SIM} ${B6_ROOTFS}/usr/bin/cc
                 $<TARGET_FILE:b6cpp> $<TARGET_FILE:b6as> $<TARGET_FILE:b6ld>
                 ${B6_ROOTFS} ${B6_LIBC_DIR} ${B6LIBDIR}
-                ${CMAKE_CURRENT_SOURCE_DIR} ${name} ${kind})
+                ${CMAKE_CURRENT_SOURCE_DIR} $<TARGET_FILE:b6ccom>
+                ${CMAKE_BINARY_DIR}/cmd/ccom/lib ${name} ${kind})
     set_tests_properties(rootfs_cc_${name} PROPERTIES LABELS rootfs)
 endfunction()
 
@@ -39,11 +40,12 @@ cc_agree(cpp      "X.i")            # -E: the stage that stops first
 cc_agree(defines  "X.i")            # -D and -I in their SEPARATED form, which cc folds
 cc_agree(link     "X")              # the link: crt0, the objects, the flag order
 cc_agree(multi    "agree.o preasm.o X") # two compiles with no -o, then a link of one
+cc_agree(p2c      "hello.s hello.o X")  # a .p2c: ccom, as, ld
 
 # ctest does not build.  The staged program comes along through b6_progtest below,
 # but the host tools and the crt0.o the link cases name are this file's business.
 if(TARGET build_tests)
-    add_dependencies(build_tests b6cc b6cpp b6as b6ld b6prog_cc libc)
+    add_dependencies(build_tests b6cc b6cpp b6as b6ld b6ccom b6prog_cc b6prog_ccom libc libccom)
 endif()
 
 # The behavioural cases.  Every argument is a RELATIVE name and every message prints

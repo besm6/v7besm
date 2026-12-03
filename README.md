@@ -100,7 +100,7 @@ multi-user. `make web` assembles it into
   system-inspection set (`ps`, `vmstat`, `iostat`, `dmesg`), and the toolchain above.
 - **Two daemons and the jobs they run.** `update` flushes the buffer cache, `cron` reads
   `/usr/lib/crontab`, and `at` queues a one-off job for `atrun` to pick up.
-- **The manual, on the disk.** All 205 pages are staged as `/usr/man/man<N>/`; `man` finds one,
+- **The manual, on the disk.** All 206 pages are staged as `/usr/man/man<N>/`; `man` finds one,
   `manview` formats it and `more` pages the output.
 - **The C library.** libc, libm, libtermcap and libcurses, cross-built and tested under a
   user-level simulator on the host.

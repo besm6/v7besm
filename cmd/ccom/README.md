@@ -213,6 +213,11 @@ error texts (550) and hoisting routines out of `programme`.
 The stack, a separate 4,096 words, reaches 2,075 while compiling `work` (`test/stack.sh`), and about the
 same for twenty nested parentheses. `test/frames.py` lists the frames and the recursive cycles.
 
+## The driver
+
+`cc x.p2c`, here and on the machine, is `ccom`, `as` and `ld` with `-lccom` ([../cc/README.md](../cc/README.md)).
+`kernel/test/multi` does it inside Unix, with nothing pinned. The manual page is `ccom(1)`.
+
 ## Names
 
 A name is eight characters of six bits, which is enough for a word to hold it and for a comparison

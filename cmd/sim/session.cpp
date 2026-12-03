@@ -27,9 +27,9 @@
 // on the host filesystem, so rewriting PATH would hide the very directory the
 // program under test was just built into.
 //
-// THE SIX B6* NAMES ARE HERE FOR ONE PROGRAM, and for the sharp end of the same
+// THE SEVEN B6* NAMES ARE HERE FOR ONE PROGRAM, and for the sharp end of the same
 // fact.  /usr/bin/cc (task C9e) looks its sub-tools up at ABSOLUTE paths --
-// /usr/bin/cpp, /usr/bin/as, /usr/bin/ld -- and under b6sim those resolve on the
+// /usr/bin/cpp, /usr/bin/ccom, /usr/bin/as -- and under b6sim those resolve on the
 // BUILD MACHINE, where /usr/bin/as is very likely a real assembler for some other
 // architecture.  The per-tool overrides are the driver's own answer to that and
 // are checked ahead of the search, so a test points them at the staged BESM-6
@@ -54,6 +54,7 @@ static const char *const ENV_WHITELIST[] = {
     "USER",  "LOGNAME", "TMPDIR",   "EDITOR",    "PAGER", "MANPATH",
     "MAKEFLAGS", "LINES",   "COLUMNS",
     "B6CPP", "B6PARSE", "B6LOWER",  "B6CODEGEN", "B6AS",  "B6LD",
+    "B6CCOM",
     "B6YACCPAR", "B6LEXFORM",
 };
 

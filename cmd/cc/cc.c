@@ -11,7 +11,12 @@
 //     b6as    assemble      .s  -> .o
 //     b6ld    link          .o  -> a.out
 //
-// Input files are dispatched by suffix: .c runs the full pipeline, .S is
+// and P2C through a compiler of one pass, which the machine has too:
+//
+//     b6ccom  compile       .p2c-> .s
+//
+// Input files are dispatched by suffix: .c runs the full pipeline, .p2c is
+// compiled by ccom and assembled, .S is
 // preprocessed assembly (cpp -> as), .s is assembled directly, and .o is passed
 // straight to the linker.
 //
@@ -118,6 +123,8 @@ static struct vec ldflags;   // -L/-l pass-throughs for the linker
 static struct vec tmpfiles;  // temp files to unlink on exit
 static struct vec owned;     // heap-allocated file names to free on exit
 
+static bool linked_p2c;  // a .p2c was compiled: the link needs -lccom
+
 static int errflag;  // set nonzero on any failure; becomes the exit status
 
 //
@@ -188,6 +195,15 @@ static char suffix_of(const char *name)
     if (!dot || strchr(dot, '/'))
         return 0;
     return dot[1] ? dot[1] : 0;
+}
+
+//
+// True if `name` ends in .p2c, which suffix_of() cannot tell from .p.
+//
+static bool is_p2c(const char *name)
+{
+    size_t n = strlen(name);
+    return n > 4 && strcmp(name + n - 4, ".p2c") == 0;
 }
 
 //
@@ -607,6 +623,28 @@ static int compile_one(const char *src)
         return rc;
     }
 
+    // P2C: ccom -> as.  There is no preprocessor, so -E leaves it alone.
+    if (is_p2c(src)) {
+        if (opt_E)
+            return 0;
+        if (codegen_dialect) {
+            error("%s: P2C compiles to .s only", src);
+            return 1;
+        }
+        const char *sfile =
+            opt_S ? own(outfile ? strdup(outfile) : replace_suffix(src, "s")) : make_temp("s");
+        if (run_pass("B6CCOM", TOOL("ccom"), src, sfile) != 0)
+            return 1;
+        if (opt_S)
+            return 0;
+
+        char *obj = own(outfile && opt_c ? strdup(outfile) : replace_suffix(src, "o"));
+        int rc = run_as(sfile, obj);
+        vec_push(&objects, obj);
+        linked_p2c = true;
+        return rc;
+    }
+
     if (suf != 'c') {
         error("don't know how to compile %s", src);
         return 1;
@@ -622,7 +660,7 @@ static int compile_one(const char *src)
     // were the answer.  README.md, "It cannot compile C", has the whole of it.
     if (!opt_E) {
         error("%s: cannot compile C on this machine -- the parse, lower and codegen "
-              "passes are not here.  -E works, and so do .s, .S and .o inputs.",
+              "passes are not here.  -E works, and so do .p2c, .s, .S and .o inputs.",
               src);
         return 1;
     }
@@ -676,7 +714,8 @@ static int compile_one(const char *src)
 // Unless -nostdlib is given, the crt0 startup object (which provides the
 // _start entry point) is located in the standard library directories and
 // linked first; a missing crt0.o is a fatal error.  Two implicit archives
-// close the line, ours then the compiler's.  See README.md, "Linking".
+// close the line, ours then the compiler's, and libccom.a goes before them if
+// there was any P2C to compile.  See README.md, "Linking".
 // Returns 0 on success.
 //
 static int link_objects(void)
@@ -725,7 +764,10 @@ static int link_objects(void)
     // -nostdlib asked for a freestanding link.  libruntime.a is LAST, and the
     // order is not cosmetic: b6ld scans an archive once, in order, and libc
     // calls the b$* helpers while no helper calls back into libc.
+    // libccom.a comes before both, and only for P2C: its setjmp replaces libc's.
     if (!opt_nostdlib) {
+        if (linked_p2c)
+            vec_push(&av, "-lccom");
         vec_push(&av, "-lc");
         vec_push(&av, "-lruntime");
     }
@@ -758,7 +800,7 @@ static void usage(void)
     printf("    -lname          Link against library libname (for the linker)\n");
     printf("    -nostdlib       Do not use the standard library dirs, crt0.o, -lc or -lruntime\n");
     printf("    -nostdinc       Do not add the standard system include directory\n");
-    printf("Inputs are dispatched by suffix: .c (compile), "
+    printf("Inputs are dispatched by suffix: .c, .p2c (compile), "
            ".S (preprocess + assemble), .s (assemble), .o (link).\n");
     exit(1);
 }

@@ -14,6 +14,7 @@
 
 #include <fcntl.h>
 #include <spawn.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -124,6 +125,7 @@ protected:
         ASSERT_EQ(setenv("B6CPP", B6CPP_PATH, 1), 0);
         ASSERT_EQ(setenv("B6AS", B6AS_PATH, 1), 0);
         ASSERT_EQ(setenv("B6LD", B6LD_PATH, 1), 0);
+        ASSERT_EQ(setenv("B6CCOM", B6CCOM_PATH, 1), 0);
     }
 
     void TearDown() override
@@ -356,6 +358,43 @@ TEST_F(CcDriver, LinkNostdlib)
     EXPECT_EQ(text.find(" -lc "), std::string::npos) << text;
     EXPECT_EQ(text.find(" -lruntime "), std::string::npos) << text;
     EXPECT_EQ(text.find("crt0.o"), std::string::npos) << text;
+}
+
+// P2C: ccom -> as -> ld, and -lccom on the link line only when there is P2C.
+// The linker is /bin/echo, the line being all that is looked at.
+TEST_F(CcDriver, CompileP2c)
+{
+    // A home of our own, so that the driver finds a crt0.o whatever is installed.
+    std::string lib = dir;
+    for (const char *sub : { "/.local", "/share", "/besm6", "/lib" })
+        ASSERT_EQ(mkdir((lib += sub).c_str(), 0755), 0);
+    std::ofstream(lib + "/crt0.o") << "x";
+    setenv("HOME", dir.c_str(), 1);
+
+    WriteSource("x.p2c", "int main() { return 0; }\n");
+    WriteSource("y.s", "        xta 0\n");
+
+    std::string log = dir + "/v.log";
+    setenv("B6LD", "/bin/echo", 1);
+    ASSERT_EQ(RunProcess({ B6CC_COMMAND, dir + "/x.p2c" }, log), 0);
+    EXPECT_NE(ReadFile(log).find(" -lccom -lc -lruntime"), std::string::npos) << ReadFile(log);
+    ASSERT_EQ(RunProcess({ B6CC_COMMAND, dir + "/y.s" }, log), 0);
+    EXPECT_EQ(ReadFile(log).find("-lccom"), std::string::npos) << ReadFile(log);
+}
+
+// -S and -c on P2C need nothing installed, and a source error is a failure.
+TEST_F(CcDriver, AssembleP2c)
+{
+    WriteSource("x.p2c", "int main() { return 0; }\n");
+    WriteSource("bad.p2c", "int main() { return nothing; }\n");
+
+    std::string out = dir + "/x.s", obj = dir + "/x.o";
+    ASSERT_EQ(RunProcess({ B6CC_COMMAND, "-S", "-o", out, dir + "/x.p2c" }), 0);
+    EXPECT_NE(ReadFile(out).find("main"), std::string::npos);
+    ASSERT_EQ(RunProcess({ B6CC_COMMAND, "-c", "-o", obj, dir + "/x.p2c" }), 0);
+    EXPECT_FALSE(ReadFile(obj).empty());
+    EXPECT_EQ(RunProcess({ B6CC_COMMAND, "-c", "-o", obj, dir + "/bad.p2c" }), 1);
+    EXPECT_EQ(RunProcess({ B6CC_COMMAND, "-Smadlen", "-o", out, dir + "/x.p2c" }), 1);
 }
 
 } // namespace

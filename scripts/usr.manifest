@@ -85,7 +85,7 @@ file /bin/ranlib        # convert archives to random libraries
 source ../../rootfs/usr/bin/ranlib
 mode 0755
 
-file /bin/cc            # C compiler driver; cannot compile C on this machine
+file /bin/cc            # C compiler driver; compiles P2C but not C on this machine
 source ../../rootfs/usr/bin/cc
 mode 0755
 
@@ -423,6 +423,10 @@ mode 0644
 
 file /man/man1/cat.1
 source ../../rootfs/usr/man/man1/cat.1
+mode 0644
+
+file /man/man1/ccom.1
+source ../../rootfs/usr/man/man1/ccom.1
 mode 0644
 
 file /man/man1/chmod.1

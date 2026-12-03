@@ -48,7 +48,7 @@ file(GLOB KHDRS ${KINC}/*.h ${KINC}/sys/*.h)
 
 b6_prog(cc DEST usr/bin/cc SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/../cc.c)
 
-# ...and the demo program the image ships beside it, ../hello.S, staged into the guest
+# ...and the demo programs the image ships beside it, ../hello.S and ../hello.p2c, staged into the guest
 # account's home exactly as cmd/look stages its dictionary and etc/ its passwd file.  It is
 # NOT compiled here: it is source, and the whole point is that the machine compiles it.
 #
@@ -59,13 +59,16 @@ b6_prog(cc DEST usr/bin/cc SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/../cc.c)
 # under /home; root.manifest is the account.
 #
 # copy_if_different, so an unchanged source does not re-trigger the whole image build.
-add_custom_command(OUTPUT ${B6_ROOTFS}/home/guest/hello.S
-    COMMAND ${CMAKE_COMMAND} -E make_directory ${B6_ROOTFS}/home/guest
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            ${CMAKE_CURRENT_SOURCE_DIR}/../hello.S ${B6_ROOTFS}/home/guest/hello.S
-    DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/../hello.S
-    COMMENT "stage cmd/cc/hello.S" VERBATIM)
-add_custom_target(rootfs_ccdemo ALL DEPENDS ${B6_ROOTFS}/home/guest/hello.S)
+foreach(_f hello.S hello.p2c)
+    add_custom_command(OUTPUT ${B6_ROOTFS}/home/guest/${_f}
+        COMMAND ${CMAKE_COMMAND} -E make_directory ${B6_ROOTFS}/home/guest
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                ${CMAKE_CURRENT_SOURCE_DIR}/../${_f} ${B6_ROOTFS}/home/guest/${_f}
+        DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/../${_f}
+        COMMENT "stage cmd/cc/${_f}" VERBATIM)
+endforeach()
+add_custom_target(rootfs_ccdemo ALL DEPENDS
+    ${B6_ROOTFS}/home/guest/hello.S ${B6_ROOTFS}/home/guest/hello.p2c)
 add_dependencies(rootfs rootfs_ccdemo)
 
 add_subdirectory(test)
