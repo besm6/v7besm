@@ -1,18 +1,15 @@
 /*
- * Assembly-text fork of base.cc (itself the host-native mirror of work.p2c).
- * Same frontend and codegen IR as base; instead of a BESM-6 object module it
- * writes b6as/Unix-style assembly text (see besm6/c-compiler libc/besm6/unix/)
- * to the outfile.  Readable dump, not required to assemble.  Built with
- * `make baseasm`.  Does not participate in the bootstrap; keep base.cc /
- * work.p2c in sync for the real compiler and refresh this file from base.cc
- * when needed.
+ * b6ccom: host cross-compiler, P2C source -> b6as assembly text.
  *
- * The instruction buffer holds formatted text lines (plus a parallel binary
- * half for peephole).  Forward branches get constructed `.LfN` labels at emit
- * time; fixup declares that label at the target instead of patching addresses.
+ * Forked from pas2c-metamorph's baseasm.cc, whose front end and code
+ * generator are base.cc's, the host mirror of work.p2c.  README.md has the
+ * account.
  *
- * Invoked with two arguments, infile and outfile. Infile is the P2C source
- * in ASCII/UTF-8 (read as KOI-8 via unicode_to_koi8); outfile is UTF-8 text.
+ * Usage: b6ccom [-W objfile] infile [outfile]
+ *
+ * infile is ASCII/UTF-8 (read as KOI-8 via unicode_to_koi8), outfile is
+ * assembly text.  -W also writes the Dubna object module, which the tests
+ * compare with the original compiler's.
  */
 #include <cstdio>
 #include <string>
@@ -60,9 +57,10 @@ constexpr int64_t toText(const char (&str)[N])
 FILE * pasinput = stdin;
 int PASINPUT;
 const char *outFileName = "output.s";
+const char *objFileName = NULL;   // -W: also write the Dubna object module
 FILE * asmOut = NULL;
 
-const char * boilerplate = " PASCAL METAMORPH ASM (baseasm) ";
+const char * boilerplate = " BESM-6 C CROSS-COMPILER (b6ccom) ";
 
 const int SYMTAB_LIMIT = 075500;
 // The most formals one routine may have.  Like cases.pairs and declOps this
@@ -139,9 +137,10 @@ const int64_t
 
 const int64_t
     ASN64 = 0360100,
+    ZERO =      04000006,
     ASCII0 =    04000007,
     E1 =        04000010,
-    ZERO =      04000011,
+    INTEXP =    04000011,
     MULTMASK =  04000012,
     MANTISSA =  04000014,
     MINUS1 =    04000017,
@@ -193,6 +192,7 @@ const int64_t
 //  KV1M =      03500000,
     KVLM =      03700000,
 
+    I1 =        04000000,       /* P/1D pointer, for tagging findLit()'s offset */
     I7 =        034000000,      /* frame pointer */
     I8 =        040000000,      /* const pointer */
     I9 =        044000000,      /* temp register */
@@ -1136,6 +1136,11 @@ std::map<int64_t, std::string> asmStaticNames;
 // and suffixes later ones `$1`, `$2`, ... so two `static int x` in different
 // routines do not define the same label.
 std::map<std::string, int> asmStaticNameCount;
+// The routine being flushed, [asmRtnStart, asmRtnEnd).  Only its first word gets
+// a label; its other words are named .L<start>+N, since b6as's symbol table has
+// no room for a label per branch target.  That makes the text's layout a
+// contract: it must assemble word for word into what the compiler counted.
+int64_t asmRtnStart, asmRtnEnd;
 // Disp of SETREG12's destination, captured for gold `.word` placement.
 int64_t lastSetregDisp = 0;
 
@@ -1188,29 +1193,15 @@ int64_t symTab[SYMTAB_LIMIT - 074000 + 1];
 int64_t longSymCnt;
 int64_t longSymTabBase[90];
 int64_t longSyms[90];
-// baseasm: the instruction buffer holds formatted text lines (and a parallel
- // binary half for peephole / rare in-place opcode patches).  Half indices
- // match the old objBuffer packing: even = left half of a word, odd = right.
- // Forward branches carry a constructed label in .fwdLab; fixup declares it
- // at the target instead of patching address fields.
-struct AsmInsn {
-    std::string text;
-    int64_t bin = 0;
-    std::string fwdLab; // non-empty => this half is a forward branch to that label
-};
-static const int ASM_HALF_LIMIT = 2 * (OBJBUF_SIZE + 1);
-AsmInsn asmBuf[ASM_HALF_LIMIT];
-std::map<int64_t, std::vector<std::string>> asmLabsBefore; // halfIdx -> labels
-std::set<int64_t> asmWordLabs; // moduleOffsets that get a .L%o: (aligned / referenced)
-int64_t asmFwdSeq = 0;
-
+// Word 0 is unused; even half indices are left instructions and odd are right.
+int64_t objBuffer[OBJBUF_SIZE+1];
 char koi2text[256];
 std::vector<int64_t> FCST; // file of int64_t; /* last */
 Word constVals[MAXLIT];
 int64_t constNums[MAXLIT];
 int64_t constUses[MAXLIT];
 
-std::vector<int64_t> CHILD; // file of int64_t; /* unused in baseasm */
+std::vector<int64_t> CHILD; // file of int64_t;
 
 static std::string trimTextName(int64_t val)
 {
@@ -1304,20 +1295,6 @@ static void asmEmitDataWords(const std::string &name, bool globl,
     fprintf(asmOut, "    .text\n");
 }
 
-static std::string asmNewFwdLab()
-{
-    char buf[32];
-    snprintf(buf, sizeof buf, ".Lf%ld", (long)++asmFwdSeq);
-    return buf;
-}
-
-static bool asmIsCodeJump(int64_t opBits)
-{
-    return opBits == InsnTemp[UJ] || opBits == InsnTemp[UZA] ||
-           opBits == InsnTemp[U1A] || opBits == InsnTemp[VJM] ||
-           opBits == KVZM || opBits == KVLM;
-}
-
 // Format a 48-bit FCST word as a b6as constant-pool operand: leading 0 for
 // octal (bare ints are decimal), '#' pool operator, and `'` digit groups.
 static std::string asmOctalLit(int64_t val)
@@ -1364,10 +1341,11 @@ static std::string asmAddrName(int64_t addr)
     if (addr >= 040000) {
         char buf[32];
         // Local code labels: leading '.' matches b6as compiler-local convention.
-        // Record that this offset must be declared — references keep the label
-        // alive even when it was not produced by an explicit padToLeft.
-        if (addr < 074000)
-            asmWordLabs.insert(addr);
+        if (asmRtnStart < addr && addr < asmRtnEnd) {
+            snprintf(buf, sizeof buf, ".L%lo+%ld", (unsigned long)asmRtnStart,
+                     (long)(addr - asmRtnStart));
+            return buf;
+        }
         snprintf(buf, sizeof buf, ".L%lo", (unsigned long)addr);
         return buf;
     }
@@ -1379,9 +1357,8 @@ static std::string asmAddrName(int64_t addr)
     return buf;
 }
 
-// Format one half-word.  If addrOverride is non-null, use it as the operand
- // (forward-branch labels) instead of decoding the address field.
-static std::string formatAsmHalf(int64_t insn, const char *addrOverride = NULL)
+// Format one half-word.
+static std::string formatAsmHalf(int64_t insn)
 {
     insn &= halfWord;
     int m = (int)((insn >> 20) & 017);
@@ -1406,9 +1383,14 @@ static std::string formatAsmHalf(int64_t insn, const char *addrOverride = NULL)
     }
     char opbuf[16];
     if (mnem == NULL) {
-        // Raw opcode: b6as $XX form (octal).
-        if (fmt2)
-            snprintf(opbuf, sizeof opbuf, "$%02lo", (unsigned long)((insn >> 15) & 037));
+        // The long branches have no Insn slot of their own.  Anything else is
+        // a raw opcode: b6as spells a long one @NN and a short one $NN.
+        if (opBits == KVZM)
+            snprintf(opbuf, sizeof opbuf, "vzm");
+        else if (opBits == KVLM)
+            snprintf(opbuf, sizeof opbuf, "vlm");
+        else if (fmt2)
+            snprintf(opbuf, sizeof opbuf, "@%02lo", (unsigned long)((insn >> 15) & 037));
         else
             snprintf(opbuf, sizeof opbuf, "$%02lo", (unsigned long)((insn >> 12) & 077));
         mnem = opbuf;
@@ -1417,7 +1399,7 @@ static std::string formatAsmHalf(int64_t insn, const char *addrOverride = NULL)
     char line[160];
     // I8 is the const-pool pointer: a short `8 xta N` (etc.) loads FCST[N].
     // Print the literal as `#octal` and drop the modreg, as in unix/*.s.
-    if (!fmt2 && !addrOverride && m == 8 && addr >= 0 && addr < FcstCnt &&
+    if (!fmt2 && m == 8 && addr >= 0 && addr < FcstCnt &&
         (size_t)addr < FCST.size()) {
         std::string lit = asmOctalLit(FCST[(size_t)addr]);
         snprintf(line, sizeof line, "%3s %s %s", "", mnem, lit.c_str());
@@ -1427,7 +1409,7 @@ static std::string formatAsmHalf(int64_t insn, const char *addrOverride = NULL)
     // Print its name and drop the modreg, matching gold's b6as output
     // (`utc a`), where a named global is an ordinary symbol the linker
     // resolves rather than a register-relative access.
-    if (!fmt2 && !addrOverride && m == 1) {
+    if (!fmt2 && m == 1) {
         auto git = asmGlobalNames.find(addr);
         if (git != asmGlobalNames.end() && !git->second.empty()) {
             snprintf(line, sizeof line, "%3s %s %s", "", mnem, git->second.c_str());
@@ -1437,7 +1419,7 @@ static std::string formatAsmHalf(int64_t insn, const char *addrOverride = NULL)
     // I6 is the module's private-common (CSTA) base: a `static` lives at
     // [M6+offset].  Same treatment as a global, via an unexported .bss
     // label (no .globl).
-    if (!fmt2 && !addrOverride && m == 6) {
+    if (!fmt2 && m == 6) {
         auto sit = asmStaticNames.find(addr);
         if (sit != asmStaticNames.end() && !sit->second.empty()) {
             snprintf(line, sizeof line, "%3s %s %s", "", mnem, sit->second.c_str());
@@ -1445,7 +1427,7 @@ static std::string formatAsmHalf(int64_t insn, const char *addrOverride = NULL)
         }
     }
 
-    std::string a = addrOverride ? std::string(addrOverride) : asmAddrName(addr);
+    std::string a = asmAddrName(addr);
     char reg[8] = "";
     if (m != 0)
         snprintf(reg, sizeof reg, "%d", m);
@@ -1454,25 +1436,6 @@ static std::string formatAsmHalf(int64_t insn, const char *addrOverride = NULL)
     else
         snprintf(line, sizeof line, "%3s %s %s", reg, mnem, a.c_str());
     return line;
-}
-
-static void asmRefreshText(int64_t halfIdx)
-{
-    if (halfIdx < 0 || halfIdx >= ASM_HALF_LIMIT)
-        return;
-    AsmInsn &e = asmBuf[halfIdx];
-    const char *ovr = e.fwdLab.empty() ? NULL : e.fwdLab.c_str();
-    e.text = formatAsmHalf(e.bin, ovr);
-}
-
-static void asmClearBuf()
-{
-    for (int i = 0; i < ASM_HALF_LIMIT; ++i) {
-        asmBuf[i].text.clear();
-        asmBuf[i].bin = 0;
-        asmBuf[i].fwdLab.clear();
-    }
-    asmLabsBefore.clear();
 }
 
 void printAsmHalf(int64_t insn)
@@ -1484,14 +1447,18 @@ void printAsmHalf(int64_t insn)
 
 void printAsmWord(int64_t word)
 {
-    printAsmHalf((word >> 24) & halfWord);
-    printAsmHalf(word & halfWord);
+    int64_t left = (word >> 24) & halfWord, right = word & halfWord;
+    printAsmHalf(left);
+    // b6as fills the right half itself after these, and a filler printed here
+    // would land in the next word.
+    int64_t op = left & 03700000;
+    if (right == KUTC && (op == KVJM || ((left & 02000000) == 0 && op >= 0500000)))
+        return;
+    printAsmHalf(right);
 }
 
-struct PasInfor {
-    int64_t listMode;
-    int64_t startOffset;
-} PASINFOR;
+
+int64_t listMode = 0;
 
 static const char *koi2utf[64] = {
     "ю","а","б","ц","д","е","ф","г","х","и","й","к","л","м","н","о",
@@ -1557,23 +1524,20 @@ void defExtern()
     IdentRecPtr idRec;
 
     aligned.ii = leftAlign(curIdent);
-    if (curIdent == toText("*INPUT*") || curIdent == toText("*OUTPUT*")) {
+    if (curIdent == toText("STDIN") || curIdent == toText("STDOUT")) {
         idRec = besm6_alloc_record<IdentRec>(offsetof(IdentRec, szIdent));
         idRec->id = curIdent;
         idRec->pck.offset = 0;
-        /* An FCB is 30 opaque words.  Its size is all the compiler needs
-           of the type -- that is how put/get/reset/rewrite and write's
-           leading file argument recognize a file -- and no operator
-           applies to it, so it is a void of 30 words. */
-        idRec->typ.word = 0;
-        idRec->typ.setRep(NULL);        // ord(NULL) == 0, as in work.p2c
-        idRec->typ.p.psize = 30;
+        // An FCB is 30 words; int[30] gives it the same shape as an
+        // ordinary array formal (fgetc(int fcb[30])), so it decays to a
+        // pointer at any call site instead of needing an explicit &.
+        idRec->typ = makeArrayType(30, IntegerType, false);
         idRec->pck.cl = VARID;
         idRec->list() = NULL;
         curVal = aligned;
         idRec->value() = allocExtSymbol(047000000 | 30);
         addToHashTab(idRec);
-        if (curIdent == toText("*INPUT*"))
+        if (curIdent == toText("STDIN"))
             inputFile = idRec;
         else
             outputFile = idRec;
@@ -1594,7 +1558,7 @@ void defExtern()
     curExternFile->line = line;
     curExternFile->offset = aligned.ii;
     if (line) {
-        if (curIdent == toText("*OUTPUT*"))
+        if (curIdent == toText("STDOUT"))
             fileForOutput = curExternFile;
         else
             fileForInput = curExternFile;
@@ -2068,86 +2032,27 @@ ExprPtr bldIncDec(ExprPtr lval, bool isInc, bool isPost)
 
 void addToHashTab(IdentRecPtr arg)
 {
-    int bucket = (arg->id % 65535) % 128;
-    arg->pck.nidx = ord(symHash[bucket]);
-    symHash[bucket] = arg;
+    int hbucket = (arg->id % 65535) % 128;
+    arg->pck.nidx = ord(symHash[hbucket]);
+    symHash[hbucket] = arg;
 }
 
 void error(int64_t errNo);
 
 int64_t getObjHalf(int64_t idx)
 {
-    if (idx < 0 || idx >= ASM_HALF_LIMIT)
-        return 0;
-    return asmBuf[idx].bin & halfWord;
+    int64_t word = objBuffer[idx >> 1];
+    return (idx & 1) ? word & halfWord : (word >> 24) & halfWord;
 }
 
 void setObjHalf(int64_t idx, int64_t insn)
 {
-    if (idx < 0 || idx >= ASM_HALF_LIMIT)
-        return;
-    asmBuf[idx].bin = insn & halfWord;
-    // In-place opcode patches (besm, frame size) drop any forward label:
-    // the address field is no longer a chain link.
-    asmBuf[idx].fwdLab.clear();
-    asmRefreshText(idx);
-}
-
-// Resolve the operand text for a code-jump half.  addr==0 starts a forward
-// chain; a small addr that already carries .fwdLab continues one; a small
-// addr naming another half is a jump to that half's location (label there).
-static std::string asmResolveJumpOperand(int64_t halfIdx, int64_t addr)
-{
-    if (addr == 0) {
-        std::string lab = asmNewFwdLab();
-        asmBuf[halfIdx].fwdLab = lab;
-        return lab;
-    }
-    if (addr < 040000 && addr < halfIdx && addr >= 2) {
-        if (!asmBuf[addr].fwdLab.empty()) {
-            asmBuf[halfIdx].fwdLab = asmBuf[addr].fwdLab;
-            return asmBuf[addr].fwdLab;
-        }
-        // Jump to the location of an already-emitted half: put a label on it.
-        if (asmLabsBefore[addr].empty()) {
-            std::string lab = asmNewFwdLab();
-            asmLabsBefore[addr].push_back(lab);
-            asmBuf[halfIdx].fwdLab = lab;
-            return lab;
-        }
-        asmBuf[halfIdx].fwdLab = asmLabsBefore[addr][0];
-        return asmLabsBefore[addr][0];
-    }
-    return asmAddrName(addr);
-}
-
-static void asmStoreHalf(int64_t idx, int64_t insn)
-{
-    asmBuf[idx].bin = insn & halfWord;
-    asmBuf[idx].fwdLab.clear();
-    int64_t opBits = insn & ~077777;
-    int64_t addr = insn & 077777;
-    if (asmIsCodeJump(opBits) &&
-        (addr == 0 || (addr < 040000 && addr < idx))) {
-        std::string lab = asmResolveJumpOperand(idx, addr);
-        asmBuf[idx].text = formatAsmHalf(asmBuf[idx].bin, lab.c_str());
-        return;
-    }
-    // Non-jumps (e.g. VTM after VJM/UJ fusion) may still carry a half-index
-    // that names a forward label — show that label, not a raw decimal.
-    if (addr >= 2 && addr < 040000 && addr < ASM_HALF_LIMIT) {
-        if (!asmBuf[addr].fwdLab.empty()) {
-            asmBuf[idx].text =
-                formatAsmHalf(asmBuf[idx].bin, asmBuf[addr].fwdLab.c_str());
-            return;
-        }
-        if (!asmLabsBefore[addr].empty()) {
-            asmBuf[idx].text = formatAsmHalf(
-                asmBuf[idx].bin, asmLabsBefore[addr][0].c_str());
-            return;
-        }
-    }
-    asmRefreshText(idx);
+    int64_t &word = objBuffer[idx >> 1];
+    insn &= halfWord;
+    if (idx & 1)
+        word = (word & ~halfWord) | insn;
+    else
+        word = (word & halfWord) | (insn << 24);
 }
 
 void form1Insn(int64_t arg)
@@ -2172,8 +2077,8 @@ void form1Insn(int64_t arg)
                 prevOpcode = opcode.ii;
                 addr1 = Insn.ii & 077777;
                 addr2 = getObjHalf(pos) & 077777;
-                asmStoreHalf(pos, I13+KVTM+addr1);
-                asmStoreHalf(pos+1, KUJ+addr2);
+                setObjHalf(pos, I13+KVTM+addr1);
+                setObjHalf(pos+1, KUJ+addr2);
                 return;
             }
         }
@@ -2192,13 +2097,7 @@ void form1Insn(int64_t arg)
     }
     prevOpcode = opcode.ii;
     prevInsn = Insn;
-    if (objHalfIdx < 0 || objHalfIdx >= ASM_HALF_LIMIT) {
-        error(49); /* errTooManyInsnsInBlock */
-        return;
-    }
-    // Store text (+ binary chain link) into the string buffer.  Code jumps
-    // with a forward/chain address get a constructed label operand.
-    asmStoreHalf(objHalfIdx, Insn.ii);
+    setObjHalf(objHalfIdx, Insn.ii);
     ++objHalfIdx;
     if (not (objHalfIdx & 1)) {
         ++moduleOffset;
@@ -2244,13 +2143,8 @@ void formJump(int64_t & arg)
 
 void padToLeft()
 {
-    // An explicit word alignment: pad the right half with UTC so the next
-    // instruction starts a new word.  Only those sites (and offsets later
-    // referenced as jump targets) get a `.L%o:` label — not every word.
-    if (objHalfIdx & 1) {
+    if (objHalfIdx & 1)
         form1Insn(InsnTemp[UTC]);
-        asmWordLabs.insert(moduleOffset);
-    }
     prevOpcode = -1;
 }
 
@@ -2330,6 +2224,12 @@ void toFCST()
 }
 
 // Lay the buffered string into the constant pool; answer where it starts.
+// Lay the buffered string into the constant pool; answer where it starts.
+// Not tagged with I8: unlike getFCSToffset(), this feeds both prepLoad
+// (wants an I8-tagged value, to load the string's own words) and
+// setAddrTo (wants the raw offset, to fold into its own macro*l4var5z
+// address encoding when taking the string's address) -- callers combine
+// it however each of them needs.
 int64_t strToFCST()
 {
     int64_t start = FcstCnt;
@@ -2473,18 +2373,51 @@ int64_t allocSymtab(int64_t newSym)
     return ret;
 }
 
+/* Mirror of libc/findlit_.madlen's FINDLIT*: search the P/1D runtime
+ * constant block ([M1+6]..[M1+22], see paslib/p_bx.asm) for a value equal
+ * to the argument, returning its offset (6..22) or 0 if none matches.
+ * P1D_VALUES (p1d_values.h) holds the block's actual initialized
+ * contents, read by running a probe under DUBNA (probe1d.sh, a P2C
+ * driver calling a peek1d assembly helper in a loop) rather than
+ * hand-derived from p_bx.asm's ,REAL,/,INT,/,OCT, directives -- nine of
+ * them (offsets 6, 8, 10, 11, 12, 16, 20, 21, 22 -- ZERO, E1, MULTMASK,
+ * MAXREAL, MANTISSA, E15TO1, ALLONES, MSB, E40TO7) were cross-checked
+ * against values independently computed from p_bx.asm and matched
+ * exactly, which is why the remaining eight (two ISO/text slots, and the
+ * REAL/tagged-INTEGER ones this file could not safely hand-derive) are
+ * trusted too. p1d_values.h is transient -- the Makefile regenerates it
+ * via probe1d.sh, not committed. */
+#include "p1d_values.h"
+
+int64_t findLit(int64_t value)
+{
+    for (int64_t i = 0; i < 17; ++i)
+        if (P1D_VALUES[i] == value) return i + 6;
+    return 0;
+}
+
+// Returns an FCST offset with I8 already added in: the result selects M8
+// (the const pointer) on its own, so a caller combining it with an opcode
+// must never add I8 again -- doing so sums two index-register fields
+// (M8+M8=M16, or worse if some other tag is already present) instead of
+// picking one, corrupting the effective address. A value already sitting
+// in the P/1D runtime constant block (findLit) needs no pool entry at
+// all -- it's tagged with I1 (M1, the P/1D pointer) instead.
 int64_t getFCSToffset()
 {
     int64_t ret;
     int64_t offset;
+    int64_t shared;
+    shared = findLit(curVal.ii);
+    if (shared) return shared + I1;
     ret = addCurValToFCST();
     offset = ret;
     if (offset < 2048) {
-        /* empty */
+        ret = offset + I8;
     } else if (offset >= 4096)
         error(204);
     else {
-        ret = allocSymtab(offset + 040000000) - 070000;
+        ret = allocSymtab(offset + 040000000) - 070000 + I8;
     }
     return ret;
 }
@@ -2580,43 +2513,20 @@ int64_t getValueOrAllocSymtab(int64_t value)
             allocSymtab((curVal.ii | 040000000) & halfWord);
 }
 
-// Walk a forward-ref chain and force every member onto one label.
-static std::string asmUnifyChain(int64_t arg, const std::string &forceLab)
-{
-    std::string primary = forceLab;
-    while (arg) {
-        if (arg < 0 || arg >= ASM_HALF_LIMIT)
-            break;
-        if (primary.empty()) {
-            if (!asmBuf[arg].fwdLab.empty())
-                primary = asmBuf[arg].fwdLab;
-            else
-                primary = asmNewFwdLab();
-        }
-        if (asmBuf[arg].fwdLab != primary) {
-            asmBuf[arg].fwdLab = primary;
-            asmBuf[arg].text =
-                formatAsmHalf(asmBuf[arg].bin, primary.c_str());
-        }
-        int64_t next = getObjHalf(arg) & 077777;
-        if (next == 0 || next >= 040000 || next >= arg)
-            break;
-        arg = next;
-    }
-    return primary;
-}
-
 void fixup(int64_t mode, int64_t arg)
 {
     int64_t work, offset;
     if (mode == 0) {
-        // Declare the chain's constructed label here instead of patching
-        // address fields to moduleOffset.
+        int64_t addr, insn;
         padToLeft();
         curVal.ii = moduleOffset;
-        std::string lab = asmUnifyChain(arg, std::string());
-        if (!lab.empty())
-            asmLabsBefore[objHalfIdx].push_back(lab);
+L1:     addr = curVal.ii & 077777;
+        while (arg) {
+            insn = getObjHalf(arg);
+            curVal.ii = insn & 077777;
+            setObjHalf(arg, (insn & ~077777L) | addr);
+            arg = curVal.ii;
+        };
         return;
     } else if (mode == 2) {
         form1Insn(KVTM+I14 + curVal.ii);
@@ -2631,26 +2541,16 @@ void fixup(int64_t mode, int64_t arg)
         work = -mode;
         curVal.ii = arg & 0x1FFFFFFFFFFL;
         arg = getFCSToffset();
-        form3Insn(KATX+SP+1, KSUB+I8 + offset, work);
-        form3Insn(KRSUB+I8 + arg, work, KXTA+SP+1);
+        form3Insn(KATX+SP+1, KSUB+offset, work);
+        form3Insn(KRSUB+arg, work, KXTA+SP+1);
         return;
     } else if (mode == -1) {
         form1Insn(KVTM+I14 + lineCnt);
         formAndAlign(getHelperProc(arg));
         return;
     };
-    // mode is a half-index: retarget the chain to a label at that half.
-    {
-        std::string lab;
-        if (asmLabsBefore[mode].empty()) {
-            lab = asmNewFwdLab();
-            asmLabsBefore[mode].push_back(lab);
-        } else {
-            lab = asmLabsBefore[mode][0];
-        }
-        asmUnifyChain(arg, lab);
-        curVal.ii = mode;
-    }
+    curVal.ii = mode;
+    goto L1;
 } /* fixup */
 
 void prInsn(int insn)
@@ -2695,12 +2595,11 @@ static void kputc(uint8_t c)
 
 void endOfLine()
 {
-    int64_t err, errPos, prevPos, listMode,
+    int64_t err, errPos, prevPos,
     startPos, lastErr;
 
-    listMode = PASINFOR.listMode;
     if ((listMode) or (errsInLine)) {
-        printf(" %05lo%5ld%3ld%c", (lineStartOffset + PASINFOR.startOffset),
+        printf(" %05lo%5ld%3ld%c", (lineStartOffset - 040000),
                lineCnt, lineNesting, commentModeCH);
         startPos = 12;
         do
@@ -2728,14 +2627,8 @@ void endOfLine()
         }
     } /* 1160 */
     if ((listMode == 2) and (moduleOffset != lineStartOffset)) {
-        {
-            int64_t w = (objHalfIdx >> 1) - moduleOffset + lineStartOffset;
-            int64_t word = ((asmBuf[2*w].bin & halfWord) << 24) |
-                           (asmBuf[2*w+1].bin & halfWord);
-            int64_t fin = ((asmBuf[2*((objHalfIdx >> 1)-1)].bin & halfWord) << 24) |
-                          (asmBuf[2*((objHalfIdx >> 1)-1)+1].bin & halfWord);
-            OBPROG(word, fin);
-        }
+        OBPROG(objBuffer[(objHalfIdx >> 1) - moduleOffset + lineStartOffset],
+               objBuffer[(objHalfIdx >> 1)-1]);
     } /* 1174 */
     lineStartOffset = moduleOffset;
     linePos = 0;
@@ -2946,7 +2839,7 @@ parseComment::parseComment()
                 readOptFlag(enableStdInput);
                 break;
             case 'L': case 'l':
-                PASINFOR.listMode = readOptVal(3);
+                listMode = readOptVal(3);
                 break;
             case 'C': case 'c':
                 readOptFlag(checkTypes);
@@ -4128,7 +4021,7 @@ L3556:
                     add2InsnsToBuf(KVTM+I14, KXTA+I14);
                       curVal.ii = 040077777;
                       add2InsnsToBuf(allocSymtab(curVal.ii) + (KXTS+SP),
-                                     KAAX+I8 + curInsn.ii);
+                                     KAAX+curInsn.ii);
                       add2InsnsToBuf(KAEX+SP, KATX+I14);
                 } break;
                 case mcMALLOC:
@@ -4233,10 +4126,8 @@ L3556:
                 } else {
                   l4var213z = false;
                 }
-                curVal.ii = l4var213z;
-                l4var2z = addCurValToFCST();
-                curVal.ii = l4var213z ^ 1;
-                tempInsn.ii = addCurValToFCST() - l4var2z;
+                l4var2z = l4var213z ? E1 : ZERO;
+                tempInsn.ii = (l4var213z ? ZERO : E1) - l4var2z;
                 if (curInsn.ii == 0) {
                     padToLeft();
                     form1Insn(InsnTemp[UZA] + moduleOffset + 1);
@@ -4249,7 +4140,7 @@ L3556:
                         error(211);
                     fixup(0, l4inl7z->code);
                 }
-                form1Insn(KXTA+I8 + l4var2z);
+                form1Insn(KXTA + l4var2z);
                 continue;
             }; /* 4230 */
             if (curInsn.ii >= 2*macro) {
@@ -4344,13 +4235,13 @@ void genSliceExtract()
 //      }
         if (ends != 48) {
             curVal.ii = MASK48 >> (48 - wd);
-            addToInsnList(KAAX+I8 + getFCSToffset());
+            addToInsnList(KAAX+getFCSToffset());
         }
     } else {
         if (ends != 48)
             addToInsnList(ASN64-48 + ends);
         curVal.ii = shl48(MASK48, 48 - wd);
-        addToInsnList(KAAX+I8 + getFCSToffset());
+        addToInsnList(KAAX+getFCSToffset());
     }
     insnList->st = stWORD;
 } /* genSliceExtract */
@@ -4368,9 +4259,11 @@ void prepLoad()
     switch (insnList->ilm) {
         case ilCONST: {
             curVal.ii = insnList->payload.ii;
-            if (typeSize(valueType) == 1)
-                curVal.ii = getFCSToffset();
-            addToInsnList(constRegTemplate + curInsnTemplate + curVal.ii);
+            if (typeSize(valueType) == 1) {
+                addToInsnList(curInsnTemplate + getFCSToffset());
+            } else {
+                addToInsnList(constRegTemplate + curInsnTemplate + curVal.ii);
+            }
         } break;
         case ilLVAL: {
             helper = insnList->addrmd;
@@ -5208,7 +5101,7 @@ void genGetElt()
                     prepLoad();
                     if (l5var7z) {
                         curVal.ii = (0 - l5var7z) & INT41_MASK;
-                        addToInsnList(KADD+I8 + getFCSToffset());
+                        addToInsnList(KADD+getFCSToffset());
                         insnList->tail->mode = 1;
                     }
                     l5var24z = has(insnCopy.regsused, 0);
@@ -5936,7 +5829,7 @@ L7567:
                             /* what is left over a power of two is a mask
                                away, and wants no quotient at all */
                             curVal.ii = arg2Val.ii - 1;
-                            addToInsnList(KAAX+I8 + getFCSToffset());
+                            addToInsnList(KAAX+getFCSToffset());
                             insnMode = 0;
                             break;
                         }
@@ -5946,7 +5839,7 @@ L7567:
                     }
                     if (recip != 1) {
                         curVal.ii = recip | Bits(0);
-                        addToInsnList(KMUL+I8 + getFCSToffset());
+                        addToInsnList(KMUL+getFCSToffset());
                     }
                     addToInsnList(ASN64 + 47 - minel(arg2Val.ii));
                     if (curOP == IMODOP) {
@@ -5954,7 +5847,7 @@ L7567:
                            times the divisor */
                         insnList->tail->mode = 1;
                         curVal.ii = arg2Val.ii | Bits(0);
-                        addToInsnList(KMUL+I8 + getFCSToffset());
+                        addToInsnList(KMUL+getFCSToffset());
                         addToInsnList(KYTA+64);
                         addToInsnList(KRSUB+SP);
                     }
@@ -6113,7 +6006,7 @@ L10122:
             } else {
                 prepLoad();
                 if (curOP == TOREAL) {
-                    addToInsnList(KAOX+ZERO);
+                    addToInsnList(KAOX+INTEXP);
                     addToInsnList(InsnTemp[AVX]);
                     insnMode = 3;
                     goto L10122;
@@ -6526,7 +6419,7 @@ TPtr makeArrayType(int64_t asize, TPtr elem, bool makePacked)
         sizeVal = asize * typeSize(elem);
         curVal.ii = typeSize(elem);
         curVal.ii = (curVal.ii & BitRange(7,47)) | Bits(0);
-        perwordVal = KMUL+ I8 + getFCSToffset();
+        perwordVal = KMUL+ getFCSToffset();
     }
     arrayType.setRep(besm6_alloc_record<Types>(offsetof(Types, szArray)));
     arrayType.rep()->asize = asize;
@@ -6710,9 +6603,9 @@ void readDeclaratorCore(std::vector<DclOp> & ops, Declarator & d)
     } else if (SY == IDENT) {
         d.name = curIdent;
         d.bucket = bucket;
-        d.wasDefined = isDefined /* ||
+        d.wasDefined = isDefined ||
             (lookupMode == lookDef &&
-             (curIdent == toText("*INPUT*") || curIdent == toText("*OUTPUT*"))) */;
+             (curIdent == toText("STDIN") || curIdent == toText("STDOUT")));
         d.foundRec = hashTravPtr;
         inSymbol();
     } else if (nameOptional and has(Bits(RPAREN, COMMA, LBRACK), SY)) {
@@ -7006,7 +6899,7 @@ L11523:         curSlot = &cases.pairs[pairIdx];
     fld->pck.offset = cases.size;
     cases.size = cases.size + typeSize(fldType);
 L11622:
-    if (PASINFOR.listMode == 3) {
+    if (listMode == 3) {
         printf("%16c", ' ');
         if (fld->fpk.pckfield)
             printf("PACKED");
@@ -7153,7 +7046,7 @@ L12247:
         curType.setRep(
             besm6_alloc_record<Types>(offsetof(Types, szScalar)));
         while (SY == IDENT) {
-            if (isDefined || curIdent == toText("*INPUT*") || curIdent == toText("*OUTPUT*"))
+            if (isDefined || curIdent == toText("STDIN") || curIdent == toText("STDOUT"))
                 error(errIdentAlreadyDefined);
             enumName = curIdent;
             enumBucket = bucket;
@@ -7394,18 +7287,18 @@ void fopenFile(IdentRecPtr fileSym, ExtFileRec * extFileP)
     }
     form1Insn(KVTM+I14 + fileAddr);
     form1Insn(KITS+14);
-    // The only files opened this way are *INPUT* and *OUTPUT*
+    // The only files opened this way are STDIN and STDOUT
     // with known characteristics (1 word, 8 bits).
     curVal.ii = fileBufSize * 010000000000L + 0100010;
-    form1Insn(KXTS+I8 + getFCSToffset());
+    form1Insn(KXTS+getFCSToffset());
     if (extFileP == NULL) {
         form1Insn(KXTS);
     } else {
         curVal.ii = extFileP->location;
         if (curVal.ii == 512)
-            // offset holds a packed file name (e.g. "*OUTPUT*"), not a number.
+            // offset holds a packed file name (e.g. "STDOUT"), not a number.
             curVal.ii = extFileP->offset;
-        form1Insn(KXTS+I8 + getFCSToffset());
+        form1Insn(KXTS+getFCSToffset());
     }
     formAndAlign(getHelperProc(16)); /*"FOPEN"*/
 } /* fopenFile */
@@ -8956,7 +8849,7 @@ L16140:
                 form1Insn(KVZM+I14 + curSwitch.allClauses->offset);
             } else {
                 curVal.ii = (minValue.ii ^ curSwitch.allClauses->value.ii);
-                form2Insn(KAEX + I8 + getFCSToffset(),
+                form2Insn(KAEX + getFCSToffset(),
                           InsnTemp[UZA] + curSwitch.allClauses->offset);
             }
             minValue = curSwitch.allClauses->value;
@@ -9764,45 +9657,24 @@ void parseConstDeclValue(TPtr declared, TPtr &typ, Word &value)
     myrollup(boundary);
 } /* parseConstDeclValue */
 
+// Flush the routine in objBuffer.  fixup() has resolved every forward chain by
+// now, so the text is formatted from finished binary halves.
 void outputObjFile()
 {
-    int64_t idx, nwords, startOff;
-
     padToLeft();
-    // Drain the string buffer.  Forward branches already carry constructed
-    // labels; fixup only declared those labels (asmLabsBefore).
-    nwords = (objHalfIdx >> 1) - 1;
-    if (nwords < 0)
-        nwords = 0;
-    startOff = moduleOffset - nwords;
-    for (idx = 1; idx <= nwords; ++idx) {
-        int64_t left = 2 * idx;
-        int64_t right = left + 1;
-        if (asmOut) {
-            int64_t off = startOff + idx - 1;
-            if (asmWordLabs.count(off)) {
-                auto namedLab = asmSymNames.find(off);
-                if (namedLab != asmSymNames.end() && !namedLab->second.empty())
-                    fprintf(asmOut, "%s:\n", namedLab->second.c_str());
-                else
-                    fprintf(asmOut, ".L%lo:\n", (unsigned long)off);
-            }
-            for (const std::string &lab : asmLabsBefore[left])
-                fprintf(asmOut, "%s:\n", lab.c_str());
-            if (!asmBuf[left].text.empty())
-                fprintf(asmOut, "%s\n", asmBuf[left].text.c_str());
-            for (const std::string &lab : asmLabsBefore[right])
-                fprintf(asmOut, "%s:\n", lab.c_str());
-            if (!asmBuf[right].text.empty())
-                fprintf(asmOut, "%s\n", asmBuf[right].text.c_str());
-        }
+    int64_t nwords = (objHalfIdx >> 1) - 1;
+    asmRtnEnd = moduleOffset;
+    asmRtnStart = moduleOffset - nwords;
+    if (asmOut and nwords > 0) {
+        fprintf(asmOut, ".L%lo:\n", (unsigned long)asmRtnStart);
+        auto named = asmSymNames.find(asmRtnStart);
+        if (named != asmSymNames.end() && !named->second.empty())
+            fprintf(asmOut, "%s:\n", named->second.c_str());
     }
-    if (asmOut) {
-        for (const std::string &lab : asmLabsBefore[objHalfIdx])
-            fprintf(asmOut, "%s:\n", lab.c_str());
+    for (int64_t idx = 1; idx <= nwords; ++idx) {
+        CHILD.push_back(objBuffer[idx]);
+        printAsmWord(objBuffer[idx]);
     }
-    objHalfIdx = 2;
-    asmClearBuf();
     lineStartOffset = moduleOffset;
     prevOpcode = -1;
 }
@@ -9824,9 +9696,7 @@ void defineRoutine(bool bodyBlock = false)
     int64_t &fileExit = programme::super.back()->fileExit;
 
     objHalfIdx = 2;
-    asmClearBuf();
-    // Routine entry is a word boundary that later calls may name as `.L%o`.
-    asmWordLabs.insert(moduleOffset);
+    objBuffer[1] = 0;
     curInsnTemplate = InsnTemp[XTA];
     bool48z = has(procName->flags(), 22);
     if (curProcNesting == 1) {
@@ -9923,10 +9793,7 @@ void defineRoutine(bool bodyBlock = false)
        rebuild the display, so it gets a frame like everything else. */
     if (not bool48z and ((objHalfIdx >> 1) == 2) and (sizeCount == 8) and
         (curProcNesting != 1) and ((usedRegs & BitRange(1,15)) != BitRange(1,15))) {
-        asmStoreHalf(2, KUJ+I13);                       /* 13,UJ, */
-        asmBuf[3].bin = 0;
-        asmBuf[3].fwdLab.clear();
-        asmRefreshText(3);
+        objBuffer[1] = int64_t(KUJ+I13) << 24;          /* 13,UJ, */
         procName->flags() = procName->flags() | Bits(25);
     } else if (curProcNesting != 1 or hasMain) {
         jj = curProcNesting == 1 ? 12 /* C/EF */ : 11; /* C/E */
@@ -10163,9 +10030,9 @@ initScalars::initScalars() :
     lineStartOffset = moduleOffset;
     l3var5z = 1;
     savedIdent.ii = curIdent;
-    curIdent = toText("*OUTPUT*");
+    curIdent = toText("STDOUT");
     defExtern();
-    curIdent = toText("*INPUT*");
+    curIdent = toText("STDIN");
     defExtern();
     curIdent = savedIdent.ii;
     lookupMode = lookUse;
@@ -10715,7 +10582,7 @@ programme::programme(int64_t & l2arg1z, IdentRecPtr const l2idr2z_, bool bodyBlo
             while (moreDecls) {
                 if (externDecl and curProcNesting == 1) {
                     curIdent = d.name;
-                    if (curIdent == toText("*INPUT*") or curIdent == toText("*OUTPUT*"))
+                    if (curIdent == toText("STDIN") or curIdent == toText("STDOUT"))
                         error(errIdentAlreadyDefined);
                     else
                         defExtern();
@@ -10785,7 +10652,7 @@ programme::programme(int64_t & l2arg1z, IdentRecPtr const l2idr2z_, bool bodyBlo
                             asmGlobalNames[curIdRec->value()] = dataName;
                     } else
                         curIdRec->value() = localSize;
-                    if (PASINFOR.listMode == 3) {
+                    if (listMode == 3) {
                         /* 25, not 26: work.p2c writes 'VARIABLE ':26, and
                            the runtime counts the literal's terminator in the
                            padding without printing it, so a width of w comes
@@ -10958,20 +10825,14 @@ programme::programme(int64_t & l2arg1z, IdentRecPtr const l2idr2z_, bool bodyBlo
             //     }
             // }
             if (SY == BEGINSY) {
-                // baseasm: unlike base.cc/work.p2c, a file-scope routine
-                // defaults to exported (flag 22) linkage without writing
-                // `extern` -- convenient for probe sources compiled through
-                // both goldasm.sh and baseasm for comparison, where plain C
-                // already treats every top-level function as externally
-                // visible.  `extern` is still accepted, and still an error
-                // on a nested routine; it just stops being required at
-                // level 2.
-                if (externDecl and curProcNesting != 2) {
-                    error(errBadSymbol);
-                } else if (curProcNesting == 2) {
-                    curIdRec->flags() = curIdRec->flags() | Bits(22);
-                    // if (isFortranEntry)
-                    //     curIdRec->flags() = curIdRec->flags() | curVal.ii;
+                if (externDecl) {
+                    if (curProcNesting != 2)
+                        error(errBadSymbol);
+                    else {
+                        curIdRec->flags() = curIdRec->flags() | Bits(22);
+                        // if (isFortranEntry)
+                        //     curIdRec->flags() = curIdRec->flags() | curVal.ii;
+                    }
                 }
                 if (not hadParens)
                     error(42); /* errNoParamList */
@@ -11221,9 +11082,6 @@ void finalize()
     int64_t idx, cnt;
     int64_t sizes[11];
 
-    // Drain any code still sitting in the string insn buffer.
-    outputObjFile();
-
     sizes[1] = 1;
     sizes[2] = symTabPos - 074000 - 1;
     sizes[5] = longSymCnt;
@@ -11261,13 +11119,45 @@ void finalize()
             }
         }
     }
-    if (PASINFOR.listMode) {
+    // Forming the compact form of the module header.
+    CHILD[7] = sizes[1] | (sizes[2] << 12);
+    CHILD[8] = sizes[5] << 30 | sizes[9] << 15 | sizes[10];
+    CHILD[9] = sizes[8] << 30 | sizes[7] << 15 | sizes[6];
+    /*
+    reset(FCST);
+    while not eof(FCST) do {
+        write(CHILD, FCST@);
+        get(FCST);
+    };
+    */
+    CHILD.insert(CHILD.end(), FCST.begin(), FCST.end());
+    curVal.ii = (symTabPos - 070000L) * 0100000000L;
+    for (cnt = 0; cnt < longSymCnt; ++cnt) {
+        idx = longSymTabBase[cnt] - 074000;
+        symTab[idx] |= curVal.ii & leftAddr;
+        curVal.ii = (curVal.ii + 0100000000L);
+    }
+    symTabPos = symTabPos - 1;
+    for (cnt = 0; cnt <= symTabPos - 074000; ++cnt)
+        CHILD.push_back(symTab[cnt]);
+    for (cnt = 0; cnt < longSymCnt; ++cnt)
+        CHILD.push_back(longSyms[cnt]);
+    if (listMode) {
         printf("%6ld LINES STRUCTURE ", lineCnt - 1);
         for (idx=1; idx <=10; ++idx)
             printf("%ld ", sizes[idx]);
         putchar('\n');
     }
     entryPtTable[entryPtCnt] = 0;
+    // reconstruct-bin-header.py has no other way to learn a module's entry
+    // points (name, offset): the raw object never carries entryPtTable, it
+    // only exists here in memory (the DUBNA-hosted compiler hands its own
+    // copy to the runtime, which the cataloging step reads directly -- see
+    // work.p2c's finalize and pasinfor.entryptr).  Print it so the host
+    // build path has an equivalent channel.
+    printf("ENTRYCNT %ld\n", entryPtCnt);
+    for (idx = 1; idx <= entryPtCnt; ++idx)
+        printf("ENTRYPT %ld %016lo\n", idx, entryPtTable[idx]);
 
 } /* finalize */
 
@@ -11287,7 +11177,7 @@ void usage ()
     printf("    -f- -f+             Compile procedures as Pascal (-f-) or Fortran (-f+)\n");
     printf("    -F                  Sort FCST literals by their unsigned 48-bit values\n");
     printf("    -Hooooo             Set first host heap address in octal (9 zones)\n");
-    printf("    -i                  Enable automatic fopen/fclose for *INPUT*\n");
+    printf("    -i                  Enable automatic fopen/fclose for STDIN\n");
     printf("    -k0 -k1 ... -k23    Heap size in 1024-word chunks (default -k4)\n");
     printf("    -l0 -l1 -l2 -l3     Listing mode:\n");
     printf("                        -l0: No listing, only error messages\n");
@@ -11304,7 +11194,6 @@ void usage ()
 
 void initOptions(int argc, char **argv)
 {
-    PASINFOR.startOffset -= 040000;
     commentModeCH = ' ';
     lineNesting = 0;
     CH = ' ';
@@ -11337,7 +11226,7 @@ void initOptions(int argc, char **argv)
     progname = progname ? progname+1 : argv[0];
 
     for (;;) {
-        switch (getopt(argc, argv, "vVhiFH:e:c:r:u:f:a:k:b:l:")) {
+        switch (getopt(argc, argv, "vVhiFH:W:e:c:r:u:f:a:k:b:l:")) {
         case EOF:
             break;
         case 'a':
@@ -11359,6 +11248,9 @@ void initOptions(int argc, char **argv)
             continue;
         case 'f':
             checkFortran = (optarg[0] == '+');
+            continue;
+        case 'W':
+            objFileName = optarg;
             continue;
         case 'F':
             sortFcst = true;
@@ -11391,8 +11283,8 @@ void initOptions(int argc, char **argv)
             }
             continue;
         case 'l':
-            PASINFOR.listMode = strtoul(optarg, 0, 0);
-            if (PASINFOR.listMode > 3) {
+            listMode = strtoul(optarg, 0, 0);
+            if (listMode > 3) {
                 fprintf(stderr, "%s: Bad option -l\n", progname);
                 exit(-1);
             }
@@ -11547,9 +11439,9 @@ int main(int argc, char **argv)
     // Main program starts here
 
     // L0 by default: no listing, only errors
-    PASINFOR.listMode = 0;
+    listMode = 0;
     initOptions(argc, argv);
-    if (PASINFOR.listMode)
+    if (listMode)
         printf("%s\n", boilerplate);
     printf(" INITHEAP = %05lo\n", avail);
     asmOut = fopen(outFileName, "w");
@@ -11582,10 +11474,23 @@ L9999:  printf(" IN %ld LINES %ld ERRORS\n", lineCnt-1, totalErrors);
         finalize();
         printf(" MAXHEAP = %05lo\n", maxHeap);
         printLiteralUsage();
-        if (asmOut) {
-            fclose(asmOut);
-            asmOut = NULL;
+        if (objFileName) {
+            // Dump CHILD here
+            FILE *f = fopen(objFileName, "w");
+            if (f == NULL) {
+                fprintf(stderr, "%s: Cannot open output file\n", progname);
+                perror(objFileName);
+                exit(-1);
+            }
+            fwrite("BESM6\0", 6, 1, f);
+            for (size_t i = 7; i < CHILD.size(); ++i) {
+                for (int j = 40; j >= 0; j -= 8)
+                    fputc((CHILD[i] >> j) & 0xFF, f);
+            }
+            fclose(f);
         }
+        fclose(asmOut);
+        asmOut = NULL;
         exit(0);
     }
 }
