@@ -1,0 +1,13 @@
+Error 12: Bad symbol 
+    5      @ = a;
+^^^^^      0
+Error 12: Bad symbol 
+    6      ) ;
+^^^^^      0
+Error 12: Bad symbol 
+    8      ] a = 3;
+^^^^^      0
+Error 12: Bad symbol 
+    9      : ;
+^^^^^      0
+ IN 11 LINES 4 ERRORS

@@ -2,7 +2,7 @@
  * The driver half of ccom: options, files and the end.  work.p2c holds the rest
  * and exports the routines and globals declared here.
  *
- *      ccom [-c-] [-V] infile [outfile]
+ *      ccom [-V] infile [outfile]
  */
 const int false = 0U, true = 1U;
 //
@@ -30,10 +30,11 @@ int strcmp(char *, char *) assembler;
 int unlink(char *) assembler;
 void perror(char *) assembler;
 void exit(int) assembler;
+void iobufs(int *, int *) assembler;
 //
-/* The arena is all the memory there is, but for a buffer for stdout: see
-   lib/arena.c. */
-int ccarena = -520;
+/* The arena is all the memory there is: see lib/arena.c.  Nothing else may ask
+   malloc for any, hence iobufs(). */
+int ccarena = -8;
 //
 void main(int argc, char **argv) {
 int verbose, base;
@@ -65,6 +66,7 @@ char *outName;
         perror(outName);
         exit(1);
     }
+    iobufs(srcIn, asmOut);
     base  =  setup();
     maxHeap  =  0;
     fprintf(asmOut, "    .text\n");

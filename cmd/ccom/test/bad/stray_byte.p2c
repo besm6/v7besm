@@ -1,0 +1,6 @@
+// A byte of UTF-8 where no string or comment is.
+int a;
+void main() {
+    a = 1 Ж 2;
+    Ж = a;
+}

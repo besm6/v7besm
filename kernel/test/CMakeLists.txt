@@ -409,6 +409,7 @@ set(USRFS_FILES
     ${B6_ROOTFS}/usr/bin/ar
     ${B6_ROOTFS}/usr/bin/ranlib
     ${B6_ROOTFS}/usr/bin/cc
+    ${B6_ROOTFS}/usr/bin/ccom
     ${B6_ROOTFS}/usr/bin/yacc
     ${B6_ROOTFS}/usr/bin/lex
     ${B6_ROOTFS}/usr/bin/man

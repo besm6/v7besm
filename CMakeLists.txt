@@ -177,8 +177,9 @@ if(B6RUNTIME_LIB)
     # same files -- root.img depends on every one of them, and a file staged but not
     # listed is an image that silently does not rebuild.
     #
-    # B6_STAGE_LIB is what `cc' names by default and nothing more: crt0.o and libc.a
-    # from lib/libc, and libruntime.a from the external c-compiler beside it.
+    # B6_STAGE_LIB is what a program is linked with and nothing more: crt0.o and libc.a
+    # from lib/libc, libruntime.a from the external c-compiler beside it, and
+    # libccom.a, which only ccom's output needs and `cc' does not name yet.
     # libm.a, libcurses.a and libtermcap.a are deliberately NOT here -- some 40
     # blocks for archives nothing on this image links -- and adding one is a line
     # here and a stanza in scripts/root.manifest.
@@ -255,7 +256,7 @@ if(B6RUNTIME_LIB)
 
     #
     # ...and the copies themselves, which have to come after lib/ since two of the
-    # three archives are its output.  copy_if_different rather than copy: a header
+    # files are its output.  copy_if_different rather than copy: a header
     # that did not change must not restamp the file the disk image depends on, or
     # every configure would rebuild root.img.
     #

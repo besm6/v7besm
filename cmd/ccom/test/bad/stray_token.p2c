@@ -1,0 +1,11 @@
+// Tokens no statement starts with: each is an error, and none a hang.
+int a;
+void main() {
+    a = 1;
+    @ = a;
+    ) ;
+    a = 2;
+    ] a = 3;
+    : ;
+    if (a) ; else ;
+}

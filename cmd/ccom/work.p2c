@@ -4976,14 +4976,11 @@ L8888:      skip(skipToSet | statEndSys);
             inSymbol();
         break;
     default:
-        /* A declaration keyword reached statement context -- it leaked here
-           from a malformed routine header (see bad.p2c).  Report and consume it
-           so the enclosing 'while (SY != ENDSY) statement()' loops make progress
-           instead of spinning.  Other stray tokens -- the SEMICOLON of a
-           labelled empty statement above all -- keep the original silent
-           behaviour. */
-        if (has([TYPEDEFSY, TYPESY, CONSTSY, ENUMSY, STRUCTSY,
-                 UNIONSY, PACKEDSY, STATICSY], SY)) {
+        /* Nothing that starts a statement, nor ends an empty one: a declaration
+           keyword leaked from a malformed routine header, or a stray token.
+           Report and consume it so the enclosing 'while (SY != ENDSY)
+           statement()' loops make progress. */
+        if (! has(statEndSys, SY)) {
             error(errBadSymbol);
             inSymbol();
         }

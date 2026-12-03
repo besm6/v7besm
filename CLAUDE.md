@@ -10,7 +10,8 @@ A port of **Unix v7 to the BESM-6**, a Soviet 48-bit-word mainframe.
   `COPYRIGHT`), cross-built here and **booting under SIMH** to multi-user shells.
 - **`cmd/`** — the toolchain as host tools, including `b6sim`, a user-level a.out simulator,
   plus **112 native BESM-6 programs** staged into `build/rootfs/` for the root image — the count
-  is `b6_prog()` calls under `cmd/` whose `DEST` is not `test/…`, and nothing but that rule.
+  is `b6_prog()` calls under `cmd/` whose `DEST` is not `test/…`, and nothing but that rule
+  (`/usr/bin/ccom`, which `native.sh` builds, is one more).
 - **`lib/`** — cross-built `libc.a`, `libm.a`, `libtermcap.a`, `libcurses.a`, `crt0.o`.
 
 **The narrative lives in the per-directory READMEs, and that is where to look before touching
@@ -108,7 +109,7 @@ argument-less `wait(2)` only; and `mkstemp()`/`mkstemps()` are **not atomic**, t
 having no `O_CREAT` and no `O_EXCL`.
 
 `build/rootfs/` is staged only, never installed, and also carries
-`/lib/{crt0.o,libc.a,libruntime.a}`, `/usr/include` and `/usr/man` through the top-level
+`/lib/{crt0.o,libc.a,libruntime.a,libccom.a}`, `/usr/include` and `/usr/man` through the top-level
 `CMakeLists.txt`'s `B6_STAGE_*` lists (`/usr/man` is 205 pages). **`scripts/root.manifest`**
 describes the root image; paths resolve against `b6fsutil`'s working directory
 (`build/kernel/test`), and modes (seven setuid) and the hard links (`/bin/[` → `/bin/test`,

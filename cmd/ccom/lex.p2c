@@ -507,7 +507,7 @@ void lexer() {
                 ++tokenLen;
                 curToken.i  =  (curToken.i << 6) | curVal.i;
             }
-        } while (chrClass[CH] == ALNUM);
+        } while (CH <= '\177' && chrClass[CH] == ALNUM);
         if (tokenLen == 2 && curToken.i == t'T' &&
             (CH == '\'' || CH == '"')) {
             textLit  =  true;

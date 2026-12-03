@@ -1,0 +1,7 @@
+Error 99:  Required token not found:  SEMICOLON 
+    4      a = 1 Ж 2;
+^^^^^            0
+Error 12: Bad symbol 
+    5      Ж = a;
+^^^^^      0
+ IN 6 LINES 2 ERRORS

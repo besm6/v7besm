@@ -1,7 +1,7 @@
 #!/bin/sh
 # The whole thing on the machine: boot Unix under SIMH, compile, assemble, link
 # and run a program there, then compile the compiler and compare the text with
-# what b6ccom writes.  Minutes of simulated time and by hand: not a ctest.
+# what b6ccom writes.  By hand: not a ctest.
 #
 #   simh.sh [unit ...]          units to compile; all five by default
 #
@@ -57,9 +57,9 @@ attach -n drum1 a1.drum
 load $k/unix
 expect "# " send after=20000 delay=20000 "/etc/mount /dev/md1 /usr -r; /etc/mount /dev/md2 /mnt; sh /mnt/run\r"; step 2000000000
 expect "allDONE" echof "finished"; quit
-step 4000000000
-step 4000000000
-step 4000000000
+step 2000000000
+step 2000000000
+step 2000000000
 echof "TIMEOUT"
 exit 1
 EOF

@@ -23,7 +23,7 @@ From here on running programs are the test.
 **The fixpoint holds.** `ccom`, compiled by `b6ccom`, writes the same text as `b6ccom` byte for byte, of
 its own five units and of every file under `test/`, messages included: ctest `ccom_self`. The same five
 compiled to the same text inside Unix under SIMH, where `as` and `ld` then built and ran a program:
-`test/simh.sh`, by hand, about five minutes. A change to one compiler is a change to both.
+`test/simh.sh`, by hand, a quarter of a minute. A change to one compiler is a change to both.
 
 Link as `crt0.o prog.o libccom.a -lc -lruntime`. Deliberate limits: a routine that is passed a
 different number of words than it declares must be variadic; FORTRAN linkage is gone; and external
@@ -198,8 +198,10 @@ Left out:
 
 ## Does the compiler fit?
 
-`/usr/bin/ccom` is 20,222 words of 28,672, and its arena takes what is left but for a buffer for
-stdout: 6,784 words, of which compiling `work` needs 6,276, and that is the tightest thing about it. A
+`/usr/bin/ccom` is 20,362 words of 28,672, and its arena takes what is left: 7,232 words, of which
+compiling `work` needs 6,276, and that is the tightest thing about it. The two big files use the buffers
+stdio keeps for stdin and stdout (`lib/iobufs.c`), since nothing is left for malloc; a first version let
+it fail, and made a system call per character. A
 program of one's own needs far less, though one that included much of `/usr/include` would not.
 Before the port I had estimated 28,297 in all, arena included.
 

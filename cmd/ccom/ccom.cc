@@ -9075,16 +9075,11 @@ Statement::Statement()
                 errAndSkip(errBadSymbol, Bits(COLON, SEMICOLON, ENDSY, NOSY));
                 if (SY == COLON)
                     inSymbol();
-            } else if (has(Bits(TYPEDEFSY, TYPESY, CONSTSY) |
-                           Bits(ENUMSY, STRUCTSY, UNIONSY) |
-                           Bits(PACKEDSY, STATICSY), SY)) {
-                /* A declaration keyword reached statement context -- it leaked
-                   here from a malformed routine header (see bad.p2c).  Report
-                   and consume it so the enclosing 'while (SY != ENDSY)
-                   Statement()' loops make progress instead of spinning.  Other
-                   stray tokens -- the SEMICOLON of a labelled empty statement
-                   above all -- keep the original silent-return behaviour, so
-                   valid code is unaffected. */
+            } else if (not has(statEndSys, SY)) {
+                /* Nothing that starts a statement, nor ends an empty one: a
+                   declaration keyword leaked from a malformed routine header,
+                   or a stray token.  Report and consume it so the enclosing
+                   'while (SY != ENDSY) Statement()' loops make progress. */
                 error(errBadSymbol);
                 inSymbol();
             }
@@ -10579,7 +10574,7 @@ int main(int argc, char **argv)
     statEndSys = Bits(SEMICOLON, ENDSY, ELSESY, WHILESY);
     lvalOpSet = Bits(GETELT, GETVAR, GETFIELD) | Bits(DEREF);
 
-    for (int i = 0; i < 128; ++i) {
+    for (int i = 0; i < 256; ++i) {
         charSymTabBase[i] = NOSY;
         chrClassTabBase[i] = NOOP;
     }
@@ -10594,12 +10589,6 @@ int main(int argc, char **argv)
         chrClassTabBase[i+'a'] = ALNUM;
     }
 
-    for (int i = 0300; i < 0337; ++i) {
-        charSymTabBase[i] = IDENT;
-        chrClassTabBase[i] = ALNUM;
-        charSymTabBase[i+040] = IDENT;
-        chrClassTabBase[i+040] = ALNUM;
-    }
     chrClassTabBase['_'] = ALNUM;
     chrClassTabBase['$'] = ALNUM;
     charSymTabBase['\''] = CHARCONST;

@@ -271,8 +271,8 @@ comes off the path, because the pack's root is what mounts there. **A port is no
 compiles**: it is done when `make` builds, `ctest` passes, and the program is on the image with a
 test asserting it.
 
-**Each disk is one EC-5052: 2000 blocks, 6,144,000 bytes.** The root has about 870 free, the
-`/usr` pack about 1,186 and the test pack 1,686. That is room for a good deal but not for
+**Each disk is one EC-5052: 2000 blocks, 6,144,000 bytes.** The root has about 868 free, the
+`/usr` pack about 1,138 and the test pack 1,686. That is room for a good deal but not for
 anything: weigh a large addition *before* the port, decide **which disk you are spending**, and
 **take the number from a build** — `b6fsutil` prints it every time an image is made — rather than
 from this paragraph, which has drifted before. What to budget for:
