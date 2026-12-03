@@ -72,7 +72,8 @@ const int SYMTAB_LIMIT = 075500;
 // change is written out above makeFormals.
 const int MAXFORMALS = 16;
 const int OBJBUF_SIZE = 8192;    // initially 1024
-const int MAXLIT = 500;
+const int MAXLIT = 256;         // of one routine; a power of two
+const int FIXEDLITS = 5;
 
 const int64_t
     fnABS = 0, fnSIZEOF = 1, fnOFFSETOF = 2, fnMALLOC = 3,
@@ -961,7 +962,6 @@ Symbol   SY;
 
 int64_t savedHalf,
         entryEnd,
-        FcstCnt,
         symTabPos,
         entryPtCnt;
 
@@ -1011,8 +1011,7 @@ int64_t strBuf[21];
 // parseConstDeclValue run, so this is what they read instead.
 bool strIsText;
 
-int64_t FcstTotal,
-        objHalfIdx,
+int64_t objHalfIdx,
         lookup2, lookupMode, condLabCnt,
         prevOpcode,
         errLine;
@@ -1079,36 +1078,36 @@ Entries entryPtTable;
 int64_t indexreg[16];
 int64_t opToMode[48];
 int64_t InsnTemp[48];
-// Exported file-scope variables: offset from M1 -> name.  They are labels inside
-// the .Lglob block that finalize() lays down.
-std::map<int64_t, std::string> asmGlobalNames;
 // The routine being flushed, [asmRtnStart, asmRtnEnd).  Only its first word gets
 // a label; its other words are named .L<start>+N, since b6as's symbol table has
 // no room for a label per branch target.  That makes the text's layout a
 // contract: it must assemble word for word into what the compiler counted.
 int64_t asmRtnStart, asmRtnEnd;
-// Symbol-table entries named before they were filled in.
-std::set<int64_t> asmLateSyms;
-// Displacement and kind of SETREG12's destination, for placing initializers.
+// Which symbol-table entries were named before they were filled in.
+int64_t lateSyms[18];
+// Displacement of SETREG12's destination, for placing initializers.
 int64_t lastSetregDisp = 0;
+// Words laid in the pool, and in the module's data, -1 while that has none.
+int64_t poolCnt, dataPos = -1;
 
-// Spellings for opcodes 002, 024, 025, 033, 034, 035 (OP2/EADD/ESUB/OP33/
-// EADDI/ESUBI) come from v7besm's cmd/as/tables.c, the b6as assembler's own
-// mnemonic table -- this compiler never constructs any of the six (dead
-// enum slots, filled only by initInsnTemplates()'s blanket loop), so getting
-// their spelling right costs nothing and protects against future use.
-// ELFUN (opcode 050, an I/O extracode -- InsnTemp[ELFUN] is remapped away
-// from the enum's own ordinal by initInsnTemplates()) has no b6as mnemonic
-// either; NULL here falls through formatAsmHalf's raw-opcode "$NN" path,
-// which decodes the field straight from the instruction word and so still
-// prints "$50" correctly.
-static const char *insnMnemonic[] = {
-/*000*/ "atx",   "stx",   "mod",   "xts",   "a+x",  "a-x",  "x-a",  "amx",
-/*010*/ "xta",   "aax",   "aex",   "arx",   "avx",   "aox",  "a/x",  "a*x",
-/*020*/ "apx",   "aux",   "acx",   "anx",   "e+x",  "e-x",  "asx",  "xtr",
-/*030*/ "rte",   "yta",   "$32",   "ext",   "e+n",  "e-n",  "asn",  "ntr",
-/*040*/ "ati",   "sti",   "ita",   "its",   "mtj",   "j+m",  NULL,
-/*047*/ "utc",   "wtc",   "vtm",   "utm",   "uza",   "u1a",  "uj",   "vjm"
+// What b6as calls the instructions, up to three characters in a word: 000-047
+// the short ones, then the long ones, 020-037.  The rest are written $NN, @NN.
+#define M3(a,b,c) ((a) << 16 | (b) << 8 | (c))
+static const int64_t insnNames[56] = {
+/*000*/ M3('a','t','x'), M3('s','t','x'), M3('m','o','d'), M3('x','t','s'),
+        M3('a','+','x'), M3('a','-','x'), M3('x','-','a'), M3('a','m','x'),
+/*010*/ M3('x','t','a'), M3('a','a','x'), M3('a','e','x'), M3('a','r','x'),
+        M3('a','v','x'), M3('a','o','x'), M3('a','/','x'), M3('a','*','x'),
+/*020*/ M3('a','p','x'), M3('a','u','x'), M3('a','c','x'), M3('a','n','x'),
+        M3('e','+','x'), M3('e','-','x'), M3('a','s','x'), M3('x','t','r'),
+/*030*/ M3('r','t','e'), M3('y','t','a'), 0, M3('e','x','t'),
+        M3('e','+','n'), M3('e','-','n'), M3('a','s','n'), M3('n','t','r'),
+/*040*/ M3('a','t','i'), M3('s','t','i'), M3('i','t','a'), M3('i','t','s'),
+        M3('m','t','j'), M3('j','+','m'), 0, 0,
+/*020*/ 0, 0, M3('u','t','c'), M3('w','t','c'),
+        M3('v','t','m'), M3('u','t','m'), M3('u','z','a'), M3('u','1','a'),
+/*030*/ M3(0,'u','j'), M3('v','j','m'), 0, 0,
+        M3('v','z','m'), 0, 0, M3('v','l','m')
 };
 
 void printAsmHalf(int64_t insn);
@@ -1140,202 +1139,177 @@ int64_t longSyms[90];
 // Word 0 is unused; even half indices are left instructions and odd are right.
 int64_t objBuffer[OBJBUF_SIZE+1];
 char iso2text[256];
-std::vector<int64_t> FCST;      // the literal table, printed as `#value'
-std::vector<int64_t> POOL;      // strings and whatever else has an address
 static bool usesBoolPair;
-Word constVals[MAXLIT];
-int64_t constNums[MAXLIT];
+/* The literals of the routine being compiled, by which its instructions name
+   them: fixedLits[] and then a hash table, emptied with the code buffer.  No
+   word of it is zero but the first and the free ones. */
+int64_t literals[MAXLIT];
 
 // A name of six-bit characters as b6as spells it: lower case, '$' for the '/' of
 // the runtime's names, '_' for '*'.  The packed-array helpers C/00C carry the
 // element width in their fourth character, which need not be a letter: such a
 // one is '$' and its octal code.
-static std::string trimTextName(int64_t val)
+void putName(int64_t val)
 {
-    std::string s;
-    for (int i = 42; i >= 0; i -= 6) {
-        int c = (val >> i) & 077;
-        char buf[8];
+    for (int64_t i = 42; i >= 0; i -= 6) {
+        int64_t c = (val >> i) & 077;
         if (c == 0)
             continue;
         if (020 <= c && c <= 031)
-            s += char(c - 020 + '0');
+            putc(c - 020 + '0', asmOut);
         else if (041 <= c && c <= 072)
-            s += char(c - 041 + 'a');
+            putc(c - 041 + 'a', asmOut);
         else if (c == 012)
-            s += '_';
+            putc('_', asmOut);
         else if (c == 017)
-            s += '$';
-        else {
-            snprintf(buf, sizeof buf, "$%02o", c);
-            s += buf;
-        }
+            putc('$', asmOut);
+        else
+            fprintf(asmOut, "$%02lo", (unsigned long)c);
     }
-    return s;
-}
+} /* putName */
 
-// The name of a symbol-table entry that has one, "" for the rest: the two
-// blocks, the constant pool, externals, and anything not yet known.
-static std::string asmSymName(int64_t addr)
+void putOffset(int64_t off)
 {
-    int64_t entry = symTab[addr - 074000];
-    int64_t kind = (entry & halfWord) >> 18;
-
-    if (addr == 074001)
-        return ".Lpool";
-    if (addr == 074003)
-        return ".Lglob";
-    if ((kind & ~020) == 043 || (kind & ~020) == 047) {
-        if (kind & 020) {
-            for (int i = 0; i < longSymCnt; ++i)
-                if (longSymTabBase[i] == addr)
-                    return trimTextName(longSyms[i]);
-        }
-        return trimTextName(entry & ~halfWord);
-    }
-    return "";
-}
-
-static std::string asmPlus(const std::string &name, int64_t off)
-{
-    char buf[32];
-    off &= 077777;
-    if (off == 0)
-        return name;
-    snprintf(buf, sizeof buf, "%+ld", (long)(off < 040000 ? off : off - 0100000));
-    return name + buf;
-}
+    off = off & 077777;
+    if (off >= 040000)
+        fprintf(asmOut, "-%ld", 0100000L - (long)off);
+    else if (off)
+        fprintf(asmOut, "+%ld", (long)off);
+} /* putOffset */
 
 // A code address as an offset from the routine being flushed.  Any other
 // routine will do for a reference as well, the layout being fixed.
-static std::string asmCodeName(int64_t addr)
+void putCode(int64_t addr)
 {
-    char buf[32];
-    snprintf(buf, sizeof buf, ".L%lo", (unsigned long)asmRtnStart);
-    return asmPlus(buf, addr - asmRtnStart);
-}
+    fprintf(asmOut, " .L%lo", (unsigned long)asmRtnStart);
+    putOffset(addr - asmRtnStart);
+} /* putCode */
 
 // An absolute address, as b6as takes it: decimal, and negative when it lies in
 // the top part, which is the only spelling a short instruction accepts there.
-static std::string asmAbsName(int64_t addr)
+void putAbs(int64_t addr)
 {
-    return addr == 0 ? "" : std::to_string((long)(addr < 040000 ? addr : addr - 0100000));
-}
+    if (addr >= 040000)
+        addr = addr - 0100000;
+    if (addr)
+        fprintf(asmOut, " %ld", (long)addr);
+} /* putAbs */
 
-// What a symbol-table reference stands for.  An entry still empty belongs to a
-// routine or a label yet to be defined: finalize() equates its name.
-static std::string asmSymRef(int64_t addr)
+// The name of a symbol-table entry that is an external's.
+void putExtern(int64_t addr)
 {
-    int64_t entry = symTab[addr - 074000];
-    int64_t kind = (entry & halfWord) >> 18;
-    std::string name = asmSymName(addr);
+    int64_t entry = symTab[addr - 074000], i;
 
-    if (!name.empty())
-        return name;
-    if (entry == 0 || addr == 074002) {
-        char buf[32];
-        snprintf(buf, sizeof buf, ".S%lo", (unsigned long)addr);
-        asmLateSyms.insert(addr);
-        return buf;
-    }
-    if (kind == 041)
-        return asmCodeName(040000 + (entry & 077777));
-    if (kind == 0)      // symbol and offset; the symbol is in 12 bits, as in a short address
-        return asmPlus(asmSymRef((entry >> 24 & 07777) + 070000), entry);
-    return asmAbsName(entry & 077777);
-}
+    putc(' ', asmOut);
+    if (entry & 020000000) {
+        for (i = 0; i < longSymCnt; ++i)
+            if (longSymTabBase[i] == addr)
+                putName(longSyms[i]);
+    } else
+        putName(entry & ~halfWord);
+} /* putExtern */
 
-// Format one half-word.  Every instruction keeps its base register; only the
+// What a symbol-table reference stands for: one of the two blocks, an external,
+// a code address, a symbol and an offset, or a number.  An entry still empty
+// belongs to a routine or a label yet to be defined: finalize() equates its
+// name.
+void putSymRef(int64_t addr)
+{
+    int64_t entry, kind;
+
+    entry = symTab[addr - 074000];
+    kind = (entry & halfWord) >> 18;
+    if (addr == 074001)
+        fprintf(asmOut, " .Lpool");
+    else if (addr == 074003)
+        fprintf(asmOut, " .Lglob");
+    else if ((kind & ~024) == 043)          /* 043, 047, and with a long name */
+        putExtern(addr);
+    else if (entry == 0 || addr == 074002) {
+        fprintf(asmOut, " .S%lo", (unsigned long)addr);
+        addr = addr - 074000;
+        lateSyms[addr / 48] = lateSyms[addr / 48] | Bits(addr % 48);
+    } else if (kind == 041)
+        putCode(040000 + (entry & 077777));
+    else if (kind == 0) {
+        /* The symbol is in 12 bits, as in a short address. */
+        putSymRef((entry >> 24 & 07777) + 070000);
+        putOffset(entry);
+    } else
+        putAbs(entry & 077777);
+} /* putSymRef */
+
+// Print one half-word.  Every instruction keeps its base register; only the
 // address is rendered.  In the Dubna object a short address from 04000 up, and
 // a long one from 074000 up, names a symbol-table entry -- there is no such
 // thing as a negative address.
-static std::string formatAsmHalf(int64_t insn)
-{
-    insn &= halfWord;
-    int m = (int)((insn >> 20) & 017);
-    bool fmt2 = ((insn >> 19) & 1) != 0;
-    int64_t addrMask = fmt2 ? 077777 : 07777;
-    int64_t opBits = insn & ~(017L << 20) & ~addrMask;
-    int64_t addr = insn & addrMask;
-
-    const char *mnem = NULL;
-    for (int i = (int)ATX; i <= (int)VJM; ++i) {
-        if (InsnTemp[i] == opBits) {
-            mnem = insnMnemonic[i];
-            break;
-        }
-    }
-    char opbuf[16];
-    if (mnem == NULL) {
-        // The long branches have no Insn slot of their own.  Anything else is
-        // a raw opcode: b6as spells a long one @NN and a short one $NN.
-        if (opBits == KVZM)
-            snprintf(opbuf, sizeof opbuf, "vzm");
-        else if (opBits == KVLM)
-            snprintf(opbuf, sizeof opbuf, "vlm");
-        else if (fmt2)
-            snprintf(opbuf, sizeof opbuf, "@%02lo", (unsigned long)((insn >> 15) & 037));
-        else
-            snprintf(opbuf, sizeof opbuf, "$%02lo", (unsigned long)((insn >> 12) & 077));
-        mnem = opbuf;
-    }
-
-    std::string a;
-    if (!fmt2 && m == 8) {
-        char buf[32];
-        if (addr >= (BOOLPAIR & 07777))
-            snprintf(buf, sizeof buf, ".Lbool%s", addr & 1 ? "+1" : "");
-        else
-            snprintf(buf, sizeof buf, "#0%lo", (unsigned long)(FCST[addr] & MASK48));
-        a = buf;
-        m = 0;
-        usesBoolPair |= addr >= (BOOLPAIR & 07777);
-    } else if (!fmt2 && addr >= 04000)
-        addr += 070000;
-    if (!a.empty()) {
-        // a literal
-    } else if (addr >= 074000) {
-        a = asmSymRef(addr);
-    } else if (addr < 040000) {
-        a = asmAbsName(addr);
-    } else if ((asmRtnStart <= addr && addr < asmRtnEnd) ||
-               (opBits == KUJ && m == 14)) {
-        // An indexed jump's address is a case table less its lowest label, and
-        // need not be in the routine at all.
-        a = asmCodeName(addr);
-    } else {
-        // Another routine's entry.
-        char buf[32];
-        snprintf(buf, sizeof buf, ".L%lo", (unsigned long)addr);
-        a = buf;
-    }
-    char reg[8] = "";
-    if (m != 0)
-        snprintf(reg, sizeof reg, "%d", m);
-    char line[160];
-    snprintf(line, sizeof line, "%3s %s%s%s", reg, mnem, a.empty() ? "" : " ", a.c_str());
-    return line;
-}
-
 void printAsmHalf(int64_t insn)
 {
-    if (asmOut == NULL)
-        return;
-    fprintf(asmOut, "%s\n", formatAsmHalf(insn).c_str());
-}
+    int64_t m, addr, op, name;
+
+    insn = insn & halfWord;
+    m = insn >> 20;
+    if (insn & 02000000) {
+        addr = insn & 077777;
+        op = insn >> 15 & 037;
+        name = insnNames[op + 030];
+    } else {
+        addr = insn & 07777;
+        op = insn >> 12 & 077;
+        name = op < 050 ? insnNames[op] : 0;
+    }
+    if (m and (insn & 02000000 or m != 8))
+        fprintf(asmOut, "%3ld ", (long)m);
+    else
+        fprintf(asmOut, "    ");
+    if (name == 0)
+        fprintf(asmOut, insn & 02000000 ? "@%02lo" : "$%02lo", (unsigned long)op);
+    else {
+        if (name >> 16)
+            putc(name >> 16, asmOut);
+        putc(name >> 8 & 0377, asmOut);
+        putc(name & 0377, asmOut);
+    }
+    if (not (insn & 02000000)) {
+        if (m == 8) {
+            if (addr >= (BOOLPAIR & 07777)) {
+                usesBoolPair = true;
+                fprintf(asmOut, addr & 1 ? " .Lbool+1" : " .Lbool");
+            } else
+                fprintf(asmOut, " #0%lo", (unsigned long)literals[addr]);
+            putc('\n', asmOut);
+            return;
+        }
+        if (addr >= 04000)
+            addr = addr + 070000;
+    }
+    if (addr >= 074000)
+        putSymRef(addr);
+    else if (addr < 040000 or addr >= 070000)
+        putAbs(addr);
+    else if ((asmRtnStart <= addr and addr < asmRtnEnd) or
+             (m == 14 and (insn & 03700000) == KUJ))
+        /* An indexed jump's address is a case table less its lowest label, and
+           need not be in the routine at all. */
+        putCode(addr);
+    else
+        fprintf(asmOut, " .L%lo", (unsigned long)addr);     /* a routine */
+    putc('\n', asmOut);
+} /* printAsmHalf */
 
 void printAsmWord(int64_t word)
 {
-    int64_t left = (word >> 24) & halfWord, right = word & halfWord;
-    printAsmHalf(left);
-    // b6as fills the right half itself after these, and a filler printed here
-    // would land in the next word.
-    int64_t op = left & 03700000;
-    if (right == KUTC && (op == KVJM || ((left & 02000000) == 0 && op >= 0500000)))
-        return;
-    printAsmHalf(right);
-}
+    int64_t left = word >> 24 & halfWord;
 
+    printAsmHalf(left);
+    /* b6as fills the right half itself after a call and an extracode, and a
+       filler printed here would land in the next word. */
+    if ((word & halfWord) == KUTC and
+        ((left & 03700000) == KVJM or
+         ((left & 02000000) == 0 and (left & 01777777) >= 0500000)))
+        return;
+    printAsmHalf(word & halfWord);
+} /* printAsmWord */
 
 std::string Expr::p()
 {
@@ -2096,80 +2070,41 @@ int64_t getHelperProc(int64_t l3arg1z)
     return helperMap[l3arg1z] + (KVJM+I13);
 }
 
-void toFCST()
+// Begin a run of words in the pool that has addresses; answer where it is.
+int64_t openPool()
 {
-    curVal.ii &= 0xFFFFFFFFFFFFL; // 48-bit word; see allocSymtab
-    FCST.push_back(curVal.ii);
-    FcstCnt = FcstCnt + 1;
-}
+    fprintf(asmOut, "    .strng\n");
+    if (poolCnt == 0)
+        fprintf(asmOut, ".Lpool:\n");
+    return poolCnt;
+} /* openPool */
 
-// Lay a word into the pool that has addresses; answer where it is.
-int64_t toPool(int64_t word)
+void putWord(int64_t word)
 {
-    POOL.push_back(word & MASK48);
-    return POOL.size() - 1;
-}
+    fprintf(asmOut, "    .word 0%lo\n", (unsigned long)(word & MASK48));
+} /* putWord */
 
-// A word whose address is taken: any pool word of the same value will do.
-int64_t findInPool(int64_t word)
+void toPool(int64_t word)
 {
-    for (size_t i = 0; i < POOL.size(); ++i)
-        if (POOL[i] == (word & MASK48))
-            return i;
-    return toPool(word);
-}
+    putWord(word);
+    poolCnt = poolCnt + 1;
+} /* toPool */
+
+void backToText()
+{
+    fprintf(asmOut, "    .text\n");
+} /* backToText */
 
 // The buffered string, as setAddrTo wants it: where it starts in the pool.
 int64_t strToPool()
 {
-    int64_t start = POOL.size();
-    for (int64_t i = 0; i < strWords; ++i)
-        toPool(strBuf[i]);
-    return start;
-}
+    int64_t start = openPool(), i;
 
-int64_t addCurValToFCST()
-{
-    int64_t ret;
-    int64_t low, high, mid;
-    low = 0;
-    if (FcstTotal == 0) {
-        ret = FcstCnt;
-        FcstTotal = 1;
-        constVals[0] = curVal;
-        constNums[0] = FcstCnt;
-        toFCST();
-    } else {
-        high = FcstTotal - 1;
-        do {
-            mid = (low + high) / 2;
-            if (curVal.a.val == constVals[mid].a.val) {
-              return constNums[mid];
-            }
-            if (curVal.a.val < constVals[mid].a.val)
-                high = mid - 1;
-            else
-                low = mid + 1;
-        } while (low <= high);
-        ret = FcstCnt;
-        if (FcstTotal != MAXLIT) {
-            if (curVal.a.val < constVals[mid].a.val)
-                high = mid;
-            else
-                high = mid + 1;
-            for (mid = FcstTotal - 1; mid >= high; --mid) {
-                low = mid + 1;
-                constVals[low] = constVals[mid];
-                constNums[low] = constNums[mid];
-            }
-            FcstTotal = FcstTotal + 1;
-            constVals[high] = curVal;
-            constNums[high] = FcstCnt;
-        };
-        toFCST();
-    }
-    return ret;
-}
+    for (i = 0; i < strWords; ++i)
+        toPool(strBuf[i]);
+    backToText();
+    return start;
+} /* strToPool */
 
 int64_t allocSymtab(int64_t newSym)
 {
@@ -2222,19 +2157,41 @@ int64_t allocSymtab(int64_t newSym)
     return ret;
 }
 
-static const int64_t fixedLits[] = {
+static const int64_t fixedLits[FIXEDLITS] = {
     0, 1, 06400000000000000, 07777777777777777, 04000000000000000
 };
+
+// Forget the literals of the routine just written out.
+void clearLits()
+{
+    int64_t i;
+
+    for (i = 0; i < MAXLIT; ++i)
+        literals[i] = i < FIXEDLITS ? fixedLits[i] : 0;
+} /* clearLits */
 
 // The operand naming curVal in the literal table, I8 included: a caller must
 // never add I8 again.
 int64_t getFCSToffset()
 {
-    int64_t ret = addCurValToFCST();
-    if (ret >= (BOOLPAIR & 07777))
-        error(204);
-    return ret + I8;
-}
+    int64_t i, val = curVal.ii & MASK48, tries;
+
+    for (i = 0; i < FIXEDLITS; ++i)
+        if (val == literals[i])
+            return i + I8;
+    i = (val ^ val >> 9 ^ val >> 24 ^ val >> 37) & (MAXLIT - 1);
+    for (tries = MAXLIT; tries; --tries) {
+        if (val == literals[i])
+            return i + I8;
+        if (i and literals[i] == 0) {
+            literals[i] = val;
+            return i + I8;
+        }
+        i = (i + 1) & (MAXLIT - 1);
+    }
+    error(204);
+    return I8;
+} /* getFCSToffset */
 
 int64_t minel(int64_t b)
 {
@@ -3999,7 +3956,12 @@ struct setAddrTo {
         if (insnList->ilm == ilCONST) {
             curVal = insnList->payload;
             if (typeSize(insnList->typ) == 1)
-                curVal.ii = findInPool(curVal.ii);
+                {
+                int64_t where = openPool();
+                toPool(curVal.ii);
+                backToText();
+                curVal.ii = where;
+            }
             l4var6z = curVal.ii;
             l4var5z = 074001;
             goto L4654;
@@ -4679,7 +4641,8 @@ void genGetElt()
         } else { /* 6123*/
             if (l5var8z != 1) {
                 prepLoad();
-                addToInsnList(insnCopy.typ.rep()->perword);
+                curVal.ii = typeSize(l5var26z) | Bits(0);
+                addToInsnList(KMUL + getFCSToffset());
                 insnList->tail->mode = 1;
                 if (l5var7z >= 0)
                     addToInsnList(KYTA+64);
@@ -5990,9 +5953,6 @@ TPtr makeArrayType(int64_t asize, TPtr elem, bool makePacked)
             bitsVal = l3int22z;
     } else {
         sizeVal = asize * typeSize(elem);
-        curVal.ii = typeSize(elem);
-        curVal.ii = (curVal.ii & BitRange(7,47)) | Bits(0);
-        perwordVal = KMUL+ getFCSToffset();
     }
     arrayType.setRep(besm6_alloc_record<Types>(offsetof(Types, szArray)));
     arrayType.rep()->asize = asize;
@@ -6815,14 +6775,15 @@ void dumpEnumNames(TPtr l3arg1z)
     IdentRecPtr l3var1z;
     if (l3arg1z.rep()->start == 0) {
         /* 0 says `not yet', so no table starts there. */
-        if (POOL.empty())
+        if (openPool() == 0)
             toPool(0);
-        l3arg1z.rep()->start = POOL.size();
+        l3arg1z.rep()->start = poolCnt;
         l3var1z = l3arg1z.rep()->enums;
         while (l3var1z) {
             toPool(l3var1z->id);
             l3var1z = l3var1z->list();
         }
+        backToText();
     }
 } /* dumpEnumNames */
 
@@ -6873,8 +6834,11 @@ void parseDecls(int64_t l3arg1z)
         procName->r1.pos = moduleOffset;
         l3arg1z = argWords(procName->sig());
         if (has(procName->flags(), 22)) {
-            std::string name = trimTextName(procName->id);
-            fprintf(asmOut, "    .globl %s\n%s:\n", name.c_str(), name.c_str());
+            fprintf(asmOut, "    .globl ");
+            putName(procName->id);
+            putc('\n', asmOut);
+            putName(procName->id);
+            fprintf(asmOut, ":\n");
         }
         form1Insn(KITS+13);
         /* crt0 passes main three words whatever it declares. */
@@ -8405,9 +8369,13 @@ void ifWhileStatement()
 /* An ordinary item carries a value and a repeat count.  A string wider than
    a word is in the constant pool already, six characters to the word: words
    names how long it is and value where it sits. */
-struct InitItem { int64_t value, count; };
-struct InitSeg  { int64_t base, sym, off; std::vector<InitItem> items; };
-std::vector<InitSeg> initSegs;
+struct InitItem : public BESM6Obj {
+    int64_t value, count;       // count words of value, from where on
+    int64_t where;
+    InitItem * next;            // the one before it
+};
+InitItem * initList;
+int64_t initPos;                // where the next item goes
 
 // Start a new destination segment: 'var' bare (offset 0), or -- when
 // 'designator' -- 'var[index]...' (SY is at '['; parsePostfix builds the GETELT
@@ -8423,11 +8391,7 @@ void beginInitSeg(IdentRecPtr var, bool designator) {
     (void) formOperator(SETREG12);
     if ((objHalfIdx >> 1) != 1)
         error(errVarTooComplex);
-    // For the text: the block or common the destination is in, and where.
-    int64_t sym = var->value() >= 074000 ? var->value() :
-                  074003;
-    initSegs.push_back(InitSeg{ (getObjHalf(2) & 07777) << 24, sym,
-                                lastSetregDisp, {} });
+    initPos = lastSetregDisp;
     /* Only the address field of that instruction was wanted.  Put the buffer
        back the way this routine found it, so the instruction itself is
        overwritten by whatever comes next rather than flushed into the code:
@@ -8438,19 +8402,96 @@ void beginInitSeg(IdentRecPtr var, bool designator) {
     prevOpcode = 0;
 }
 
-// Parse (but do not emit) one global's '= initializer', buffering it into
-// initSegs.  A '[index]=' designator opens a new segment; bare items and
+void addInitItem(int64_t value, int64_t count)
+{
+    InitItem * item = new InitItem;
+
+    item->value = value & MASK48;
+    item->count = count;
+    item->where = initPos;
+    item->next = initList;
+    initList = item;
+    initPos = initPos + count;
+} /* addInitItem */
+
+// Write out what initList says of size words of the module's data, which start
+// at off; the item that came last wins.  The data goes out as it is declared, so
+// no more than one variable's initializer is ever held, and it must not go back.
+void emitInit(int64_t off, int64_t size)
+{
+    int64_t i, gap;
+    InitItem * item;
+
+    fprintf(asmOut, "    .data\n");
+    if (dataPos < 0) {
+        fprintf(asmOut, ".Lglob:\n");
+        dataPos = 0;
+    }
+    gap = off - dataPos;
+    for (i = 0; i < size; ++i) {
+        item = initList;
+        while (item and (i < item->where or item->where + item->count <= i))
+            item = item->next;
+        if (item == NULL or item->value == 0) {
+            gap = gap + 1;
+            continue;
+        }
+        if (gap)
+            fprintf(asmOut, "    . = . + %ld\n", (long)gap);
+        gap = 0;
+        putWord(item->value);
+    }
+    if (gap)
+        fprintf(asmOut, "    . = . + %ld\n", (long)gap);
+    dataPos = off + size;
+    backToText();
+} /* emitInit */
+
+// Write out var's initializer.  A variable declared extern has no place in the
+// module's data until it gets its value there.
+void emitInitOf(IdentRecPtr var, int64_t start)
+{
+    int64_t off = var->value(), size = typeSize(var->typ), sym;
+    InitItem * item;
+
+    if (errors)
+        return;
+    if (size == 0)
+        size = initWords;
+    for (item = initList; item; item = item->next)
+        item->where = item->where - start;
+    if (off >= 074000) {
+        sym = off - 074000;
+        off = moduleDataSize;
+        moduleDataSize = moduleDataSize + size;
+        emitInit(off, size);
+        /* It is this module's now, and no common for finalize() to ask for. */
+        symTab[sym] = symTab[sym] & ~04000000L;
+        fprintf(asmOut, "    .globl");
+        putExtern(sym + 074000);
+        putc('\n', asmOut);
+        putExtern(sym + 074000);
+        fprintf(asmOut, " = .Lglob+%ld\n", (long)off);
+    } else
+        emitInit(off, size);
+} /* emitInitOf */
+
+// Parse one global's '= initializer' into initList and write it out.  A '[index]=' designator opens a new segment; bare items and
 // 'value:count' fills accumulate into the current segment.
 void parseInitializer(IdentRecPtr var) {
-    ExprPtr boundary;
+    ExprPtr boundary, scratch;
     TPtr dest;
+    int64_t start;
     inSymbol();                       /* consume '=' -> SY at first init token */
     bool braced = SY == BEGINSY;
     if (braced)
         inSymbol();                   /* consume '{' */
     setup(boundary);
     initWords = 0;
+    initList = NULL;
     beginInitSeg(var, false);         /* initial segment: var, offset 0 */
+    start = initPos;
+    myrollup(boundary);
     for (;;) {
         if (braced and SY == LBRACK) {
             /* '[index]=' designator opens a new segment (parsePostfix's
@@ -8460,11 +8501,11 @@ void parseInitializer(IdentRecPtr var) {
                missing size from. */
             if (var->typ.p.pk == kindArray and var->typ.rep()->asize == 0)
                 error(64); /* errIncorrectRangeDefinition */
-            myrollup(boundary);
-            setup(boundary);
+            setup(scratch);
             readNext = true;
             beginInitSeg(var, true);
             checkSymAndRead(BECOMES);
+            myrollup(scratch);
         }
         int64_t count = 1;
         /* Nothing relocatable can be an initializer, a module carrying
@@ -8505,15 +8546,17 @@ void parseInitializer(IdentRecPtr var) {
                 strWords = count;     /* no room for the terminator: drop it */
             count = 0;
             while (count != strWords) {
-                initSegs.back().items.push_back(InitItem{ strBuf[count], 1 });
+                addInitItem(strBuf[count], 1);
                 ++count;
             }
             inSymbol();
         } else {
             readNext = false;         /* SY already at the value's first token */
+            setup(scratch);
             expression();
             takeConstFromExpr();
             int64_t v = curVal.ii;
+            myrollup(scratch);
             if (SY == COLON) {
                 inSymbol();
                 if (SY != INTCONST) {
@@ -8524,7 +8567,7 @@ void parseInitializer(IdentRecPtr var) {
                     inSymbol();
                 }
             }
-            initSegs.back().items.push_back(InitItem{ v, count });
+            addInitItem(v, count);
         }
         initWords = initWords + count;
         /* Only a braced initializer uses ',' to separate items; an unbraced
@@ -8535,57 +8578,11 @@ void parseInitializer(IdentRecPtr var) {
         }
         break;
     }
+    emitInitOf(var, start);
     myrollup(boundary);
     if (braced)
         checkSymAndRead(ENDSY);
     /* the trailing ';' is consumed by the declarator loop */
-}
-
-// Lay down one data area of the module: its initializers, if it has any, over
-// 'image', and the exported names inside it when it is the M1 block.
-static void asmEmitBlock(int64_t sym, const char *name, std::vector<int64_t> image)
-{
-    bool hasInit = false;
-
-    for (int64_t w : image)
-        hasInit |= w != 0;
-    for (const InitSeg &seg : initSegs) {
-        int64_t pos = seg.off;
-        if (seg.sym != sym)
-            continue;
-        hasInit = true;
-        for (const InitItem &it : seg.items)
-            for (int64_t c = 0; c < it.count; ++c)
-                if (pos < (int64_t)image.size())
-                    image[pos++] = it.value;
-    }
-    if (sym != 074003) {
-        // A shared common.  Only a module that initializes it defines it.
-        if (!hasInit) {
-            fprintf(asmOut, "    .comm %s, %ld\n", name, (long)image.size());
-            return;
-        }
-        fprintf(asmOut, "    .globl %s\n", name);
-    }
-    fprintf(asmOut, "    .%s\n%s:\n", hasInit ? "data" : "bss", name);
-    size_t n = image.size(), i = 0;
-    while (i < n) {
-        size_t start = i;
-        if (sym == 074003) {
-            auto g = asmGlobalNames.find(i);
-            if (g != asmGlobalNames.end())
-                fprintf(asmOut, "    .globl %s\n%s:\n", g->second.c_str(), g->second.c_str());
-        }
-        if (image[i]) {
-            fprintf(asmOut, "    .word 0%lo\n", (unsigned long)(image[i] & MASK48));
-            ++i;
-            continue;
-        }
-        do
-            ++i;
-        while (i < n && image[i] == 0 && !(sym == 074003 && asmGlobalNames.count(i)));
-        fprintf(asmOut, "    . = . + %ld\n", (long)(i - start));
-    }
 }
 
 /* One constant expression, with SY already on its first token: parse it, take
@@ -9113,6 +9110,7 @@ void outputObjFile()
         printAsmWord(objBuffer[idx]);
     }
     prevOpcode = -1;
+    clearLits();
 }
 
 
@@ -9392,10 +9390,6 @@ initScalars::initScalars() :
     programObj->flags() = int64_t();
     objHalfIdx = 2;
     lookupMode = lookDef;
-    for (int64_t lit : fixedLits) {
-        curVal.ii = lit;
-        (void) addCurValToFCST();
-    }
     externFileList = NULL;
 
     lookupMode = lookUse;
@@ -10001,7 +9995,6 @@ programme::programme(int64_t & l2arg1z, IdentRecPtr const l2idr2z_, bool bodyBlo
                         curIdRec->value() = moduleDataSize;
                     } else if (curProcNesting == 1) {
                         curIdRec->value() = moduleDataSize;
-                        asmGlobalNames[moduleDataSize] = trimTextName(d.name);
                     } else
                         curIdRec->value() = localSize;
                     if (staticDecl) {
@@ -10330,8 +10323,7 @@ struct initTables {
     } /* regKeyWords */
 
     void initArrays() {
-        FcstCnt = 0;
-        FcstTotal = 0;
+        clearLits();
     } /* initArrays */
 
     void initSets() {
@@ -10376,32 +10368,50 @@ struct initTables {
 
 void finalize()
 {
-    int64_t cnt;
+    int64_t cnt, entry;
+    IdentRecPtr id;
 
-    // The rest of the text: names used before their value was known, the
-    // pool, the module's data and the commons it shares.
+    // The rest of the text: names used before their value was known, the rest
+    // of the module's data with the names it exports, and the shared commons.
     asmRtnStart = 040000;
-    for (int64_t late : asmLateSyms) {
-        int64_t entry = symTab[late - 074000];
-        std::string val = ((entry & halfWord) >> 18) == 041 ?
-            asmCodeName(040000 + (entry & 077777)) : asmAbsName(entry & 077777);
-        fprintf(asmOut, ".S%lo = %s\n", (unsigned long)late,
-                val.empty() ? "0" : val.c_str());
+    for (cnt = 074000; cnt < symTabPos; ++cnt) {
+        entry = symTab[cnt - 074000];
+        if (has(lateSyms[(cnt - 074000) / 48], (cnt - 074000) % 48)) {
+            fprintf(asmOut, ".S%lo =", (unsigned long)cnt);
+            if ((entry & halfWord) >> 18 == 041)
+                putCode(040000 + (entry & 077777));
+            else if (entry & 077777)
+                putAbs(entry & 077777);
+            else
+                fprintf(asmOut, " 0");
+            putc('\n', asmOut);
+        }
+        if (((entry & halfWord) >> 18 & ~020) == 047) {
+            fprintf(asmOut, "    .comm");
+            putExtern(cnt);
+            fprintf(asmOut, ", %ld\n", (long)(entry & 077777));
+        }
     }
     if (usesBoolPair)
         fprintf(asmOut, "    .const\n.Lbool:\n    .word 0, 1\n");
-    if (not POOL.empty()) {
-        fprintf(asmOut, "    .data\n.Lpool:\n");
-        for (int64_t w : POOL)
-            fprintf(asmOut, "    .word 0%lo\n", (unsigned long)w);
-    }
-    asmEmitBlock(074003, ".Lglob", std::vector<int64_t>(moduleDataSize, 0));
-    for (cnt = 074004; cnt < symTabPos; ++cnt) {
-        int64_t entry = symTab[cnt - 074000];
-        if (((entry & halfWord) >> 18 & ~020) == 047)
-            asmEmitBlock(cnt, asmSymName(cnt).c_str(),
-                         std::vector<int64_t>(entry & 077777, 0));
-    }
+    if (dataPos < 0) {
+        fprintf(asmOut, "    .bss\n.Lglob:\n");
+        dataPos = 0;
+    } else
+        fprintf(asmOut, "    .data\n");
+    if (moduleDataSize != dataPos)
+        fprintf(asmOut, "    . = . + %ld\n", (long)(moduleDataSize - dataPos));
+    for (cnt = 0; cnt <= 127; ++cnt)
+        for (id = symHash[cnt]; id; id = id->next())
+            if (id->pck.cl == VARID and id->value() < 074000) {
+                fprintf(asmOut, "    .globl ");
+                putName(id->id);
+                putc('\n', asmOut);
+                putName(id->id);
+                fprintf(asmOut, " = .Lglob");
+                putOffset(id->value());
+                putc('\n', asmOut);
+            }
 } /* finalize */
 
 void usage ()
@@ -10596,9 +10606,6 @@ int main(int argc, char **argv)
         perror(outFileName);
         exit(-1);
     }
-    fprintf(asmOut, "// baseasm output of %s\n",
-            argc > 1 ? argv[1] : "stdin");
-    fprintf(asmOut, "// b6as/Unix-style assembly (see libc/besm6/unix/)\n");
     fprintf(asmOut, "    .text\n");
     curInsnTemplate = 0;
     initTables();

@@ -58,15 +58,17 @@ ones as negative numbers.
 **An entry named before it is filled in is `.S<entry>`**, and `finalize()` equates it. That covers
 forward calls and gotos out of a nested routine.
 
-**Module data is one block, `.Lglob`, based on r1**, laid out whole in `finalize()` at the compiler's
-own offsets, statics included, exported variables being labels inside it. `baseasm.cc` gave each
-variable a symbol and dropped the register, which put `.data` out of a short address's reach. An
-`extern` variable is a `.comm`, or `.data` in the module that initializes it.
+**Module data is one block, `.Lglob`, based on r1**, at the compiler's own offsets, statics included.
+An initializer is written to `.data` as soon as it is parsed, its items held in the arena only until
+then, and `finalize()` adds the space after the last one; a module without any is all `.bss`. The
+names it exports are equates, `name = .Lglob+N`, since `b6as` wants what an equate names to exist. An
+`extern` variable is a `.comm`, unless the module initializes it: then it takes its place in `.Lglob`.
 
 **Single-word constants are `#value`**, which `b6as` and `b6ld` pool. Register 8 in an instruction is
-only a mark saying that its address indexes the literal table. What needs an address, strings and
-enum name tables, is in `.Lpool` in `.data`. `.Lbool` is the 0, 1 pair a condition's value steps along
-with `utc`.
+only a mark saying that its address indexes the literal table, a hash of 256 that is emptied after
+each routine, so nothing that outlives a routine may hold such an index. What needs an address,
+strings and enum name tables, goes to `.Lpool` in `.strng`. `.Lbool` is the 0, 1 pair a condition's
+value steps along with `utc`.
 
 **The long branches are named.** `baseasm.cc` printed `vzm` and `vlm` as `$34` and `$37`, which are
 raw *short* opcodes and different instructions.
