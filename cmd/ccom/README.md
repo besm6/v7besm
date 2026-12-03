@@ -19,7 +19,9 @@ byte, and the text was checked against it word for word; commit 7f60925 is the l
 From here on running programs are the test.
 
 Link as `crt0.o prog.o libccom.a -lc -lruntime`. Deliberate limits: a routine that is passed a
-different number of words than it declares must be variadic, and FORTRAN linkage is gone.
+different number of words than it declares must be variadic; FORTRAN linkage is gone; and external
+names are folded to one case and cut to eight characters, so a program cannot call a libc routine
+whose name is longer.
 
 ## Calls and frames
 
@@ -27,7 +29,8 @@ Entry is `its 13; 13 vjm c$K; 15 utm locals; 1 vtm .Lglob`, K being the nesting 
 `uj c$rK`; `lib/frame.s` shows the frame. A level-K routine addresses its frame through rK: locals
 from 0 up, arguments at fixed negative offsets. r1 is the module's data, set on entry to every
 file-scope routine, because any may be reached from another module. r1..r5 are saved on each entry,
-which is what keeps a pinned base alive over a call. r6 and r7 are never used by generated code.
+which is what keeps a pinned base alive over a call. r6 holds the first argument from the entry on, which is how
+a variadic routine's entry reads its arguments; nothing else uses it, and r7 is never touched.
 
 A routine with `...` cannot have fixed negative offsets, so its entry copies the named arguments to
 the first locals and puts the address of the rest in the next one. Its body reaches the tail as
@@ -146,8 +149,8 @@ refused with exactly its `.err`. `UPDATE=1 ctest -L ccom` rewrites what is expec
 
 Most came from P2C's own suite. Their results were compared with the originals', and what differs is
 libc's `printf` (zero padding, `%e`, no `%a`, `%t` or upper-case conversions), `puts` ending the line,
-and variadic actuals being evaluated left to right. `ascii`, `charptr`, `mixed` and `longjmp_regs`
-are new. `mixed` is the test against `b6cc`: calls and callbacks both ways, varargs, `double`, `char *`
+and variadic actuals being evaluated left to right. `ascii`, `charptr`, `mixed`, `longjmp_regs`,
+`twomod` (two objects of this compiler's) and `bigdata` (module data past 4096 words) are new. `mixed` is the test against `b6cc`: calls and callbacks both ways, varargs, `double`, `char *`
 and a `qsort` comparison routine. `support.c` stands in for the routines of the Pascal runtime.
 
 Left out:
@@ -176,8 +179,16 @@ non-ASCII table entries taken out:
 | the arena's peak while compiling `work.p2c` itself | 6,646 |
 | **total** | **28,297** |
 
-The limit is 28,672, so it fits with 375 words over. That is thin, and one term is a guess: the code
+The limit is 28,672, which leaves 375 words to spare. That is thin, and one term is a guess: the code
 that writes Dubna objects and handles FCB files goes, the text printer comes, and I have assumed they
 cancel out. The levers, none of them used in the table: the literal table (1,000 words) and `symTab`
 (833) can be cut, the error texts can move to a file, and splitting the source into several objects
-lowers the arena peak, because each compilation sees only its part. Peak stack is not measured.
+lowers the arena peak, because each compilation sees only its part. 
+
+The stack is a separate 4,096 words, and `test/frames.py` finds the frames and the recursive cycles
+in the compiled text. The largest frames are 223, 200 and 186 words. The cycles that nest with the
+source: 304 words for all 18 routines of the largest, whose shortest paths are much cheaper; 137
+and 83 for two others; and 218 for each level of routine nesting, of which there are at most four.
+That allows nine trips round the whole of the largest cycle after 872 words of routine nesting and
+some 400 for the leaves. Expression temporaries are not in these figures, so it is a bound to check
+in stage 4 and not a measurement.

@@ -1,0 +1,35 @@
+// Module data on both sides of what a short offset can say: 2048, 4096.
+int lo;
+int pad1[2040];
+int a, b, c, d, e, f, g, h, i, j, k, l;
+int pad2[2030];
+int m, n, o, p, q, r, s, t, u, v, w, x, y, z;
+int big[5000];
+int tail;
+static int st;
+char ch;
+int *ptr;
+
+int get() { static int own; own = own + 3; return own; }
+
+void main() {
+    int ix;
+    lo = 1;
+    a = 2; b = 3; c = 4; d = 5; e = 6; f = 7; g = 8; h = 9; i = 10; j = 11; k = 12; l = 13;
+    m = 14; n = 15; o = 16; p = 17; q = 18; r = 19; s = 20; t = 21; u = 22; v = 23;
+    w = 24; x = 25; y = 26; z = 27;
+    big[0] = 28; big[4999] = 29; tail = 30; st = 31; ch = 'C';
+    pad1[0] = 32; pad1[2039] = 33; pad2[0] = 34; pad2[2029] = 35;
+    ix = 4998;
+    big[ix] = 36;
+    ptr = &big[4999];
+    printf("%d %d %d %d %d %d %d %d %d %d %d %d %d\n", lo, a, b, c, d, e, f, g, h, i, j, k, l);
+    printf("%d %d %d %d %d %d %d %d %d %d %d %d %d %d\n", m, n, o, p, q, r, s, t, u, v, w, x, y, z);
+    printf("%d %d %d %d %c\n", big[0], big[4999], tail, st, ch);
+    printf("%d %d %d %d\n", pad1[0], pad1[2039], pad2[0], pad2[2029]);
+    printf("%d %d %d\n", big[ix], *ptr, ptr - &big[ix]);
+    tail += 5; tail++; st--; big[ix + 1] += tail;
+    printf("%d %d %d %d\n", tail, st, *ptr, get() + get());
+    for (ix = 0; ix < 5000; ix++) big[ix] = ix;
+    printf("%d %d %d %d\n", z, tail, st, big[2500]);
+}

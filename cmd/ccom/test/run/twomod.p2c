@@ -1,0 +1,27 @@
+// Two objects of this compiler's: twomod.p2c2 is the other one.  Statics and
+// routines of the same name, variables shared both ways, a module base that has to change
+// on every call across, and literals and strings of each object's own.
+extern int shared;              // defined there
+extern int table[4];            // initialized there
+int mine = 5;                   // seen there
+static int hidden = 1000;
+int far2(int) assembler;
+int bump() assembler;
+int via(int (*f)(int), int) assembler;
+char *name2() assembler;
+
+int helper(int x) { return x + hidden; }
+int local(int x) { static int calls; calls++; return x * 2 + calls + hidden; }
+int same(int a, int b) { return a == b; }
+
+void main() {
+    int i, s;
+    shared = 7;
+    printf("%d %d\n", far2(1), helper(1));
+    printf("%d %d %d\n", bump(), shared, mine);
+    s = 0;
+    for (i = 0; i < 4; i++) s = s * 10 + table[i];
+    printf("%d\n", s);
+    printf("%d %d %d\n", via(local, 3), via(local, 3), hidden);
+    printf("%s %s %d\n", name2(), "first", same(shared, 8));
+}

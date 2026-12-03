@@ -1,0 +1,10 @@
+int shared;
+int table[4] = { 4, 3, 2, 1 };
+extern int mine;
+static int hidden = 2000;
+int helper(int x) { return x + hidden; }
+int same(int a, int b) { return a != b; }
+extern int far2(int x) { return helper(x) + shared; }
+extern int bump() { shared++; mine += 10; return same(shared, mine); }
+extern int via(int (*f)(int), int x) { int r; r = f(x); return r * 10 + (hidden == 2000); }
+extern char *name2() { return "second"; }
