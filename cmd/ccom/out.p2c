@@ -1,0 +1,906 @@
+/* Writing the assembly text: instructions, literals, symbols, data. */
+int jumpType;
+int symTabPos;
+int prevOpcode;
+int symTabCnt;
+int helperNames[HELPERS] = { 0,
+        0,
+        t'C/2     ',
+        t'C/3     ',
+        t'C/4     ',
+        t'C/5     ',
+        t'B/MOD   ',
+        t'C/MI    ',
+        t'B/DIV   ',
+        0,
+/*10*/  0,
+        0,
+        0,
+        t'C/NW    ',
+        t'C/RR    ',
+        t'C/TR    ',
+        0,
+        0,
+        0,
+        t'C/LNGPAR',
+/*20*/  t'C/LDAR  ',
+        t'C/00C   ',
+        t'C/STAR  ',
+        t'P/EQ    ',
+        t'P/GE    ',
+        0,
+        0,
+        0,
+        t'B/LSH   ',
+        t'B/RSH   ',
+/*30*/  0,
+        t'C/Z2    ',     /* entry without parameters, level 2 up */
+        t'C/Z3    ',
+        t'C/Z4    ',
+        t'C/Z5    ',
+        t'C/R2    ',     /* exit, level 2 up */
+        t'C/R3    ',
+        t'C/R4    ',
+        t'C/R5    ',
+        t'B/PADD  ',
+/*40*/  t'B/PDIFF ',
+        t'C/LDB   ',
+        t'C/STB   ',
+        t'C/INC   ',
+        t'C/DEC   ',
+/*45*/  t'C/CMP   '};
+//
+/* Backing storage is zero-based; symTabPos and all references stored in the
+   compiler's records remain BESM symbol-table addresses starting at 074000. */
+int symTab[01501];
+objbuf objBuffer;
+/* Which symbol-table entries were named before they were filled in. */
+static int lateSyms[18];
+/* Words laid in the pool, and in the module's data, -1 while that has none. */
+int poolCnt;
+int dataPos = -1;
+static int usesBoolPair;
+/* The literals of the routine being compiled, by which its instructions name
+   them: fixedLits and then a hash table, emptied with the code buffer.  No
+   word of it is zero but the first and the free ones. */
+static int literals[MAXLIT];
+static int fixedLits[NFIXED] = {
+    0, 1, 06400000000000000, 07777777777777777, 04000000000000000 };
+/* The routine being flushed.  Only its first word gets a label. */
+int asmRtnStart;
+static int asmRtnEnd;
+int *asmOut;
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+// A name of six-bit characters as b6as spells it: lower case, '$' for the '/' of
+// the runtime's names, '_' for '*'.  The packed-array helpers C/00C carry the
+// element width in their fourth character, which need not be a letter: such a
+// one is '$' and its octal code.
+extern void putName(int val) {
+int i, c;
+    for (i = 42; i >= 0; i -= 6) {
+        c  =  (val >> i) & 077;
+        if (c == 0)
+            continue;
+        if (020 <= c && c <= 031)
+            fputc(c + 040, asmOut);
+        else if (041 <= c && c <= 072)
+            fputc(c + 0100, asmOut);
+        else if (c == 012)
+            fputc('_', asmOut);
+        else if (c == 017)
+            fputc('$', asmOut);
+        else
+            fprintf(asmOut, "$%02o", c);
+    }
+} /* putName */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+void putOffset(int off) {
+    off &= 077777;
+    if (off >= 040000)
+        fprintf(asmOut, "-%d", 0100000 - off);
+    else if (off)
+        fprintf(asmOut, "+%d", off);
+} /* putOffset */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+// A code address as an offset from the routine being flushed.  Any other
+// routine will do for a reference as well, the layout being fixed.
+void putCode(int addr) {
+    fprintf(asmOut, " .L%o", asmRtnStart);
+    putOffset(addr - asmRtnStart);
+} /* putCode */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+// An absolute address, as b6as takes it: decimal, and negative when it lies in
+// the top part, which is the only spelling a short instruction accepts there.
+void putAbs(int addr) {
+    if (addr >= 040000)
+        addr -= 0100000;
+    if (addr)
+        fprintf(asmOut, " %d", addr);
+} /* putAbs */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+// The name of a symbol-table entry that is an external's.
+extern void putExtern(int addr) {
+int entry;
+    entry  =  symTab[addr - 074000];
+    fputc(' ', asmOut);
+    putName(entry & 020000000 ? symTab[addr + 1 - 074000] : entry & ~halfWord);
+} /* putExtern */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+// What a symbol-table reference stands for: one of the two blocks, an external,
+// a code address, a symbol and an offset, or a number.  An entry still empty
+// belongs to a routine or a label yet to be defined: finalize() equates its
+// name.
+void putSymRef(int addr) {
+int entry, kind;
+    entry  =  symTab[addr - 074000];
+    kind  =  (entry & halfWord) >> 18;
+    if (addr == 074001)
+        fprintf(asmOut, " .Lpool");
+    else if (addr == 074003)
+        fprintf(asmOut, " .Lglob");
+    else if ((kind & ~024) == 043)          /* 043, 047, and with a long name */
+        putExtern(addr);
+    else if (entry == 0 || addr == 074002) {
+        fprintf(asmOut, " .S%o", addr);
+        addr -= 074000;
+        lateSyms[addr / 48] |= E48 >> addr % 48;
+    } else if (kind == 041)
+        putCode(040000 + (entry & 077777));
+    else if (kind == 0) {
+        /* The symbol is in 12 bits, as in a short address. */
+        putSymRef((entry >> 24 & 07777) + 070000);
+        putOffset(entry);
+    } else
+        putAbs(entry & 077777);
+} /* putSymRef */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+// Print one half-word.  Every instruction keeps its base register; only the
+// address is rendered.  In the Dubna object a short address from 04000 up, and
+// a long one from 074000 up, names a symbol-table entry -- there is no such
+// thing as a negative address.
+void prHalf(int insn) {
+int m, addr, op, name;
+/* What b6as calls the instructions: 000-047 the short ones, then the long ones,
+   020-037.  The rest are written $NN, @NN. */
+static int insnNames[56] = {
+    'atx', 'stx', 'mod', 'xts', 'a+x', 'a-x', 'x-a', 'amx',
+    'xta', 'aax', 'aex', 'arx', 'avx', 'aox', 'a/x', 'a*x',
+    'apx', 'aux', 'acx', 'anx', 'e+x', 'e-x', 'asx', 'xtr',
+    'rte', 'yta', 0,     'ext', 'e+n', 'e-n', 'asn', 'ntr',
+    'ati', 'sti', 'ita', 'its', 'mtj', 'j+m', 0,     0,
+    0,     0,     'utc', 'wtc', 'vtm', 'utm', 'uza', 'u1a',
+    'uj',  'vjm', 0,     0,     'vzm', 0,     0,     'vlm' };
+    insn &= halfWord;
+    m  =  insn >> 20;
+    if (insn & 02000000) {
+        addr  =  insn & 077777;
+        op  =  insn >> 15 & 037;
+        name  =  insnNames[op + 030];
+    } else {
+        addr  =  insn & 07777;
+        op  =  insn >> 12 & 077;
+        name  =  op < 050 ? insnNames[op] : 0;
+    }
+    if (m && (insn & 02000000 || m != 8))
+        fprintf(asmOut, "%3d ", m);
+    else
+        fprintf(asmOut, "    ");
+    if (name == 0)
+        fprintf(asmOut, insn & 02000000 ? "@%02o" : "$%02o", op);
+    else {
+        if (name >> 16)
+            fputc(name >> 16, asmOut);
+        fputc(name >> 8 & 0377, asmOut);
+        fputc(name & 0377, asmOut);
+    }
+    if (! (insn & 02000000)) {
+        if (m == 8) {
+            if (addr >= (BOOLPAIR & 07777)) {
+                usesBoolPair  =  true;
+                fprintf(asmOut, addr & 1 ? " .Lbool+1" : " .Lbool");
+            } else
+                fprintf(asmOut, " #0%o", literals[addr]);
+            fputc('\n', asmOut);
+            return;
+        }
+        if (addr >= 04000)
+            addr += 070000;
+    }
+    if (addr >= 074000)
+        putSymRef(addr);
+    else if (addr < 040000 || addr >= 070000)
+        putAbs(addr);
+    else if ((asmRtnStart <= addr && addr < asmRtnEnd) ||
+             (m == 14 && (insn & 03700000) == KUJ))
+        /* An indexed jump's address is a case table less its lowest label, and
+           need not be in the routine at all. */
+        putCode(addr);
+    else
+        fprintf(asmOut, " .L%o", addr);     /* a routine */
+    fputc('\n', asmOut);
+} /* prHalf */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+void prWord(int wrd) {
+int left;
+    left  =  wrd >> 24 & halfWord;
+    prHalf(left);
+    /* b6as fills the right half itself after a call and an extracode, and a
+       filler printed here would land in the next word. */
+    if ((wrd & halfWord) == KUTC &&
+        ((left & 03700000) == KVJM ||
+         ((left & 02000000) == 0 && (left & 01777777) >= 0500000)))
+        return;
+    prHalf(wrd & halfWord);
+} /* prWord */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+// Begin a run of words in the pool that has addresses; answer where it is.
+extern int openPool() {
+    fprintf(asmOut, "    .strng\n");
+    if (poolCnt == 0)
+        fprintf(asmOut, ".Lpool:\n");
+    return poolCnt;
+} /* openPool */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+extern void putWord(int wrd) {
+    fprintf(asmOut, "    .word 0%o\n", wrd);
+} /* putWord */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+extern void toPool(int wrd) {
+    putWord(wrd);
+    ++poolCnt;
+} /* toPool */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+extern void backToText() {
+    fprintf(asmOut, "    .text\n");
+} /* backToText */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+// The buffered string, as setAddrTo wants it: where it starts in the pool.
+extern int strToPool() {
+int start, i;
+    start  =  openPool();
+    for (i = 0; i < strWords; ++i)
+        toPool(strBuf[i]);
+    backToText();
+    return start;
+} /* strToPool */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+// Forget the literals of the routine just written out.
+extern void clearLits() {
+int i;
+    for (i = 0; i < MAXLIT; ++i)
+        literals[i]  =  i < NFIXED ? fixedLits[i] : 0;
+} /* clearLits */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+//              form1Insn                 %
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+extern void form1Insn(int arg) {
+int insn, opcode;
+int half1, half2;
+int pos;
+int noElide;
+static int prevInsn;
+    noElide  =  arg & insnNoElide;
+    insn  =  arg & ~insnNoElide;
+    opcode = insn & 077700000;
+    if (opcode == KUJ) {
+        if (prevOpcode == opcode)
+            return; /* no use in UJ after UJ */
+        if (! (objHalfIdx & 1) && prevOpcode == 1) {
+            pos  =  objHalfIdx - 2;
+            // The half before the call must not be setting C for it.
+            half1  =  objBuffer.halves[pos-1] & 03700000;
+            if ((objBuffer.halves[pos] & 077700000) == KVJM+I13 &&
+                half1 != KUTC && half1 != KWTC) {
+                prevOpcode  =  opcode;
+                half1 = insn & 077777U;
+                half2 = objBuffer.halves[pos] & 077777U;
+                objBuffer.halves[pos]  =  KVTM+I13 | half1;
+                objBuffer.halves[pos+1]  =  KUJ | half2;
+                return;
+            }
+        }
+    } else if (!noElide && prevOpcode > 1 && insn & 07777 &&
+        (insn ^ prevInsn) == (KATX ^ KXTA) /* maybe ATX/XTA */) {
+// Load after store; if the load reg/off is the same as the store,
+// and the store was not a stack push, there is no need to do the read.
+// Not when the load is marked: it is feeding a branch, and dropping it would
+// leave the branch reading whatever omega the body computed with -- after an
+// additive op that is a sign test, not "is it zero".
+        if (prevInsn != KATX+SP &&
+            (prevInsn & 02770000) == KATX /* but still ATX */)
+            return; /* skip the XTA */
+    }
+    prevOpcode  =  opcode;
+    prevInsn  =  insn;
+    objBuffer.halves[objHalfIdx]  =  insn & halfWord;
+    ++objHalfIdx;
+    if (! (objHalfIdx & 1)) {
+        ++moduleOffset;
+        if (objHalfIdx == 2050) {
+            error(49); /* errTooManyInsnsInBlock */
+            objHalfIdx  =  2;
+        }
+    }
+} /* form1Insn */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+extern void form2Insn(int i1, int i2) {
+    form1Insn(i1);
+    form1Insn(i2);
+} /* form2Insn */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+extern void form3Insn(int i1, int i2, int i3) {
+    form2Insn(i1, i2);
+    form1Insn(i3);
+} /* form3Insn */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+extern void disableNorm() {
+const int disNormTemplate = KNTR+7;
+    if (arithMode != 1) {
+        form1Insn(disNormTemplate);
+        arithMode  =  1;
+    }
+} /* disableNorm */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+extern void formJump(int *arg) {
+int pos;
+    if (prevOpcode != KUJ) {
+        pos  =  objHalfIdx;
+        form1Insn(jumpType + *arg);
+        if (objHalfIdx == pos)
+            pos -= 2;
+        *arg  =  pos;
+    }
+} /* formJump */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+extern void padToLeft() {
+    if (objHalfIdx & 1)
+        form1Insn(KUTC);
+    prevOpcode  =  0;
+} /* padToLeft */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+extern void formAndAlign(int arg) {
+    form1Insn(arg);
+    padToLeft();
+    prevOpcode  =  1;
+} /* formAndAlign */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+extern void putToSymTab(int arg) {
+    symTab[symTabPos - 074000]  =  arg;
+    if (symTabPos == 075500) {
+        error(50); /* errSymbolTableOverflow */
+        symTabPos  =  074000;
+    } else
+        ++symTabPos;
+} /* putToSymTab */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+extern int allocExtSymbol(int sym) {
+int pos;
+    /* An entry has room for a name of four characters.  A longer one takes the
+       entry after it, for itself. */
+    pos  =  symTabPos;
+    if (curVal.i & halfWord) {
+        putToSymTab(sym | 020000000U);
+        putToSymTab(curVal.i);
+    } else
+        putToSymTab(sym | curVal.i);
+    return pos;
+} /* allocExtSymbol */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+extern int getHelperProc(int l3arg1z) {
+/* The external symbol allocated for each helper, remembered so that a helper
+   named twice costs one symbol.  Nothing else reads it, and it has to survive
+   the call, so it is this routine's own static. */
+static int helperMap[HELPERS];
+    if (helperMap[l3arg1z] == 0) {
+        curVal.i  =  helperNames[l3arg1z];
+        helperMap[l3arg1z]  =  allocExtSymbol(extSymMask);
+    }
+    return  helperMap[l3arg1z] + (KVJM+I13);
+} /*getHelperProc */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+// A value's symbol-table entry: a hash of 128 leads from one to the other, and
+// an entry that finds it full is made anew each time.
+extern int allocSymtab(int arg) {
+static int symOf[128];
+int i;
+    i  =  (arg ^ arg >> 9 ^ arg >> 24 ^ arg >> 33) & 0177;
+    while (symOf[i]) {
+        if (symTab[symOf[i] - 074000] == arg)
+            return symOf[i];
+        i  =  (i + 1) & 0177;
+    }
+    if (symTabCnt < 120) {
+        ++symTabCnt;
+        symOf[i]  =  symTabPos;
+    }
+    putToSymTab(arg);
+    return symTabPos - 1;
+} /* allocSymtab */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+// The operand naming curVal in the literal table, I8 included: a caller must
+// never add I8 again.
+extern int getFCSToffset() {
+int i, val, tries;
+    val  =  curVal.i;
+    for (i = 0; i < NFIXED; ++i)
+        if (val == literals[i])
+            return i + I8;
+    i  =  (val ^ val >> 9 ^ val >> 24 ^ val >> 37) & (MAXLIT - 1);
+    for (tries = MAXLIT; tries; --tries) {
+        if (val == literals[i])
+            return i + I8;
+        if (i && literals[i] == 0) {
+            literals[i]  =  val;
+            return i + I8;
+        }
+        i  =  (i + 1) & (MAXLIT - 1);
+    }
+    error(204);
+    return I8;
+} /* getFCSToffset */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+extern int getValueOrAllocSymtab(int value) {
+    curVal.i  =  value & 077777;
+    return (040000 >= curVal.i) ? curVal.i
+        : allocSymtab((curVal.i | 040000000U) & halfWord);
+} /* getValueOrAllocSymtab */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+// fixup -- address-fixup helper.  mode 0 starts a chain at moduleOffset,
+// and the other modes patch a pending chain; see the arms below.
+extern void fixup(int mode, int arg) {
+int addr, insn;
+int work, offset;
+    if (mode == 0) {
+        padToLeft();
+        curVal.i  =  moduleOffset;
+L1:     addr  =  curval.i & 077777U;
+        while (arg) {
+            insn  =  objBuffer.halves[arg];
+            curVal.i  =  insn & 077777U;
+            objBuffer.halves[arg]  =  insn & 077700000 | addr;
+            arg  =  curVal.i;
+        }
+        return;
+    } else if (mode < -2) {
+        arg  -=  curVal.i;
+        offset  =  getFCSToffset();
+        work  =  -mode;
+        curVal.i  =  arg;
+        arg  =  getFCSToffset();
+        form3Insn(KATX+SP+1, KSUB+offset, work);
+        form3Insn(KRSUB+arg, work, KXTA+SP+1);
+        return;
+    }
+    curVal.i  =  mode;
+    goto L1;
+} /* fixup */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+extern int leftAlign(int val) {
+    while ((val & [0..5]) == 0U) {
+        val <<= 6;
+    }
+    return val;
+} /* leftAlign */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+extern void outputObjFile() {
+int idx, nwords;
+    padToLeft();
+    nwords  =  (objHalfIdx >> 1) - 1;
+    asmRtnEnd  =  moduleOffset;
+    asmRtnStart  =  moduleOffset - nwords;
+    if (nwords)
+        fprintf(asmOut, ".L%o:\n", asmRtnStart);
+    for (idx = 1; idx <= nwords; ++idx)
+        prWord(objBuffer.words[idx]);
+    prevOpcode  =  0;
+    clearLits();
+} /* outputObjFile */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+extern void genOneOp() { /* genOneOp */
+int insnBufIdx;
+int noElide, bufMark;
+int i, l4var3z, l4var4z;
+oiptr l4inl6z, l4inl7z, l4inl8z;
+int l4var9z;
+int insnBuf[201];
+int curInsn;
+int tempInsn;
+oiptr l4oi212z;
+int l4var213z;
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+void addInsnToBuf(int insn) {
+    insnBuf[insnBufIdx]  =  insn;
+    ++insnBufIdx;
+} /* addInsnToBuf */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+void add2InsnsToBuf(int insn1, int insn2) {
+    insnBuf[insnBufIdx]  =  insn1;
+    insnBuf[insnBufIdx+1]  =  insn2;
+    insnBufIdx += 2;
+} /* add2InsnsToBuf */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+int findLabel() {
+    l4inl7z  =  l4inl6z;
+    while (l4inl7z) {
+        if (l4inl7z->mode == curInsn) {
+            while (l4inl7z->code == macro) {
+                l4inl7z  =  (oiptr)l4inl7z->offset;
+            }
+            return true;
+        } else {
+            l4inl7z  =  l4inl7z->next;
+        }
+    }
+    return false;
+} /* findLabel */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+void addJumpInsn(int opcode) {
+    if (!findLabel()) {
+        l4inl7z = malloc(sizeof(oneinsn));
+        l4inl7z->next  =  l4inl6z;
+        l4inl7z->mode  =  curInsn;
+        l4inl7z->code  =  0;
+        l4inl7z->offset  =  0;
+        l4inl6z  =  l4inl7z;
+    }
+    addInsnToBuf(macro + opcode + (int)l4inl7z);
+} /* addJumpInsn */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+void processInsn() {
+        curInsn  =  insnBuf[l4var4z];
+        noElide  =  curInsn & insnNoElide;
+        curInsn &= ~insnNoElide;
+        tempInsn  =  curInsn & [23:32];
+        if (tempInsn == KATX+SP) {
+            i  =  l4var4z + 1;
+            while (insnBufIdx + 1 != i) {
+                curVal.i  =  insnBuf[i] & [23, 28:35];
+                tempInsn  =  curVal.i & [23, 28:32];
+                if (curVal.i == KXTA) {
+                    insnBuf[i] ^= [32, 34, 35];
+                    return;
+                } else if (curVal.i == KITA) {
+                    insnBuf[i] |= [35];
+                    return;
+                } else if (curVal.i == KNTR ||
+                    tempInsn == KUTC ||
+                    tempInsn == KWTC ||
+                    tempInsn == KVTM)
+                    ++i;
+                else {
+                    i  =  insnBufIdx + 1;
+                }
+            }
+        }
+        if (curInsn == KUTC)
+            return;
+        if (curInsn < macro) {
+            form1Insn(curInsn | noElide);
+            tempInsn  =  curInsn & 03700000U;
+            if (tempInsn == 03100000U || /* VJM */
+               tempInsn == 0500000U)    /* ELFUN */
+             {
+                padToLeft();
+                prevOpcode  =  1;
+            }
+            return;
+        }
+        if (curInsn >= 3*macro) {
+            curInsn  =  curInsn - 3*macro;
+            if (curInsn >= 4096) {
+                l4var213z  =  true;
+                curInsn -= 4096;
+            } else {
+                l4var213z  =  false;
+            }
+            i  =  BOOLPAIR + l4var213z;
+            tempInsn  =  l4var213z ? -1 : 1;
+            if (curInsn == 0) {
+                padToLeft();
+                form1Insn(KUZA + moduleOffset + 1);
+            } else if (! (objHalfIdx & 1)) {
+                /* Put UTC in the right half so the patched branch target is
+                   the following left-half XTA. */
+                form1Insn(KUTC);
+            }
+            form1Insn(KUTC + getValueOrAllocSymtab(tempInsn));
+            if (curInsn) {
+                if (! findLabel())
+                    error(211);
+                fixup(0, l4inl7z->code);
+            }
+            form1Insn(KXTA + i);
+            return;
+        }
+        if (curInsn >= 2*macro) {
+            l4inl7z  =  (oiptr)(curInsn - 2*macro);
+            fixup(0, l4inl7z->code);
+            l4inl7z->offset  =  moduleOffset;
+        } else {
+            curInsn -= macro;
+            curVal.i  =  curInsn & 03700000;
+            jumpType  =  curVal.i;
+            curVal.i  =  curInsn & 077777;
+            l4inl7z  =  (oiptr)curVal.i;
+            formJump(&l4inl7z->code);
+            jumpType  =  KUJ;
+            return;
+        }
+}
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+    if (insnList == NULL)
+         return;
+    usedRegs |= insnList->regsused;
+    l4oi212z  =  insnList->head;
+    l4var9z  =  KNTR+7;
+    insnBufIdx  =  1;
+    if (l4oi212z == NULL)
+        return;
+    l4inl6z  =  NULL;
+    while (l4oi212z) {
+        tempInsn  =  l4oi212z->code;
+        l4var4z  =  tempInsn -  macro;
+        curInsn  =  l4oi212z->offset;
+        /* Read before the node is stepped past, applied after its
+           instruction is buffered. */
+        noElide  =  l4oi212z->mode & mdNoElide;
+        bufMark  =  insnBufIdx;
+        switch (l4oi212z->mode & 7) {
+         case 0: break;
+         case 1:
+             if (arithMode != 1) {
+                 addInsnToBuf(KNTR+7);
+                 arithMode  =  1;
+             }
+             break;
+         case 2: arithMode  =  1; break;
+         case 3:
+             if (arithMode != 2) {
+                 addInsnToBuf(KNTR);
+                 arithMode  =  2;
+             }
+             break;
+         case 4: arithMode  =  2;
+        } /* switch */
+        l4oi212z  =  l4oi212z->next;
+        if (l4var4z >= 0) {
+            switch (l4var4z) {
+            case 0: addJumpInsn(KUZA); break;
+            case 1: addJumpInsn(KU1A); break;
+            case 2:
+                tempInsn  =  curInsn % 4096U;
+                curInsn /= 4096U;
+                addJumpInsn(KUJ);
+                curInsn  =  tempInsn;
+            // FALLTHRU
+            case 21:
+                if (findLabel())
+                    addInsnToBuf(2*macro+(int)l4inl7z);
+                else
+                    error(206);
+                break;
+            case 3:
+                 tempInsn  =  curInsn % 4096U;
+                 curInsn /= 4096U;
+                 l4var213z  =   findLabel();
+                 l4inl8z  =  l4inl7z;
+                 curInsn  =  tempInsn;
+                 l4var213z  =  l4var213z && findLabel();
+                 if (l4var213z)
+                    { register oneinsn *oi = l4inl7z;
+                        oi->code  =  macro;
+                        oi->offset  =  (int)l4inl8z;
+                    }
+                else
+                    error(207);
+                break;
+            case mcCOND2INT:
+                addInsnToBuf(3*macro + curInsn);
+                break;
+            case mcPOP:
+                if ((insnBuf[insnBufIdx-1] & [21:23, 28:35]) == 0U)
+                    insnBuf[insnBufIdx-1] |= [35];
+                else
+                    addInsnToBuf(KXTA+SP);
+                break;
+            case mcPUSH:
+                if (l4oi212z) {
+                    tempInsn  =  l4oi212z->code;
+                    if ((tempInsn & [21:23, 28:35]) == [32]) {
+                        l4oi212z->code  =
+                            tempInsn - KXTA + KXTS;
+                        break;
+                    }
+                }
+                addInsnToBuf(KATX+SP);
+                break;
+            case mcACC2ADDR:
+                add2InsnsToBuf(KATI+14, KUTC+I14);
+                break;
+            case mcSTK2ADDR:
+                /* The same, for a call whose argument 1 is on the stack:
+                   STI takes the address and pops the argument back. */
+                add2InsnsToBuf(KSTI+14, KUTC+I14);
+                break;
+            case mcMULTI:
+                addInsnToBuf(getHelperProc(7));        /* C/MI */
+                break;
+            case mcADDSTK2REG:
+                add2InsnsToBuf(KWTC+SP, KUTM+
+                               indexreg[curInsn]);
+                break;
+            case mcADDACC2REG:
+                add2InsnsToBuf(KATI+14, KMADDJ+I14 + curInsn);
+                break;
+            case 14:
+                add2InsnsToBuf(indexreg[curInsn] + KVTM,
+                               KITA + curInsn);
+                break;
+            case mcMINEL:
+                add2InsnsToBuf(KANX, KSUB+E1);
+                break;
+            case mcPOP2ADDR:
+                addInsnToBuf(KVTM+I14);
+                add2InsnsToBuf(KXTA+SP, KATX+I14);
+                break;
+            case mcPCKSTORE:
+                add2InsnsToBuf(KVTM+I14, KXTA+I14);
+                curVal.i  =  040077777U;
+                add2InsnsToBuf(allocSymtab(curVal.i) + (KXTS+SP),
+                               KAAX+curInsn);
+                add2InsnsToBuf(KAEX+SP, KATX+I14);
+                break;
+            case mcMALLOC:
+                /* MALLOC(N): N is in ACC (placed there by prepLoad).
+                   Move N to register 14 and invoke the heap-allocator
+                   helper #13, which returns the newly
+                   allocated pointer in ACC.  Same calling convention as
+                   the NEW system procedure. */
+                add2InsnsToBuf(KATI+14, getHelperProc(13));
+                break;
+            } /* switch */
+        } else {
+            if ((tempInsn >> (47-28)) & 1) {
+                addInsnToBuf(getValueOrAllocSymtab(curInsn)+tempInsn);
+            } else {
+                curval.i  =  curInsn & 077777;
+                if (curVal.i < 2048)
+                    addInsnToBuf(tempInsn + curInsn);
+                else if (curVal.i >= 28672 || curVal.i < 4096) {
+                    addInsnToBuf(
+                        allocSymtab((curVal.i | 040000000U) & halfWord)
+                        + tempInsn - 28672);
+                } else {
+                    add2InsnsToBuf(getValueOrAllocSymtab(curVal.i)
+                                   + KUTC, tempInsn);
+                }
+            }
+        }
+        if (noElide && insnBufIdx != bufMark)
+            insnBuf[insnBufIdx-1] |= insnNoElide;
+    }
+    --insnBufIdx;
+    for (l4var4z = insnBufIdx; l4var4z >=1; --l4var4z) {
+        curInsn  =  insnBuf[l4var4z];
+        if (curInsn == KNTR || curInsn == KNTR+7)
+         {
+            l4var3z  =  l4var4z - 1;
+            l4var213z  =  false;
+            while (l4var3z >= 1) {
+                tempInsn  =  insnBuf[l4var3z] & 03700000U;
+                if ((tempInsn != KUTC) && (tempInsn != KWTC))
+                    break;
+                --l4var3z;
+            }
+            ++l4var3z;
+            if (l4var3z != l4var4z) {
+                for (i = l4var4z-1; i >= l4var3z; --i) {
+                    insnBuf[i+1]  =  insnBuf[i];
+                }
+            }
+            insnBuf[l4var3z]  =  curInsn;
+        }
+    }
+    for (l4var4z = 1; l4var4z <= insnBufIdx; ++l4var4z)
+        processInsn();
+    insnList  =  NULL;
+    while (l4inl6z) {
+        { register oneinsn *oi = l4inl6z;
+            if (oi->offset == 0) {
+                jumpTarget  =  oi->code;
+                return;
+            } else
+                l4inl6z  =  oi->next;
+        }
+    }
+    liveRegs &= ~usedRegs;
+} /* genOneOp */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+extern void finalize() {
+int cnt, entry, where;
+irptr id;
+    // The rest of the text: names used before their value was known, the rest
+    // of the module's data with the names it exports, and the shared commons.
+    asmRtnStart  =  040000;
+    for (cnt = 074000; cnt < symTabPos; ++cnt) {
+        where  =  cnt - 074000;
+        entry  =  symTab[where];
+        if (has(lateSyms[where / 48], where % 48)) {
+            fprintf(asmOut, ".S%o =", cnt);
+            if ((entry & halfWord) >> 18 == 041)
+                putCode(040000 + (entry & 077777));
+            else if (entry & 077777)
+                putAbs(entry & 077777);
+            else
+                fprintf(asmOut, " 0");
+            fputc('\n', asmOut);
+        }
+        if (((entry & halfWord) >> 18 & ~020) == 047) {
+            fprintf(asmOut, "    .comm");
+            putExtern(cnt);
+            fprintf(asmOut, ", %d\n", entry & 077777);
+        }
+        if ((entry & 063000000) == 063000000)
+            ++cnt;                  /* its name is next */
+    }
+    if (usesBoolPair)
+        fprintf(asmOut, "    .const\n.Lbool:\n    .word 0, 1\n");
+    if (dataPos < 0) {
+        fprintf(asmOut, "    .bss\n.Lglob:\n");
+        dataPos  =  0;
+    } else
+        fprintf(asmOut, "    .data\n");
+    if (moduleDataSize != dataPos)
+        fprintf(asmOut, "    . = . + %d\n", moduleDataSize - dataPos);
+    for (cnt = 0; cnt <= 127; ++cnt)
+        for (id = symHash[cnt]; id; id = id->pck.p.next)
+            if (id->pck.p.cl == VARID && id->value < 074000) {
+                fprintf(asmOut, "    .globl ");
+                putName(id->id);
+                fputc('\n', asmOut);
+                putName(id->id);
+                fprintf(asmOut, " = .Lglob");
+                putOffset(id->value);
+                fputc('\n', asmOut);
+            }
+} /* finalize */

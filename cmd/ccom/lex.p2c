@@ -1,0 +1,928 @@
+/* Reading the source: characters, symbols, messages about errors. */
+NumberFormat numFormat;
+operator charClass;
+int linePos;
+int prevErrPos;
+int errsInLine;
+int totalErrors;
+int eofOverreads;
+int litLen;
+// A double-quoted string is packed into strBuf rather than laid straight into
+// the constant pool: which pool the words belong in is the consumer's to
+// decide.  parseLiteral puts them in FCST, an expression needing an address to
+// load from; parseInitializer puts them into the initializer stream instead,
+// where they cost no pool word and coalesce with the items around them.  The
+// longest a string can reach is the 125 characters doCharConst stores, which
+// is 21 words.
+int strBuf[21];
+// Set whenever the string literal just packed into strBuf/strWords was
+// t"..." (TEXT, 6 bits/char) rather than plain ISO (8 bits/char): the
+// lexer's own textLit is gone by the time parseLiteral and
+// parseConstDeclValue run, so this is what they read instead.
+int strIsText;
+char CH;
+char *lexMemPtr;
+static char lexSaveCH;
+int errLine;
+int atEOL;
+int checkTypes;
+static int lexSaveEOL;
+word curToken;
+int jb9999[8];
+static char lineBuf[132];
+       // from 1
+static int errMap[10];
+static kword *kwordHash[128] = NULL:128;
+static symbol charSym[128] = {
+    NOSY:128,
+    ['0']=INTCONST:10, ['A']=IDENT:26, ['a']=IDENT:26,
+    ['\'']=CHARCONST, ['"']=CHARCONST, ['_']=IDENT,
+    ['<']=EXPROP, ['>']=EXPROP, ['+']=EXPROP, ['-']=EXPROP,
+    ['|']=EXPROP, ['*']=EXPROP, ['/']=EXPROP, ['%']=EXPROP, ['&']=EXPROP,
+    [',']=COMMA, ['.']=PERIOD, ['^']=EXPROP, ['(']=LPAREN, [')']=RPAREN,
+    ['{']=BEGINSY, ['}']=ENDSY, [';']=SEMICOLON, ['[']=LBRACK, [']']=RBRACK, ['=']=BECOMES,
+    [':']=COLON, ['!']=EXPROP, ['~']=EXPROP, ['?']=EXPROP };
+/* The six-bit code of each character from '*' on. */
+static char iso2text[128-'*'] = {
+    012, 036, 0, 035, 0, 017,                           // * + , - . /
+    020, 021, 022, 023, 024, 025, 026, 027, 030, 031,   // 0-9
+    0:7,
+    041, 042, 043, 044, 045, 046, 047, 050, 051, 052, 053, 054, 055,
+    056, 057, 060, 061, 062, 063, 064, 065, 066, 067, 070, 071, 072,
+    0:4, 012, 0,
+    041, 042, 043, 044, 045, 046, 047, 050, 051, 052, 053, 054, 055,
+    056, 057, 060, 061, 062, 063, 064, 065, 066, 067, 070, 071, 072,
+    0:5 };
+int *srcIn;
+void error(int errno);
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+//              Messages                  %
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+// The text of each error, after its number plus one.  Each string starts a
+// word, so the next begins at the sixth character after the last word's first.
+static __packed char errTexts[] = {
+    "\001Boolean required",
+    "\002No comma nor semicolon",
+    "\003Identifier already defined",
+    "\004Missing identifier",
+    "\005Not a type",
+    "\006Simple type required",
+    "\007Missing constant",
+    "\010Constant of other type required",
+    "\011Missing index type",
+    "\012Type must not be a file type",
+    "\014Unknown identifier",
+    "\015Bad symbol",
+    "\016Variable is not a pointer",
+    "\017Expression is not of integer type",
+    "\021Label not defined in block",
+    "\022Label already defined in line",
+    "\023Label not defined",
+    "\026Other types of operands required",
+    "\027Illegal type of variable preceding",
+    "\030Type ID instead of a variable",
+    "\031Expression in set constructor of incompatible type",
+    "\032Expression is not a discriminant of scalar type",
+    "\034Variable needed before expression",
+    "\035Using a variable after indexing packed array",
+    "\036Index out of bounds",
+    "\042Illegal types for assignment",
+    "\043Type does not fit the file element type",
+    "\0442nd write spec is only for real",
+    "\045Too few parameters",
+    "\046Missing INPUT file in program header",
+    "\047Too many parameters",
+    "\050Argument kind mismatch in call",
+    "\051Argument type mismatch in call",
+    "\052No comma or parenthesis, or too few args",
+    "\053Missing parameter list",
+    "\054Number too large",
+    "\055Incorrect usage of a standard procedure or a function",
+    "\056Missing open parenthesis for a standard procedure",
+    "\061Too complex variable",
+    "\062Too many instructions in a block",
+    "\063Symbol table overflow",
+    "\064Long symbol overflow",
+    "\065EOF encountered",
+    "\067Error in pseudo-comment",
+    "\070More than 16 digits in a number",
+    "\071No mantissa after the dot",
+    "\072No exponent after E",
+    "\073Exponent above 18",
+    "\074EOLN true within a line",
+    "\075First digit of a char literal is above 3",
+    "\076Empty string",
+    "\077Integer needed",
+    "\100Bad base type for set",
+    "\101Error in range type definition",
+    "\105Using a procedure in an expression",
+    "\106Minus applies to neither real nor integer",
+    "\110Register pointer is not a pointer to a struct",
+    "\112Two equal case labels",
+    "\113Different types of case labels and expression",
+    "\116Missing OUTPUT file in program header",
+    "\117Predefined identifier used as a pointer",
+    "\120Unknown identifier in type definition",
+    "\121External file not defined",
+    "\122Procedure nesting is too deep",
+    "\123Previous declaration was not a forward declaration",
+    "\124Redefinition of a predefined identifier",
+    "\125Error in declarations",
+    "\126Routines left undefined",
+    "\127Required token not found: ",
+    "\130Too many procedure entry points",
+    "\131IDENTIFIER",
+    "\132INT CONST",
+    "\133REAL CONST",
+    "\134CHAR CONST",
+    "\135STRING CONST",
+    "\136LEFT PAREN",
+    "\137LEFT BRACK",
+    "\140EXPR OP",
+    "\141RIGHT PAREN",
+    "\142RIGHT BRACK",
+    "\143COMMA",
+    "\144SEMICOLON",
+    "\145PERIOD",
+    "\146ARROW",
+    "\147COLON",
+    "\150ASSIGN",
+    "\151BEGIN",
+    "\152END",
+    "\153TYPE NAME",
+    "\154CONST",
+    "\155TYPEDEF",
+    "\156ENUM",
+    "\157PACKED",
+    "\160STRUCT",
+    "\161IF",
+    "\162SWITCH",
+    "\163WHILE",
+    "\164FOR",
+    "\165GOTO",
+    "\166ELSE",
+    "\167DO",
+    "\170EXTERN",
+    "\171BREAK",
+    "\172CONTINUE",
+    "\173CASE",
+    "\174DEFAULT",
+    "\175UNION",
+    "\176RETURN",
+    "\177STATIC",
+    "\200ELLIPSIS" };
+//
+char *errText(int errno) {
+char *p, *end;
+    p  =  errTexts;
+    end  =  p + sizeof(errTexts) * 6;
+    while (p < end) {
+        if (*p == errno + 1)
+            return p + 1;
+        while (p[5])
+            p += 6;
+        p += 6;
+    }
+    return "Dunno";
+} /* errText */
+//
+/* A name, right-aligned in its eight characters, and a space before. */
+extern void printTextWord(int val) {
+int i, c;
+    putchar(' ');
+    for (i = 42; i >= 0; i -= 6) {
+        c  =  (val >> i) & 077;
+        if (041 <= c && c <= 072)
+            c += 040;
+        else if (020 <= c && c <= 031)
+            c += 040;
+        else
+            c  =  c == 012 ? '*' : c == 017 ? '/' : c == 0 ? ' ' : '?';
+        putchar(c);
+    }
+} /* printTextWord */
+//
+extern void printErrMsg(int errno) {
+int i;
+    putchar(' ');
+    if (errno >= 200)
+        printf("Internal error %d", errno);
+    else {
+        if (errno > 88)
+            printErrMsg(86);
+        else if (errno == 20)
+            errno  =  (SY == IDENT)*2 + 1;
+        else if (errno == 17) {
+            printTextWord(curToken.i);
+            putchar(' ');
+        }
+        printf("%s ", errText(errno));
+        if (errno == 17)
+            printf("%d", errLine);
+        else if (errno == 22) {
+            for (i = 40; i >= 0; i -= 8)
+                putchar(stmtName >> i & 0377);
+        }
+    }
+    if (errno != 86 && errno != 78 && errno != 79)
+        putchar('\n');
+} /* PrintErrMsg */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+// The bucket of a name in the hash tables.
+extern int bucketOf(int id) {
+    return (id ^ id >> 12 ^ id >> 24 ^ id >> 35) & 0177;
+} /* bucketOf */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+extern void addToHashTab(irptr arg) {
+int b;
+    b  =  bucketOf(arg->id);
+    arg->pck.p.next  =  symHash[b];
+    symHash[b]  =  arg;
+} /* addToHashTab */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+void endOfLine() {
+int err, errPos, prevPos, lastErr;
+    /* Only a line with errors is printed, with the marks under it. */
+    if (errsInLine) {
+        printf("%5d  ", lineCnt);
+        do
+            --linePos;
+        while (lineBuf[linePos] == ' ' && linePos);
+        for (err = 1; err <= linePos; ++err)
+            putchar(lineBuf[err]);
+        printf("\n%5s%*c0", "^^^^^", errMap[0], ' ');
+        lastErr  =  errsInLine - 1;
+        for (err = 1; err <= lastErr; ++err) {
+            errPos  =  errMap[err];
+            prevPos  =  errMap[err-1];
+            if (errPos != prevPos) {
+                if (prevPos + 1 != errPos)
+                    printf("%*c", errPos-prevPos-1, ' ');
+                putchar(err + '0');
+            }
+        }
+        putchar('\n');
+        errsInLine  =  0;
+        prevErrPos  =  0;
+    }
+    linePos  =  0;
+    ++lineCnt;
+} /* endOfLine */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+extern void requiredSymErr(symbol sym) {
+    if (linePos != prevErrPos) {
+        error(sym + 88);
+    }
+} /* requiredSymErr */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+extern void nextCH() {
+int c;
+    /* An inserted source fragment belongs to the current physical source
+       position.  Read it without touching the line buffer or EOF accounting,
+       and put the file character which was current at insertion back when the
+       terminating zero is reached. */
+    if (lexMemPtr != NULL) {
+        CH  =  *lexMemPtr;
+        ++lexMemPtr;
+        if (CH == 0) {
+            lexMemPtr  =  NULL;
+            CH  =  lexSaveCH;
+            atEOL  =  lexSaveEOL;
+        } else {
+            if (CH == '\n')
+                CH  =  ' ';
+            atEOL  =  false;
+        }
+        return;
+    }
+    if (CH == 0) {
+        ++eofOverreads;
+        if (eofOverreads > maxLineLen) {
+            error(errEOFEncountered);
+            longjmp(jb9999, 1);
+        }
+        atEOL  =  true;
+        if (linePos < maxLineLen)
+            ++linePos;
+        return;
+    }
+    /* Columns past lineBuf are dropped, not stored: keep reading them until
+       the line ends, so that CH comes back at the line's end and neither
+       linePos nor the stores leave the buffer. */
+    do {
+        c  =  fgetc(srcIn);
+        CH  =  c < 0 ? 0 : c;
+        atEOL  =  c == '\n' || c < 0;
+        if (linePos < maxLineLen) {
+            ++linePos;
+            lineBuf[linePos]  =  CH;
+            return;
+        } 
+    } while (! atEOL);
+} /* nextCH */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+extern void lexFromString(char *text) {
+    lexSaveCH  =  CH;
+    lexSaveEOL  =  atEOL;
+    lexMemPtr  =  text;
+    nextCH();
+} /* lexFromString */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+void parseComment() { /* parseComment */
+int badOpt, flag;
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+int readOptVal(int limit) {
+int t;
+    nextCH();
+    t  =  0;
+    while (('9' >= CH) && (CH >= '0')) {
+        t  =  10 * t + CH - '0';
+        nextCH();
+        badOpt  =  false;
+    }
+    if (limit < t)  badOpt  =  true;
+    return t;
+} /* readOptVal */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+void readOptFlag(int *res) {
+    nextCH();
+    if (CH == '-' || CH == '+') {
+        *res  =  CH == '+';
+        badOpt  =  false;
+    }
+    nextCH();
+} /* readOptFlag */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+    nextCH();
+    if (CH == '=') {
+        do {
+        nextCH();
+        badOpt  =  true;
+        switch (CH) {
+        case 'F': case 'f': case 'I': case 'i':
+            readOptFlag(&flag);
+            break;
+        case 'B': case 'b': case 'K': case 'k': case 'L': case 'l':
+            readOptVal(23);     /* ignored: settings Unix has no use for */
+            break;
+        case 'C': case 'c': readOptFlag(&checkTypes); break;
+        }
+        if (badOpt) {
+            error(54); /* errErrorInPseudoComment */
+        }
+        } while (CH == ',');
+    }
+    do {
+        while (CH != '*') {
+            if (CH == 0) {
+                error(errEOFEncountered);
+                longjmp(jb9999, 1);
+            }
+            if (atEOL)
+                endOfLine();
+            nextCH();
+        }
+        nextCH();
+    } while (CH != '/');
+    nextCH();
+} /* parseComment */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+extern int skipSp() {
+     while ((CH == ' ' || CH == '\t') && !atEOL)
+         nextCH();
+     if (CH == 0)
+         return false;
+     if (atEOL) {
+         endOfLine();
+         nextCH();
+         return true;
+     }
+     return false;
+}
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+extern void inSymbol() { /* inSymbol */
+/* Six characters more than doCharConst's 125 and its six-word lead-in: the
+   padding word is unpacked past the last character, and a string filling its
+   last word exactly is packed one word beyond that for the terminator. */
+int localBuf[137];
+/* The class each character lexes as.  charSym, declared beside it, says which
+   symbol; that one is read elsewhere too, this one only here. */
+static operator chrClass[128] = {
+    NOOP:128,
+    ['0']=ALNUM:10, ['A']=ALNUM:26, ['a']=ALNUM:26, ['_']=ALNUM,
+    ['+']=PLUSOP, ['-']=MINUSOP, ['|']=SETOR, ['*']=MUL, ['/']=RDIVOP,
+    ['%']=IMODOP, ['^']=SETXOR, ['=']=ASSIGNOP, ['&']=SETAND,
+    ['>']=GTOP, ['<']=LTOP, ['!']=NOTOP, ['~']=BITNEGOP, ['?']=CONDOP };
+int tokenLen, tokenIdx;
+int expSign;
+irptr chain;
+float expMultiple, expValue;
+char curChar;
+char litQuote;
+kword *keywordHashPtr;
+char prevCH;
+word numstr[17];
+int expLiteral, expMagnitude;
+int charBits, charMask, charsPerWord, fillByte;
+int val;
+int jb1473[8];
+int textLit;
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* What a letter after a backslash stands for, or 0. */
+int escape(char c) {
+    switch (c) {
+    case 'a': case 'A': return 7;
+    case 'b': case 'B': return 8;
+    case 'f': case 'F': return 12;
+    case 'n': case 'N': return 10;
+    case 'r': case 'R': return 13;
+    case 't': case 'T': return 9;
+    case 'v': case 'V': return 11;
+    }
+    return 0;
+} /* escape */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+void doCharConst(char lim) {
+int advanced;
+   advanced  =  false;
+   for (tokenIdx = 6; tokenIdx <= 130; ++tokenIdx) {
+       if (! advanced)
+           nextCH();
+       advanced  =  false;
+       if (CH == lim) {
+           nextCH();
+           return;
+       }
+       if (atEOL) {
+L2175:     error(59); /* errEOLNInStringLiteral */
+            return;
+        } else if (CH == BACKSLASH) {
+            nextCH();
+            /* A backslash immediately before the physical end of line splices
+               the next source line into this literal.  It occupies no slot;
+               the next iteration reads the first character of the new line. */
+            if (CH == '\n') {
+                endOfLine();
+                --tokenIdx;
+                continue;
+            }
+            if ('0' <= CH && CH <= '7') {
+                expLiteral  =  0;
+                tokenLen  =  0;
+                do {
+                    expLiteral  =  8*expLiteral + CH - '0';
+                    ++tokenLen;
+                    nextCH();
+                    if ((tokenLen == 3) || (CH < '0') || ('7' < CH)) {
+                        advanced  =  true;
+                        break;
+                    }
+                } while (true);
+                if (255 < expLiteral)
+                    error(errFirstDigitInCharLiteralGreaterThan3);
+                localBuf[tokenIdx]  =  expLiteral;
+            } else if (val = escape(CH))
+                localBuf[tokenIdx]  =  val;
+            else
+                goto L2233;
+        } else
+L2233:      if (! textLit)
+                localBuf[tokenIdx]  =  CH;
+            else if (CH < '*' || '\176' < CH)
+                localBuf[tokenIdx]  =  0;
+            else
+                localBuf[tokenIdx]  =  iso2text[CH-'*'];
+    }
+    goto L2175
+}
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+void lexer() {
+    switch (SY) {
+    case IDENT: {
+        curToken.i  = 0U;
+        tokenLen  =  1;
+        do {
+            curVal.c  =  iso2text[CH-'*'];
+            nextCH();
+            if (8 >= tokenLen) {
+                ++tokenLen;
+                curToken.i  =  (curToken.i << 6) | curVal.i;
+            }
+        } while (chrClass[CH] == ALNUM);
+        if (tokenLen == 2 && curToken.i == t'T' &&
+            (CH == '\'' || CH == '"')) {
+            textLit  =  true;
+            goto L2290;
+        }
+        bucket = bucketOf(curToken.i);
+        curIdent  =  curToken.i;
+        keywordHashPtr  =  kwordHash[bucket];
+        while (keywordHashPtr) {
+            if (keywordHashPtr->w == curToken.i) {
+                SY  =  keywordHashPtr->sym;
+                if (SY == TYPESY)
+                    symType  =  keywordHashPtr->typ;
+                else
+                    charClass  =  keywordHashPtr->op;
+                return;
+            }
+            keywordHashPtr  =  keywordHashPtr->next;
+        }
+        isDefined  =  false;
+        SY  =  IDENT;
+        switch (lookupMode) {
+        case lookDef:
+            hashTravPtr  =  symHash[bucket];
+            while (hashTravPtr) {
+                if (hashTravPtr->pck.p.offset == curFrameRegTemplate) {
+                    if (hashTravPtr->id != curIdent)
+                        hashTravPtr  =  hashTravPtr->pck.p.next;
+                    else {
+                        isDefined  =  true;
+                        return;
+                    }
+                } else
+                    return;
+            }
+            break;
+        case lookUse:
+            hashTravPtr  =  symHash[bucket];
+            while (hashTravPtr) {
+                if (hashTravPtr->id != curIdent)
+                    hashTravPtr  =  hashTravPtr->pck.p.next;
+                else {
+                    if (hashTravPtr->pck.p.cl == TYPEID) {
+                        SY  =  TYPESY;
+                        symType  =  hashTravPtr->typ;
+                    }
+                    return;
+                }
+            }
+            break;
+        case lookField:
+            hashTravPtr  =  fieldHash[bucket];
+            while (hashTravPtr) {
+                { register identrec *ir = hashTravPtr;
+                    if ((ir->id == curIdent) &&
+                       (typ121z == ir->uptype))
+                        return;
+                    hashTravPtr  =  ir->pck.p.next;
+               }
+           }
+        }
+        break;
+    } /* IDENT */
+    case INTCONST: {
+        /* The two accumulators below are unsigned by type, which is what
+           takes the multiply this arm used to bracket with the m- mode. */
+        SY  =  INTCONST;
+        tokenLen  =  -1;
+        do {
+            ++tokenLen;
+            if (tokenLen <= 16)
+                numstr[tokenLen].i  =  CH - '0';
+            else {
+                error(55); /* errMoreThan16DigitsInNumber */
+                tokenLen  =  1;
+            }
+            nextCH();
+        } while (charSym[CH] == INTCONST);
+        do {
+            if ((numstr[0].i == 0) && (CH != '.')) {
+                if (tokenLen == 0 && (CH == 'X' || CH == 'x')) {
+                    /* Hex literal: 0Xhhh[U] */
+                    numFormat = hex;
+                    nextCH();
+                    curToken.i = 0;
+                    while (charSym[CH] == INTCONST
+                       || ('A' <= CH) && (CH <= 'F')
+                       || ('a' <= CH) && (CH <= 'f')) {
+                        curToken.i = curToken.i << 4 |
+                            CH - (charSym[CH] == INTCONST ? 48 :
+                                  CH <= 'F' ? 55 : 87);
+                        nextCH();
+                    };
+                    goto Lsuffix;
+                };
+                numFormat  =  OCTAL;
+                curToken.i  =  0;
+                for (tokenIdx = 0; tokenIdx <= tokenLen; ++tokenIdx) {
+                    if (7 < numstr[tokenIdx].i) {
+                        error(20); /* errDigitGreaterThan7 */
+                    }
+                    curToken.i = (curToken.i << 3) |
+                        numstr[tokenIdx].i & 7;
+                }
+                goto Lsuffix;
+            } else {
+                numFormat  =  DECIMAL;
+                break;  /* octdec */
+            }
+        } while (0);
+        curToken.i  =  0;
+        for (tokenIdx = 0; tokenIdx <= tokenLen; ++tokenIdx) {
+            if (0xFFFFFFFFFF/10 >= curToken.i)
+                curToken.i  =  10U * curToken.i +
+                    numstr[tokenIdx].i;
+            else {
+                error(errNumberTooLarge);
+                curToken.i  =  1;
+            }
+        }
+        if (CH == 'U' || CH == 'u') {
+            curToken.i &= [7..47];
+            goto Lsuffix;
+        }
+        expMagnitude  =  0;
+        if (CH == '.') {
+            nextCH();
+            if (CH == '.') {
+                CH  =  ':';
+                return;
+            }
+            curToken.r  =  curToken.i;
+            SY  =  REALCONST;
+            if (charSym[CH] != INTCONST) {
+                error(56); /* errNeedMantissaAfterDecimal */
+            } else
+                do {
+                    curToken.r  =  10.0*curToken.r + CH - '0';
+                    --expMagnitude;
+                    nextCH();
+                } while (charSym[CH] == INTCONST);
+        }
+        if (CH == 'E' || CH == 'e') {
+            if (expMagnitude == 0) {
+                curToken.r  =  curToken.i;
+                SY  =  REALCONST;
+            }
+            expSign  =  false;
+            nextCH();
+            if (CH == '+')
+                nextCH();
+            else if (CH == '-') {
+                expSign  =  true;
+                nextCH();
+            }
+            expLiteral  =  0;
+            if (charSym[CH] != INTCONST) {
+                error(57); /* errNeedExponentAfterE */
+            } else
+                do {
+                    expLiteral  =  10U * expLiteral + CH - '0';
+                    nextCH();
+                } while (charSym[CH] == INTCONST);
+            expMagnitude  =  expSign ? expMagnitude - expLiteral
+                                     : expMagnitude + expLiteral;
+        }
+        if (expMagnitude) {
+            expValue  =  1.0;
+            expSign  =  expMagnitude < 0;
+            expMagnitude  =  abs(expMagnitude);
+            expMultiple  =  10.0;
+            if (18 < expMagnitude) {
+                expMagnitude  =  1;
+                error(58); /* errExponentGreaterThan18 */
+            }
+            do {
+                if (expMagnitude & 1U)
+                    expValue *= expMultiple;
+                expMagnitude /= 2;
+                if (expMagnitude)
+                    expMultiple *= expMultiple;
+            } while (expMagnitude);
+            if (expSign)
+                curToken.r /= expValue;
+            else
+                curToken.r *= expValue;
+        }
+        return;
+Lsuffix:
+        /* A 'U' suffix says the digits are a bit pattern filling the word,
+           which is what FULLWORD records: the literal is unsigned, so a
+           product of it takes the unsigned multiply.  All three bases end
+           here; only the decimal one has to mask before it does. */
+        if (CH == 'U' || CH == 'u') {
+            numFormat = FULLWORD;
+            nextCH();
+        }
+        return;
+    } /* INTCONST */
+    case CHARCONST: {
+        textLit  =  false;
+L2290:
+        /* The delimiter tells a character constant from a string: single
+           quotes give the packed word as an integer wherever it fits one,
+           double quotes give a packed character array of the length written.
+           An adjacent t or T prefix selects TEXT encoding for that literal. */
+        litQuote  =  CH;
+        doCharConst(CH);
+        litLen  =  tokenIdx - 6;
+        /* A character is eight bits in ISO and six in TEXT, so a word holds
+           six of them or eight. */
+        charBits  =  textLit ? 6 : 8;
+        charMask  =  textLit ? 077 : 0377;
+        strIsText  =  textLit;
+        if (litLen == 0) {
+            error(61); /* errEmptyString */
+            litLen  =  1;
+        } else if ((litQuote == '\'') && (litLen * charBits <= 48)) {
+            /* A single-quoted literal is one word, right-aligned from one
+               character up: the characters land in the low end, so 'AB' is
+               'A' * 256 + 'B' and t'AB' is 'A' * 64 + 'B'.  One character is
+               a char, more are that word as an int. */
+            curToken.i  =  0;
+            for (tokenLen = 6; tokenLen < tokenIdx; ++tokenLen)
+                curToken.i  =  (curToken.i << charBits) |
+                               (localBuf[tokenLen] & charMask);
+            curVal  =  curToken;
+            SY  =  litLen == 1 ? CHARCONST : INTCONST;
+            return;
+        }
+        /* Double quotes give a packed character array of the length
+           written, left-aligned and padded with a terminator: six
+           characters to the word in ISO, eight in TEXT (charBits/charMask
+           already say which).  The words go to strBuf and no further --
+           where they end up is for the consumer to say.  As many of them
+           as the type has, so a length that is an exact multiple of
+           charsPerWord takes no word of padding along.  The terminator is
+           one of the padding characters -- 0 in ISO, t'*' in TEXT -- and
+           one of them belongs to the string: the type counts litLen + 1
+           characters, so every literal carries a terminator and strlen
+           puts stop on it.  The word count follows that length, which is
+           why a string filling its last word exactly takes another one --
+           there is nowhere else for the terminator to go.  It costs
+           nothing anywhere else: the terminator lands in padding that was
+           there already. */
+        SY  =  STRINGSY;
+        charsPerWord  =  48 / charBits;
+        strWords  =  (litLen + charsPerWord) / charsPerWord;
+        fillByte  =  strIsText ? 012 : 0;
+        for (tokenLen = tokenIdx; tokenLen < 6 + charsPerWord * strWords; ++tokenLen)
+            localBuf[tokenLen]  =  fillByte;
+        tokenIdx  =  6;
+        for (val = 0; val < strWords; ++val) {
+            curToken.i  =  0;
+            for (tokenLen = 0; tokenLen < charsPerWord; ++tokenLen) {
+                curToken.i  =  curToken.i << charBits |
+                               (localBuf[tokenIdx] & charMask);
+                ++tokenIdx;
+            }
+            strBuf[val]  =  curToken.i;
+        }
+        /* A one-word string's token is its value, as an integer's is. */
+        curToken.i  =  strBuf[0];
+        curVal  =  curToken;
+        /* Single quotes give one word, so they hold what a word holds: six
+           ISO characters, or eight in TEXT.  A longer string is written in
+           double quotes -- and only a longer one gets this far, one that
+           fits having been taken by the branch above. */
+        if (litQuote == '\'')
+            error(errNumberTooLarge);
+        return;
+    } /* CHARCONST */
+    default:
+        prevCH = CH;
+        nextCH();
+        switch ((tok)(prevCH << 8 | CH)) {
+        /* Op-assigns: SY=BECOMES, charClass keeps the per-char op
+           (PLUSOP/MINUSOP/MUL/RDIVOP/IMODOP/SETAND/SETOR/SETXOR) from
+           chrClass[prevCH], so parsePrc can fold lhs = lhs op rhs. */
+        case (tok)'+=':
+        case (tok)'-=':
+        case (tok)'*=':
+        case (tok)'/=':
+        case (tok)'%=':
+        case (tok)'&=':
+        case (tok)'|=':
+        case (tok)'^=': SY = BECOMES; break;
+        case (tok)'<=': charClass = LEOP; break;
+        case (tok)'<<':
+            charClass = SHLEFT; nextCH();
+            if (CH == '=') { SY = BECOMES; nextCH(); }
+            return;
+        case (tok)'<:': SY = BEGINSY; break;
+        case (tok)'>>':
+            charClass = SHRIGHT; nextCH();
+            if (CH == '=') { SY = BECOMES; nextCH(); }
+            return;
+        case (tok)'>=': charClass = GEOP; break;
+        case (tok)':>': SY = ENDSY; break;
+        case (tok)'==': SY = EXPROP; charClass = EQOP; break;
+        case (tok)'!=': charClass = NEOP; break;
+        case (tok)'->': SY = ARROW; break;
+        case (tok)'--': charClass = DECROP; break;
+        case (tok)'++': charClass = INCROP; break;
+        case (tok)'||': charClass = OROP; break;
+        case (tok)'&&': charClass = ANDOP; break;
+        case (tok)'/*': parseComment(); longjmp(jb1473, 1);
+        case (tok)'//': while (!atEOL) nextCH(); longjmp(jb1473, 1);
+        case (tok)'..':
+            /* Two dots are the range colon; a third makes the parameter
+               list's ellipsis, the way a third character turns '<<' into
+               '<<='. */
+            SY = COLON; nextCH();
+            if (CH == '.') { SY = ELLIPSIS; nextCH(); }
+            return;
+        default:
+            return;
+        } /* switch prevCH, CH */
+        nextCH();
+    } /* switch SY */
+} /* lexer */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+        if(setjmp(jb1473));
+L1473:  while(skipsp());
+        hashTravPtr  =  NULL;
+        SY  =  charSym[CH];
+        charClass  =  chrClass[CH];
+        lexer();
+        lookupMode  =  lookup2;
+} /* inSymbol */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+extern void skipToEnd() {
+    while (CH != '\0')
+        inSymbol();
+    longjmp(jb9999, 1);
+}
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+extern void error(int errno) {
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+    errors  =  bailOut  =  true;
+    if ((linePos != prevErrPos && 9 >= errsInLine)
+        || errno == 52)
+     {
+        ++totalErrors;
+        errMap[errsInLine]  =  linePos;
+        ++errsInLine;
+        prevErrPos  =  linePos;
+        printf("Error %d:", errno);
+        printErrMsg(errno);
+        if (60 < totalErrors) {
+            putchar('\n');
+            endOfLine();
+            printErrMsg(53);
+            skipToEnd();
+        }
+    }
+}
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+extern void skip(int toset) {
+    while (!has(toset, SY))
+        inSymbol();
+} /* skip */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+extern void errAndSkip(int errno, int toset)
+{
+    error(errno);
+    skip(toset);
+} /* errAndSkip */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+extern void checkSymAndRead(symbol sym) {
+    if (SY != sym)
+        requiredSymErr(sym);
+    else
+        inSymbol();
+} /* checkSymAndRead */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+extern void regResWord(int keyword) {
+    kword *kw;
+    curVal.i = bucketOf(keyword);
+    kw = malloc(sizeof(kword));
+    { register kword *kwp = kw;
+        kwp->w  =  keyword;
+        kwp->sym  =  SY;
+        if (SY == TYPESY)
+            kwp->typ  =  symType;
+        else
+            kwp->op  =  charClass;
+        kwp->next  =  kwordHash[curVal.i];
+    }
+    kwordHash[curVal.i]  =  kw;
+} /* regResWord */

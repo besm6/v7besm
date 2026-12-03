@@ -1,0 +1,32 @@
+#!/bin/sh
+# One of the compiler's own compilation units, as a single source.
+#
+#   unit.sh lex|out|expr|work|workmain >file.p2c
+#
+# The language has no include: a unit is the shared declarations, what it uses
+# of what the other units offer -- a line a name -- and its own text.  Names it
+# does not mention are left out, each taking ten words of the compiler's arena.
+cd "$(dirname "$0")" || exit 1
+case $1 in
+workmain) exec cat workmain.p2c ;;
+esac
+cat defs.p2c
+for u in lex out expr work; do
+    [ "$u" = "$1" ] || cat "$u.def"
+done | awk -v unit="$1.p2c" '
+    BEGIN {
+        while ((getline line <unit) > 0) {
+            n = split(tolower(line), w, /[^a-z0-9_]+/)
+            for (i = 1; i <= n; i++)
+                used[w[i]] = 1
+        }
+    }
+    /^extern/ {
+        name = tolower($0)
+        sub(/[[(;].*/, "", name)
+        sub(/.*[ *]/, "", name)
+        if (!(name in used))
+            next
+    }
+    { print }'
+cat "$1.p2c"

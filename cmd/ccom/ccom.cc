@@ -1287,9 +1287,6 @@ extern int64_t helperNames[HELPERS];
 // Zero-based backing storage; symTabPos and stored references remain BESM
 // symbol-table addresses starting at 074000.
 int64_t symTab[SYMTAB_LIMIT - 074000 + 1];
-int64_t longSymCnt;
-int64_t longSymTabBase[90];
-int64_t longSyms[90];
 // Word 0 is unused; even half indices are left instructions and odd are right.
 int64_t objBuffer[OBJBUF_SIZE+1];
 char iso2text[256];
@@ -1352,15 +1349,10 @@ void putAbs(int64_t addr)
 // The name of a symbol-table entry that is an external's.
 void putExtern(int64_t addr)
 {
-    int64_t entry = symTab[addr - 074000], i;
+    int64_t entry = symTab[addr - 074000];
 
     putc(' ', asmOut);
-    if (entry & 020000000) {
-        for (i = 0; i < longSymCnt; ++i)
-            if (longSymTabBase[i] == addr)
-                putName(longSyms[i]);
-    } else
-        putName(entry & ~halfWord);
+    putName(entry & 020000000 ? symTab[addr + 1 - 074000] : entry & ~halfWord);
 } /* putExtern */
 
 // What a symbol-table reference stands for: one of the two blocks, an external,
@@ -2185,29 +2177,17 @@ void putToSymTab(int64_t arg)
 //
 int64_t allocExtSymbol(int64_t newSym)
 {
-    int64_t ret = symTabPos;
+    int64_t pos = symTabPos;
 
-    curVal.ii &= 0xFFFFFFFFFFFFL; // 48-bit word; see allocSymtab
+    /* An entry has room for a name of four characters.  A longer one takes the
+       entry after it, for itself. */
+    curVal.ii &= MASK48;
     if (curVal.ii & halfWord) {
-        int64_t i;
-        for (i = 0; i < longSymCnt; ++i) {
-            if (curVal.ii == longSyms[i]) {
-                return longSymTabBase[i];
-            }
-        }
-        if (longSymCnt >= 90) {
-            error(51); /* errLongSymbolOverflow */
-            longSymCnt = 0;
-        };
-        longSymTabBase[longSymCnt] = symTabPos;
-        longSyms[longSymCnt] = curVal.ii;
-        longSymCnt++;
-        newSym |= 020000000;
-    } else {
-        newSym |= curVal.ii;
-    }
-    putToSymTab(newSym);
-    return ret;
+        putToSymTab(newSym | 020000000);
+        putToSymTab(curVal.ii);
+    } else
+        putToSymTab(newSym | curVal.ii);
+    return pos;
 }
 
 int64_t getHelperProc(int64_t l3arg1z)
@@ -10517,6 +10497,8 @@ void finalize()
             putExtern(cnt);
             fprintf(asmOut, ", %ld\n", (long)(entry & 077777));
         }
+        if ((entry & 063000000) == 063000000)
+            ++cnt;                  /* its name is next */
     }
     if (usesBoolPair)
         fprintf(asmOut, "    .const\n.Lbool:\n    .word 0, 1\n");
@@ -10570,7 +10552,6 @@ void initOptions(int argc, char **argv)
     atEOL = false;
     checkTypes = true;
     errors = false;
-    longSymCnt = 0;
     symTabCnt = 0;
 
     // Get base name of the program.

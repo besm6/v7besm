@@ -1,0 +1,1024 @@
+/* Types and expressions: what they are made of and how they combine. */
+extfilerec *externFileList;
+tptr intType;
+tptr charPtrType;
+tptr arg2Type;
+eptr uVarPtr;
+inptr internHead;
+int maxHeap;
+int typeCheck(tptr type1, tptr type2);
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+extern int isCharArray(tptr arg) {
+    return arg.p.pk == kindArray && arg.rep->base == charType;
+} /* isCharArray */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+int isCompactP(tptr t) {
+/* An ordinary pointer type encoded wholly in the tptr word: rep, psize
+ * and bits carry the ultimate non-pointer base, pad packs depth*8 plus
+ * the base kind.  Base kind 0 is never encoded (pointer-to-void is the
+ * voidPtr singleton), so a heap-allocated pointer descriptor, whose pad
+ * is 0, is not mistaken for a compact pointer. */
+    return t.p.pk == kindPtr && (t.p.pad & 7) != 0;
+} /* isCompactP */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+extern int typeBits(tptr typtr) {
+    if (isCompactP(typtr))
+        return 15;
+    return typtr.p.bits;
+} /* typeBits */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+extern unsigned typeSize(tptr typtr) {
+    if (isCompactP(typtr))
+        return 1;
+    return typtr.p.psize;
+} /* typeSize */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+extern tptr ptrBase(tptr t) {
+/* Pointee of a pointer type: compact words reconstruct it in place,
+ * heap-allocated descriptors read the record. */
+tptr b;
+    if (!isCompactP(t))
+        return t.rep->base;
+    b = t;
+    if (t.p.pad >= 020) {
+        b.p.pad = t.p.pad - 010;
+    } else {
+        b.p.pk = (kind)(t.p.pad & 7);
+        b.p.pad = 0;
+    }
+    return b;
+} /* ptrBase */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+extern int isCharPtr(tptr arg) {
+    return arg.p.pk == kindPtr && typeSize(arg) == 1 &&
+           ptrBase(arg) == charType;
+} /* isCharPtr */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* A pointer to a routine, i.e. a function pointer.  getPtrType always
+   compact-encodes one (a routine type leaves pad 0), so the test is on the
+   encoding itself: calling ptrBase here would read the pointee descriptor,
+   which a pointer with no descriptor of its own -- voidPtr -- does not
+   have. */
+extern int isRoutinePtr(tptr arg) {
+    return isCompactP(arg) && (arg.p.pad == 010 + (int)kindRoutine);
+} /* isRoutinePtr */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* The step for pointer arithmetic: the pointee's size in words.  A step of
+   0 bars the arithmetic; it covers a void pointer, which is what '&x' and
+   NULL are here, and a pointer to a routine, whose value is an entry
+   address. */
+extern int eltStep(tptr t) {
+    if (t.p.pk != kindPtr || t == voidPtr || isRoutinePtr(t))
+        return 0;
+    return typeSize(ptrBase(t));
+} /* eltStep */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+extern tptr mkIntScl(int bitWid) {
+tptr res;
+inptr icand;
+    if (bitWid < 1 || 40 < bitWid) {
+        error(errNumberTooLarge);
+        return intType;
+    }
+    icand = internHead;
+    while (icand) {
+        res = icand->ityp;
+        if (res.p.pk == kindScalar && res.p.bits == bitWid)
+            return res;
+        icand = icand->inext;
+    }
+    res.rep = malloc(offsetof(types, szScalar));
+    { register types *ty = (res.rep);
+        ty->start = -1;
+        ty->enums = NULL;
+        ty->numen = 1 << bitWid;
+    }
+    res.p.psize  =  1;
+    res.p.bits  =  bitWid;
+    res.p.pk  =  kindScalar;
+    icand = malloc(sizeof(internrec));
+    icand->ityp = res;
+    icand->inext = internHead;
+    internHead = icand;
+    return res;
+} /* mkIntScl */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+// The TEXT-literal analog of isCharArray: a t"..." literal's element type
+// is the same interned mkIntScl(6) every packed int:6 array in the compile
+// already shares, never charType.
+extern int isTextArray(tptr arg) {
+    return arg.p.pk == kindArray && arg.rep->base == mkIntScl(6);
+} /* isTextArray */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+// Every array type is interned: identical types share one heap record,
+// which a string constant relies on as much as a declaration does.  At
+// file scope because parseLiteral, below, types string constants with it.
+extern tptr makeArrayType(int asize, tptr elementType, int makePacked) {
+int l3int22z, numBits;
+int sizeVal, bitsVal, perwordVal, pcksizeVal;
+tptr arrayType;
+inptr icand;
+    l3int22z  =  typeBits(elementType);
+    /* Nothing wider than half a word packs, so the request is refused here
+       and the type records what it was given. */
+    if (24 < l3int22z)
+        makePacked  =  false;
+    icand  =  internHead;
+    while (icand) {
+        arrayType  =  icand->ityp;
+        if (arrayType.p.pk == kindArray &&
+            arrayType.rep->base == elementType &&
+            arrayType.rep->asize == asize &&
+            ((arrayType.p.pad != 0) == makePacked))
+            return arrayType;
+        icand  =  icand->inext;
+    }
+    bitsVal  =  48;
+    perwordVal  =  0;
+    pcksizeVal  =  0;
+    if (makePacked) {
+        l3int22z  =  48 / l3int22z;
+        if (l3int22z == 9) {
+            l3int22z  =  8;
+        } else if (l3int22z == 5) {
+            l3int22z  =  4;
+        }
+        perwordVal  =  l3int22z;
+        pcksizeVal  =  48 / l3int22z;
+        l3int22z  =  asize * pcksizeVal;
+        numBits  =  (l3int22z % 48U == 0) ? 0 : 1;
+        sizeVal  =  l3int22z / 48U + numBits;
+        if (sizeVal == 1)
+            bitsVal  =  l3int22z;
+    } else {
+        sizeVal  =  asize * typeSize(elementType);
+    }
+    arrayType.rep = malloc(offsetof(types, szArray));
+    { register types *ty = (arrayType.rep);
+        ty->asize  =  asize;
+        ty->base  =  elementType;
+        ty->perword  =  perwordVal;
+    }
+    arrayType.p.psize  =  sizeVal;
+    arrayType.p.bits  =  bitsVal;
+    arrayType.p.pad  =  pcksizeVal;
+    arrayType.p.pk  =  kindArray;
+    icand  =  malloc(sizeof(internrec));
+    icand->ityp  =  arrayType;
+    icand->inext  =  internHead;
+    internHead  =  icand;
+    return arrayType;
+} /* makeArrayType */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+// Returns the type of the literal; the value is assigned by reference
+// in the first argument.
+// int and unsigned are one integer in all but the multiply, so a test for
+// "an int" takes either.
+extern int isIntTyp(tptr t) {
+    return t == intType || t == uintType;
+} /* isIntTyp */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+extern tptr parseLiteral(int *litValue, int allowSign) {
+operator l3var1z;
+tptr ret;
+    *litValue  =  curToken.i;
+    if (SY > STRINGSY) {
+        if (allowSign && has([PLUSOP, MINUSOP], charClass)) {
+            l3var1z  =  charClass;
+            inSymbol();
+            ret = parseLiteral(litValue, false);
+            if (!isIntTyp(ret)) {
+                error(62); /* errIntNeeded */
+                ret  =  intType;
+                *litValue  =  1;
+            } else {
+                if (l3var1z == MINUSOP)
+                    *litValue  =  -(*litValue);
+            }
+        } else
+L99:    {
+            ret.rep = NULL;
+            error(errNoConstant);
+        }
+    } else
+        switch (SY) {
+        case IDENT:
+            if (hashTravPtr == NULL || hashTravPtr->pck.p.cl != ENUMID)
+                goto L99;
+            ret  =  hashTravPtr->typ;
+            *litValue  =  hashTravPtr->value;
+            break;
+        case INTCONST:
+            /* A 'U' suffix says the digits are a bit pattern filling the
+               word, which is what FULLWORD records, so the literal is
+               unsigned and a product of it takes the unsigned multiply. */
+            if (numFormat == FULLWORD)
+                ret  =  uintType;
+            else
+                ret  =  intType;
+            break;
+        case REALCONST:
+            ret  =  realType;
+            break;
+        case CHARCONST:
+            ret  =  charType;
+            break;
+        case STRINGSY:
+            /* A string constant is a packed array of its own length and a
+               terminator: the terminator is part of the type, so sizeof
+               counts it and write emits it, taking no column.  One word is
+               the value itself; more than one goes to the pool now, an
+               expression needing an address to load from, and that address
+               is the value.  A t"..." literal's elements are int:6, not
+               char -- strIsText says which this one was. */
+            ret = makeArrayType(litLen + 1,
+                                 strIsText ? mkIntScl(6) : charType, true);
+            if (strWords != 1)
+                *litValue  =  strToPool();
+        }; /* switch */
+    return ret;
+} /* parseLiteral */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+extern irptr hash(irptr l3arg1z, irptr l3arg2z) {
+int l3var1z;
+int l3var2z;
+irptr l3var3z, l3var4z;
+//
+    if (l3arg1z == NULL) {
+        l3var2z = bucketOf(l3arg2z->id);
+        l3var1z  =  true;
+        l3arg1z  =  symHash[l3var2z];
+    } else {
+        l3var1z  =  false;
+    }
+    if (l3arg1z == l3arg2z) {
+        if (l3var1z) {
+            symHash[l3var2z]  =
+                symHash[l3var2z]->pck.p.next;
+        } else {
+            return l3arg2z->pck.p.next;
+        }
+    } else {
+        l3var3z  =  l3arg1z;
+        while (l3var3z != l3arg2z) {
+            l3var4z  =  l3var3z;
+            if (l3var3z) {
+                l3var3z  =  l3var3z->pck.p.next;
+            } else {
+                return l3arg1z;
+            }
+        }
+        l3var4z->pck.p.next  =  l3arg2z->pck.p.next;
+    };
+    return l3arg1z;
+} /* hash */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* The argument slots a signature claims.  A formal wider than a word occupies
+   that many consecutive slots, so the count is in words, not in formals: it is
+   what the caller must reserve and what the callee unwinds. */
+extern int argWords(sigptr it) {
+int i;
+    i  =  0;
+    while (it) {
+        i += typeSize(it->ptyp);
+        it  =  it->next;
+    }
+    return i;
+} /* argWords */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* The routine type proper: a result type and a parameter signature.  The
+   whole-word assignment to .rep clears the descriptor metadata, so pad comes
+   out 0 and getPtrType can compact-encode a pointer to this type. */
+extern tptr mkRoutineTyp(tptr result, sigptr params, int flags) {
+tptr resultTyp;
+    resultTyp.rep = malloc(offsetof(types, szRtype));
+    { register types *ty = (resultTyp.rep);
+        ty->rresult  =  result;
+        ty->rparams  =  params;
+        ty->rflags  =  flags;
+    }
+    resultTyp.p.psize  =  1;
+    resultTyp.p.bits  =  15;
+    resultTyp.p.pk  =  kindRoutine;
+    return resultTyp;
+} /* mkRoutineTyp */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* The type of an already declared routine, from its parameter records. */
+extern tptr makeRoutineType(irptr routine) {
+/* The type of an already declared routine.  Its signature is kept from the
+   declaration, so there is nothing to rebuild. */
+    return mkRoutineTyp(routine->typ, routine->r1.sig, routine->flags);
+} /* makeRoutineType */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* The signature node '...' contributes: the argument slot the caller leaves
+   the tail pointer in.  A routine's own parameter list and a routine type
+   that spells one out both take it from here, because sameRoutineType
+   compares the two chains node by node and a difference in this one would
+   make a pointer stop matching the routine it points at.  A type has no
+   frame, so its offset is 0 and nothing reads it. */
+extern sigptr mkEllipsisSig(int offset) {
+sigptr res;
+    res = malloc(sizeof(sigrec));
+    { register sigrec *sg = res;
+        sg->s1.p.pclass  =  VARID;
+        sg->s1.p.poffset  =  offset;
+        sg->ptyp  =  voidPtr;
+        sg->next  =  NULL;
+    }
+    return res;
+} /* mkEllipsisSig */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+//              PROGRAMME                 %
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+extern void defExtern() {
+    curExternFile  =  externFileList;
+    while (curExternFile) {
+        if (curExternFile->id == curIdent) {
+            curExternFile  =  NULL;
+            error(errIdentAlreadyDefined);
+        } else {
+            curExternFile  =  curExternFile->next;
+        }
+    }
+    curExternFile = malloc(sizeof(extFileRec));
+    { register extfilerec *efp = curExternFile;
+        efp->id  =  curIdent;
+        efp->next  =  externFileList;
+        efp->line  =  0;
+        efp->offset  =  leftAlign(curIdent);
+        efp->location  =  512;
+    }
+    externFileList  =  curExternFile;
+} /* defExtern */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+extern void myrollup(int addr) {
+int top;
+    /* Forget interned types allocated above the mark being rolled up: every
+       arena rollback comes through here, and a statement's own rollback
+       reclaims the types its string constants built. */
+    while (internHead && (int)internHead >= addr)
+        internHead  =  internHead->inext;
+    top = setup();
+    if (top > maxHeap) {
+        maxHeap = top;
+//        printf(" maxHeap incr line %d\n", lineCnt);
+    }
+    rollup(addr);
+}
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+int sameRoutineType(tptr type1, tptr type2) {
+sigptr p1, p2;
+    /* Only the flags that shape a call are part of the type: 21 fortran,
+       23 variadic, 24 all-by-reference, 26 assembler.  Bit 20 (extern) is
+       linkage, and including it would keep every declared function pointer
+       type (flags 0) from ever accepting an extern routine. */
+    if ((type1.rep->rflags & [21,23,24,26]) !=
+        (type2.rep->rflags & [21,23,24,26])) {
+        return false;
+    }
+    if (type1.rep->rresult != type2.rep->rresult &&
+        (type1.rep->rresult.rep == NULL || type2.rep->rresult.rep == NULL ||
+         ! typeCheck(type1.rep->rresult, type2.rep->rresult))) {
+        return false;
+    }
+    p1  =  type1.rep->rparams;
+    p2  =  type2.rep->rparams;
+    while (p1 && p2) {
+        if (p1->s1.p.pclass != p2->s1.p.pclass)
+            return false;
+        if (p1->ptyp != p2->ptyp &&
+            (p1->ptyp.rep == NULL || p2->ptyp.rep == NULL ||
+             ! typeCheck(p1->ptyp, p2->ptyp))) {
+            return false;
+        }
+        p1  =  p1->next;
+        p2  =  p2->next;
+    }
+    return p1 == NULL && p2 == NULL;
+} /* sameRoutineType */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+extern int typeCheck(tptr type1, tptr type2) { /* typeCheck */
+int baseMatch;
+kind kind1, kind2;
+irptr enums1, enums2;
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+    if (!checkTypes || type1 == type2)
+L1:     return true;
+        { register types *ty = (type1.rep);
+            kind1  =  type1.p.pk;
+            kind2  =  type2.p.pk;
+            if (kind1 == kind2) {
+                switch (kind1) {
+                case kindReal:
+                    /* empty */ break;
+                case kindScalar:
+                /* Two enums must be identical,
+                 * all other combinations are okay.
+                 */
+                    if (type1.rep->enums == NULL || type2.rep->enums == NULL) {
+                        goto L1;
+                    }
+                    break;
+                case kindPtr:
+                    if (type1 == voidPtr || type2 == voidPtr ||
+                        typeCheck(ptrBase(type1), ptrBase(type2)))
+                        goto L1;
+                    break;
+                case kindArray:
+                    if (typeCheck(type1.rep->base, type2.rep->base) &&
+                       (type1.rep->asize == type2.rep->asize) &&
+                       (type1.p.pad == type2.p.pad))
+                        goto L1;
+                    break;
+                case kindRoutine:
+                    if (sameRoutineType(type1, type2))
+                        goto L1;
+                    break;
+                } /* switch */
+            }
+            return false;
+        }
+} /* typeCheck */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+extern eptr mkExpr(operator oper, tptr resTyp, eptr e1, eptr e2) {
+    eptr n;
+    n = malloc(sizeof(expr));
+    { register expr *ex = n;
+        ex->typ = resTyp;
+        ex->op = oper;
+        ex->expr1 = e1;
+        ex->expr2 = e2;
+    }
+    return n;
+} /* mkExpr */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+extern eptr mkIntLit(int val) {
+    eptr n;
+    n = malloc(sizeof(expr));
+    { register expr *ex = n;
+        ex->typ = intType;
+        ex->op = GETENUM;
+        ex->num1 = val;
+    }
+    return n;
+} /* mkIntLit */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* Construct a binary op-node, but if both operands are already constants
+   (GETENUM), fold at construction and reuse the left operand's node in place
+   as the result — no new allocation.  Construction is the only place folding
+   happens, so constant expressions collapse to a literal for downstream sites
+   that require op == GETENUM.  Divide/modulo by a zero constant is left as an
+   op-node so codegen keeps its behaviour. */
+eptr mkExprFold(operator op, tptr resTyp, eptr e1, eptr e2) {
+    word v, r;
+    if ((e1->op == GETENUM) && (e2->op == GETENUM) &&
+        ! (((op == IDIVOP) || (op == IMODOP) || (op == RDIVOP)) &&
+           (e2->num1 == 0))) {
+        v.i = e1->num1;
+        r.i = e2->num1;
+        switch (op) {
+        case MUL:      v.r = v.r * r.r; break;
+        case RDIVOP:   v.r = v.r / r.r; break;
+        case ANDOP:    v.i = v.i && r.i; break;
+        case IDIVOP:   v.i = v.i / r.i; break;
+        case IMODOP:   v.i = v.i % r.i; break;
+        case PLUSOP:   v.r = v.r + r.r; break;
+        case MINUSOP:  v.r = v.r - r.r; break;
+        case OROP:     v.i = v.i || r.i; break;
+        case IMULOP:   v.i = v.i * r.i; break;
+        case SETAND:   v.i = v.i & r.i; break;
+        case SETXOR:   v.i = v.i ^ r.i; break;
+        case INTPLUS:  v.i = v.i + r.i; break;
+        case INTMINUS: v.i = v.i - r.i; break;
+        case SETOR:    v.i = v.i | r.i; break;
+        case SHLEFT:   v.i = v.i << r.i; break;
+        case SHRIGHT:  v.i = v.i >> r.i; break;
+        default:
+            return mkExpr(op, resTyp, e1, e2);   /* not a foldable op */
+        }
+        e1->num1 = v.i;    /* e1 is already GETENUM; reuse it in place */
+        e1->typ = resTyp;
+        return e1;
+    }
+    return mkExpr(op, resTyp, e1, e2);
+} /* mkExprFold */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* Unary counterpart of mkExprFold.  Only ever called with a foldable unary
+   operator, so a GETENUM operand is always folded — mutated in place and
+   reused. */
+extern eptr mkUnaryFold(operator op, tptr resTyp, eptr e) {
+    word v;
+    if (e->op == GETENUM) {
+        v.i = e->num1;
+        switch (op) {
+        case TOREAL:   v.r = v.i; break;
+        case TOINT:    v.i = v.r; break;
+        case NOTOP:    v.i = !v.i; break;
+        case RNEGOP:   v.r = -v.r; break;
+        case INEGOP:   v.i = -v.i; break;
+        case BITNEGOP: v.i = ~v.i; break;
+        } /* switch */
+        e->num1 = v.i;
+        e->typ = resTyp;
+        return e;
+    }
+    return mkExpr(op, resTyp, e, NULL);
+} /* mkUnaryFold */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* The byte a char pointer points at.  flatMemVar stands for memory; the
+   `index' is a fat pointer, the word address below and the byte's shift in the
+   exponent. */
+extern eptr flatMemAt(eptr idx) {
+    return mkExpr(GETELT, charType,
+                  mkExpr(GETVAR, flatMemType, (eptr)flatMemVar, NULL), idx);
+} /* flatMemAt */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* A fat pointer: the types that carry a byte offset, and the whole of void*,
+   which may have to. */
+extern int isFatPtr(tptr t) {
+    return t.p.pk == kindPtr && (t == voidPtr || isCharPtr(t));
+} /* isFatPtr */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* The fat pointer to a word's first byte, or to its last one, made of the
+   word's address. */
+extern eptr mkFat(eptr addr, tptr typ, int lastByte) {
+    return mkExpr(SETOR, typ, addr,
+                  mkIntLit(lastByte ? E48 : 06400000000000000));
+} /* mkFat */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* p + n for a char pointer, n in bytes. */
+extern eptr mkByteAdd(eptr ptr, eptr cnt) {
+    if (cnt->op == GETENUM && cnt->num1 == 0)
+        return ptr;
+    return mkExpr(INTPLUS, charPtrType, ptr, cnt);
+} /* mkByteAdd */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* The address in a pointer, without its byte. */
+eptr thinPtr(eptr e, tptr typ) {
+    return mkExpr(SETAND, typ, e, mkIntLit(077777));
+} /* thinPtr */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* An implicit or explicit conversion between a thin pointer and a fat one.
+   A constant is null, and malloc's value is a word address whatever its type
+   says. */
+extern void convPtr(tptr dest, eptr *value) {
+eptr e;
+int thin;
+    e  =  *value;
+    if (dest.p.pk != kindPtr || e->typ.p.pk != kindPtr || e->op == GETENUM)
+        return;
+    thin  =  ! isFatPtr(e->typ) ||
+             (e->op == STANDPROC && e->num2 == fnMALLOC);
+    if (thin == isFatPtr(dest))
+        *value  =  thin ? mkFat(e, dest, false) : thinPtr(e, dest);
+} /* convPtr */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* A condition: of a fat pointer only the address says whether it is null. */
+extern eptr condVal(eptr e) {
+    return isFatPtr(e->typ) ? thinPtr(e, intType) : e;
+} /* condVal */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* The address of an lvalue, typed by the caller: a pointer to the lvalue's
+   type where that is what is wanted, an int where the address is about to
+   take part in byte arithmetic. */
+extern eptr mkRef(eptr lval, tptr typ) {
+    return mkExpr(ADDROF, typ, lval, NULL);
+} /* mkRef */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* An index or offset in pointee units, converted to words. */
+extern eptr scaleIdx(eptr n, int step) {
+    if (step == 1)
+        return n;
+    return mkExprFold(IMULOP, intType, n, mkIntLit(step));
+} /* scaleIdx */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+extern tptr getPtrType(tptr toType) {
+tptr t;
+    if (toType == voidType)
+        return voidPtr;
+    if (isCompactP(toType)) {
+        t = toType;
+        if (t.p.pad < 0370) {
+            t.p.pad = t.p.pad + 010;
+            return t;
+        }
+    } else if (toType.p.pad == 0) {
+        t = toType;
+        t.p.pad = 010 + (int)toType.p.pk;
+        t.p.pk = kindPtr;
+        return t;
+    }
+    /* Fallback: heap-allocated pointer descriptor, for bases the compact
+       form cannot carry, i.e. pointer depth overflowing the pad field. */
+    t.rep = malloc(offsetof(types, szPtr));
+    t.rep->base = toType;
+    t.p.psize = 1;
+    t.p.bits = 15;
+    t.p.pk = kindPtr;
+    return t;
+} /* getPtrType */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* An array used as a value is the address of its first element, as in C.
+   Anything else comes back as it stands, so a call site may apply this
+   unconditionally.  A char array yields a fat pointer, to the first byte of
+   its first word where it is packed and to the last byte where each element
+   has a word to itself.  A string literal is an array constant whose payload
+   is either its word or its pool offset; setAddrTo makes either form
+   addressable.  Any other array that is not an lvalue -- the result of a cast
+   -- has no address to take and is left for the caller's type check to
+   refuse. */
+extern eptr decayArray(eptr e) {
+    if (e->typ.p.pk != kindArray ||
+       (! has(lvalOpSet, e->op) && e->op != GETENUM))
+        return e;
+    if (! isCharArray(e->typ))
+        return mkRef(e, getPtrType(e->typ.rep->base));
+    return mkFat(mkRef(e, intType), charPtrType, e->typ.p.pad == 0);
+} /* decayArray */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+extern eptr bldIncDec(eptr lval, int isInc, int isPost) {
+eptr one, rmw;
+operator op;
+tptr t;
+int step;
+    /* A pointer steps by its pointee, and keeps its type; anything else is
+       an integer step of one. */
+    if (isCharPtr(lval->typ)) {
+        /* Only INTPLUS knows a char pointer, and the pair of steps is +-1. */
+        step  =  isInc ? 1 : -1;
+        rmw  =  mkExpr(RMWASSIGN, charPtrType, lval,
+                       mkExpr(INTPLUS, charPtrType, mkIntLit(step), NULL));
+        if (! isPost)
+            return rmw;
+        return mkExpr(INTPLUS, charPtrType, rmw, mkIntLit(-step));
+    }
+    step  =  eltStep(lval->typ);
+    if (step == 0) {
+        t  =  intType;
+        step  =  1;
+    } else
+        t  =  lval->typ;
+    op = isInc ? INTPLUS : INTMINUS;
+    one = mkIntLit(step);
+    rmw = mkExpr(RMWASSIGN, t, lval, mkExpr(op, t, one, NULL));
+    if (! isPost)
+        return rmw;
+    return mkExpr(INTPLUS + INTMINUS - op, t, rmw, one);
+} /* bldIncDec */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* Where an expression's value is discarded, a constant added to the result of
+   an assignment is dead code: which is how bldIncDec spells p++ and p--. */
+extern eptr dropValue(eptr e) {
+    if (e->op == COMMAOP)
+        e->expr2  =  dropValue(e->expr2);
+    else if ((e->op == INTPLUS || e->op == INTMINUS) &&
+             e->expr1->op == RMWASSIGN && e->expr2->op == GETENUM)
+        return e->expr1;
+    return e;
+} /* dropValue */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* Extract the value of a constant expression into curVal.  With folding at
+   construction a constant expression is already a GETENUM node, so read it
+   directly instead of lowering it through genFullExpr, which saves an
+   insnList allocation per constant. */
+extern void takeConstFromExpr() {
+    if (errors || curExpr == NULL)
+        return;
+    if (curExpr->op != GETENUM)
+        error(errNoConstant);
+    else if (typeSize(curExpr->typ) != 1)
+        error(errConstOfOtherTypeNeeded);
+    else
+        curVal.i  =  curExpr->num1;
+} /* takeConstFromExpr */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+extern void markTypeSym() {
+    if (SY == IDENT) {
+        bucket = bucketOf(curIdent);
+        hashTravPtr  =  symHash[bucket];
+        while (hashTravPtr && hashTravPtr->id != curIdent)
+            hashTravPtr  =  hashTravPtr->pck.p.next;
+        if (hashTravPtr && hashTravPtr->pck.p.cl == TYPEID) {
+            SY  =  TYPESY;
+            symType  =  hashTravPtr->typ;
+        }
+    }
+} /* markTypeSym */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* Lay an enumeration's names into the constant pool, once, and remember
+   where: 'start' is the offset the ordinal indexes from, and is what a cast
+   to a text word reads.  Only a type that kept a dense name table gets one
+   -- explicit enumerator values leave start at -1. */
+extern void dumpEnumNames(tptr l3arg1z) {
+irptr l3var1z;
+    if (l3arg1z.rep->start == 0) {
+        /* 0 says `not yet', so no table starts there. */
+        if (openPool() == 0)
+            toPool(0);
+        l3arg1z.rep->start  =  poolCnt;
+        l3var1z  =  l3arg1z.rep->enums;
+        while (l3var1z) {
+            toPool(l3var1z->id);
+            l3var1z  =  l3var1z->list;
+        }
+        backToText();
+    }
+} /* dumpEnumNames */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* A word of eight six-bit characters, which is what an identifier is stored
+   as and what %t writes.  Named by its shape rather than by a type of its
+   own, so any spelling of it -- a typedef, or the type written out in the
+   cast -- is the same type here. */
+extern int isTextWord(tptr arg) {
+    return arg.p.pk == kindArray && typeSize(arg) == 1 &&
+           arg.rep->asize == 8 && arg.rep->perword == 8;
+} /* isTextWord */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* Recovery for an error that leaves nothing to build a value from: skip to a
+   token a statement can end on, and stand an undefined-variable node in for
+   the value.  The caller reports the error and returns, so the expression
+   finishes with a well-typed placeholder and the parse carries on from the
+   terminator. */
+extern void badExpr() {
+    skip(skipToSet | statEndSys);
+    curExpr  =  uVarPtr;
+} /* badExpr */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+void castToReal(eptr *value) {
+    /* Fold at construction when the operand is already constant, so a mixed
+       int/real constant expression collapses to a single GETENUM node (the
+       one case bldArithOp routes through here). */
+    *value = mkUnaryFold(TOREAL, realType, *value);
+} /* castToReal */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* C's assignment conversions between integer and real, applied wherever a
+   value is assigned to a destination of the other type: plain assignment,
+   an actual passed by value to a formal, and return.  Widening goes through
+   castToReal; narrowing drops the fraction.  Returns false if the mismatch
+   is not one of those,
+   leaving the caller to report it. */
+extern int castArith(tptr dest, eptr *value) {
+eptr arg;
+    arg  =  *value;
+    if (dest == realType && typeCheck(intType, arg->typ)) {
+        castToReal(value);
+        return true;
+    }
+    if ((arg->typ != realType) || ! typeCheck(intType, dest))
+        return false;
+    /* mkUnaryFold folds a constant real in place, the way it does for
+       castToReal's TOREAL. */
+    *value = mkUnaryFold(TOINT, intType, arg);
+    return true;
+} /* castArith */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+int areTypesCompatible(eptr *l4arg1z) {
+    if (arg1Type == realType) {
+        if (typeCheck(intType, arg2Type)) {
+            castToReal(&curExpr);
+            return true;
+        }
+    } else if ((arg2Type == realType) &&
+               typeCheck(intType, arg1Type)) {
+        castToReal(l4arg1z);
+        return true;
+    }
+    return false;
+} /* areTypesCompatible */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+extern void bldBitOp(operator oper, eptr leftArg) {
+    if (arg1Type.p.pk != kindScalar || arg2Type.p.pk != kindScalar) {
+        error(errNeedOtherTypesOfOperands);
+        curExpr = uVarPtr;
+        return;
+    }
+    curExpr = mkExprFold(oper, arg2Type, leftArg, curExpr);
+} /* bldBitOp */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+extern void bldArithOp(operator oper, eptr leftExpr, int match) {
+kind k1, k2;
+operator resOp;
+tptr resTyp;
+int lstep, rstep;
+    /* An array in an arithmetic context is the address of its first element,
+       as in C, whatever stands on the other side.  A decayed char array is a
+       char pointer, so it takes the byte-unit branch just below, and
+       decayArray leaves anything that is not an array as it is. */
+    leftExpr = decayArray(leftExpr);
+    arg1Type = leftExpr->typ;
+    curExpr = decayArray(curExpr);
+    arg2Type = curExpr->typ;
+    k1 = arg1Type.p.pk;
+    k2 = arg2Type.p.pk;
+    /* A char pointer plus or minus a count, or less another one.  An op-assign
+       drops this node's expr1 and takes expr2 as the right-hand side, so the
+       pointer is always the left operand and a count taken off is negated. */
+    if (isCharPtr(arg1Type) || isCharPtr(arg2Type)) {
+        if (oper == MINUSOP && isCharPtr(arg1Type) && isCharPtr(arg2Type))
+            curExpr = mkExpr(INTMINUS, intType, leftExpr, curExpr);
+        else if (oper == PLUSOP && isCharPtr(arg1Type) &&
+                 typeCheck(intType, arg2Type))
+            curExpr = mkExpr(INTPLUS, charPtrType, leftExpr, curExpr);
+        else if (oper == PLUSOP && isCharPtr(arg2Type) &&
+                 typeCheck(intType, arg1Type))
+            curExpr = mkExpr(INTPLUS, charPtrType, curExpr, leftExpr);
+        else if (oper == MINUSOP && isCharPtr(arg1Type) &&
+                 typeCheck(intType, arg2Type))
+            curExpr = mkExpr(INTPLUS, charPtrType, leftExpr,
+                             mkUnaryFold(INEGOP, intType, curExpr));
+        else {
+            error(errNeedOtherTypesOfOperands);
+            curExpr = uVarPtr;
+        }
+        return;
+    }
+    /* Pointer arithmetic steps in pointee units: the integer operand is
+       scaled to words here, so codegen sees an ordinary integer add.  Any
+       combination not taken apart below -- a scaling operator, 'int - ptr',
+       a sum of two pointers -- falls into the rejection that follows. */
+    lstep  =  eltStep(arg1Type);
+    rstep  =  eltStep(arg2Type);
+    if (lstep && rstep) {
+        if (oper == MINUSOP && typeCheck(arg1Type, arg2Type)) {
+            curExpr = mkExpr(INTMINUS, intType, leftExpr, curExpr);
+            if (lstep != 1)
+                curExpr = mkExprFold(IDIVOP, intType, curExpr, mkIntLit(lstep));
+            return;
+        }
+    } else if (lstep) {
+        if ((oper == PLUSOP || oper == MINUSOP) &&
+            typeCheck(intType, arg2Type)) {
+            /* Only PLUSOP and MINUSOP reach here, so the step is plain. */
+            curExpr = mkExpr(oper + 1, arg1Type,
+                             leftExpr, scaleIdx(curExpr, lstep));
+            return;
+        }
+    } else if (rstep && oper == PLUSOP &&
+               typeCheck(intType, arg1Type)) {
+        curExpr = mkExpr(INTPLUS, arg2Type,
+                         scaleIdx(leftExpr, rstep), curExpr);
+        return;
+    }
+    if (k1 > kindScalar || k2 > kindScalar) {
+        error(errNeedOtherTypesOfOperands);
+L1:     curExpr = uVarPtr;
+        return;
+    }
+    if (k1 == kindReal || k2 == kindReal) {
+        if (oper == IMODOP) {
+            error(62); // errIntNeeded
+            goto L1;
+        }
+        if (k1 != kindReal)
+            castToReal(&leftExpr);
+        if (k2 != kindReal)
+            castToReal(&curExpr);
+        resOp = oper;
+        resTyp = realType;
+    } else {
+        resOp = oper + (oper != IMODOP);
+        /* One integer, but not one multiply: a product with an unsigned
+           operand is the unsigned one, and says so in its own type, so a
+           chain of them stays unsigned. */
+        resTyp = (resOp == IMULOP &&
+                  (arg1Type == uintType || arg2Type == uintType))
+                 ? uintType : intType;
+    }
+    curExpr = mkExprFold(resOp, resTyp, leftExpr, curExpr);
+} /* bldArithOp */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+extern void bldRelOp(operator oper, eptr ex2) {
+operator resOp;
+    /* A compared array is its first element's address, as in C, whatever
+       stands on the other side: two arrays compare those addresses, not
+       their contents.  decayArray leaves anything else as it is. */
+    ex2 = decayArray(ex2);
+    arg1Type = ex2->typ;
+    curExpr = decayArray(curExpr);
+    arg2Type = curExpr->typ;
+    if (typeCheck(arg1Type, arg2Type)) {
+        /* A multi-word value compares only for equality; ordering it would
+           need the P/EQ family to report which way.  The ordering operators
+           are the ones from LTOP up, which genComparison relies on too. */
+        if ((typeSize(arg1Type) != 1) &&
+            (oper >= LTOP) &&
+            !isCharArray(arg1Type)) {
+L1:         error(errNeedOtherTypesOfOperands);
+            curExpr = uVarPtr;
+            return;
+        }
+    } else if (!areTypesCompatible(&ex2))
+        goto L1;
+    /* A thin pointer against a fat one compares words; so does either against
+       null, whose marker may be there or not. */
+    if (isFatPtr(arg1Type) &&
+        (curExpr->op == GETENUM || ! isFatPtr(arg2Type)))
+        ex2 = thinPtr(ex2, intType);
+    else if (isFatPtr(arg2Type) &&
+             (ex2->op == GETENUM || ! isFatPtr(arg1Type)))
+        curExpr = thinPtr(curExpr, intType);
+    if (has([GTOP, LEOP], oper)) {
+        resOp = (oper == GTOP) ? LTOP : GEOP;
+        curExpr = mkExpr(resOp, boolType, curExpr, ex2);
+    } else {
+        curExpr = mkExpr(oper, boolType, ex2, curExpr);
+    }
+} /* bldRelOp */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+extern void bldLogOp(operator oper, eptr leftExpr, int match) {
+/* Each operand is a condition in its own right -- genBoolAnd branches on each
+   and short-circuits between them -- so each has only to be branchable, by the
+   same kind test ifWhileStatement and bldCondOp use.  They need not be
+   compatible with one another, which is why match, the typeCheck of one
+   against the other, is not consulted: it would keep a packed field, whose
+   int:N is a type of its own, out of an && with an int, which is exactly the
+   mismatch the kind test exists to end. */
+    if (arg1Type.p.pk > kindPtr || arg2Type.p.pk > kindPtr) {
+        error(errNeedOtherTypesOfOperands);
+        curExpr = uVarPtr;
+    } else {
+        curExpr = mkExprFold(oper, boolType, condVal(leftExpr),
+                             condVal(curExpr));
+    }
+} /* bldLogOp */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+extern void bldCondOp(eptr condExpr, eptr thenExpr) {
+tptr resType;
+eptr altExpr;
+    if (condExpr->typ.p.pk > kindPtr) {
+        error(errBooleanNeeded);
+        return;
+    }
+    thenExpr = decayArray(thenExpr);
+    arg1Type = thenExpr->typ;
+    curExpr = decayArray(curExpr);
+    arg2Type = curExpr->typ;
+    if (!typeCheck(arg1Type, arg2Type)) {
+        error(errNeedOtherTypesOfOperands);
+        return;
+    }
+    resType = arg1Type;
+    if (typeSize(resType) != 1) {
+        error(errNeedOtherTypesOfOperands);
+        return;
+    }
+    convPtr(resType, &curExpr);
+    altExpr = mkExpr(ALTERN, resType, thenExpr, curExpr);
+    curExpr = mkExpr(CONDOP, resType, condVal(condExpr), altExpr);
+} /* bldCondOp */

@@ -3,19 +3,16 @@
 #
 #   self.sh [-k dir] file.p2c ...
 #
-# The native one is built from work.p2c and workmain.p2c as they stand; with -k
-# it is kept in dir, as ccom, with its output and b6ccom's.
+# The native one is built from its own units as they stand, and they are always
+# compiled and compared first.  With -k it is kept in dir, as ccom, along with
+# its output and b6ccom's.
 root=$(cd "$(dirname "$0")/../../.." && pwd)
 dir=
 [ "$1" = -k ] && { dir=$(cd "$2" && pwd); shift 2; }
 [ -z "$dir" ] && { dir=$(mktemp -d) || exit 2; trap 'rm -rf "$dir"' EXIT; }
-b=$root/build/cmd w=$root/cmd/ccom lib=$root/build/lib/libc
-for f in work workmain; do
-    "$b/ccom/b6ccom" "$w/$f.p2c" "$dir/$f.s" || exit 1
-    "$b/as/b6as" "$dir/$f.s" -o "$dir/$f.o" || exit 1
-done
-"$b/ld/b6ld" "$lib/crt0.o" "$dir/workmain.o" "$dir/work.o" -o "$dir/ccom" \
-    "$b/ccom/lib/libccom.a" -L"$lib" -L"$HOME/.local/share/besm6/lib" -lc -lruntime || exit 1
+b=$root/build/cmd
+sh "$root/cmd/ccom/native.sh" "$root/build" "$dir" || exit 1
+set -- "$dir/lex.p2c" "$dir/out.p2c" "$dir/expr.p2c" "$dir/work.p2c" "$dir/workmain.p2c" "$@"
 bad=0
 for f; do
     n=$(basename "$f" .p2c)
