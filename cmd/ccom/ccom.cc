@@ -32,22 +32,8 @@ constexpr int64_t toText(const char (&str)[N])
     int64_t ret = 0;
 
     for (size_t i = 0; i + 1 < N; ++i) {
-        unsigned code = 0;
         char ch = str[i];
-        if ('0' <= ch && ch <= '9')
-            code = ch - '0' + 020;
-        else if ('A' <= ch && ch <= 'Z')
-            code = ch - 'A' + 041;
-        else if ('a' <= ch && ch <= 'z')
-            code = ch - 'a' + 041;
-        else if (ch == '*' || ch == '_')
-            code = 012;
-        else if (ch == '+')
-            code = 036;
-        else if (ch == '-')
-            code = 035;
-        else if (ch == '/')
-            code = 017;
+        unsigned code = ch >= 'a' && ch <= 'z' ? ch - 0100 : ch - 040;
         ret = ret << 6 | code;
     }
     return ret;
@@ -931,15 +917,8 @@ struct NumLabel : public BESM6Obj {
 std::string toAscii(int64_t val)
 {
     std::string ret;
-    for (int i = 0; i < 8; ++i) {
-        int c = (val >> (42-(i*6))) & 077;
-        if (c == 0) ret += ' ';
-        else if (020 <= c && c <= 031) ret += char(c-020+'0');
-        else if (041 <= c && c <= 072) ret += char (c-041+'A');
-        else if (c == 012) ret += '*';
-        else if (c == 017) ret += '/';
-        else ret += '?';
-    }
+    for (int i = 42; i >= 0; i -= 6)
+        ret += char(((val >> i) & 077) + 040);
     return ret;
 }
 
@@ -1289,31 +1268,35 @@ extern int64_t helperNames[HELPERS];
 int64_t symTab[SYMTAB_LIMIT - 074000 + 1];
 // Word 0 is unused; even half indices are left instructions and odd are right.
 int64_t objBuffer[OBJBUF_SIZE+1];
-char iso2text[256];
+
+// The six-bit code of a character, which is its ASCII less 040, a small letter's
+// being the capital's; 0 for the ones past '_'.
+static int64_t textCode(unsigned char ch)
+{
+    if ('a' <= ch and ch <= 'z')
+        ch = ch - 040;
+    return 040 <= ch and ch <= 0137 ? ch - 040 : 0;
+} /* textCode */
+
 static bool usesBoolPair;
 /* The literals of the routine being compiled, by which its instructions name
    them: fixedLits[] and then a hash table, emptied with the code buffer.  No
    word of it is zero but the first and the free ones. */
 int64_t literals[MAXLIT];
 
-// A name of six-bit characters as b6as spells it: lower case, '$' for the '/' of
-// the runtime's names, '_' for '*'.  The packed-array helpers C/00C carry the
-// element width in their fourth character, which need not be a letter: such a
-// one is '$' and its octal code.
+// A name of six-bit characters as b6as spells it, in lower case.  The helpers
+// c$00c carry the width of a packed array's element in their fourth character,
+// which need not be one for a name: such a one is '$' and its octal code.
 void putName(int64_t val)
 {
     for (int64_t i = 42; i >= 0; i -= 6) {
         int64_t c = (val >> i) & 077;
         if (c == 0)
             continue;
-        if (020 <= c && c <= 031)
-            putc(c - 020 + '0', asmOut);
-        else if (041 <= c && c <= 072)
-            putc(c - 041 + 'a', asmOut);
-        else if (c == 012)
-            putc('_', asmOut);
-        else if (c == 017)
-            putc('$', asmOut);
+        if (041 <= c && c <= 072)
+            putc(c + 0100, asmOut);
+        else if ((020 <= c && c <= 031) || c == 004 || c == 077)
+            putc(c + 040, asmOut);
         else
             fprintf(asmOut, "$%02lo", (unsigned long)c);
     }
@@ -2660,7 +2643,7 @@ L1473:
                 curToken.ii = 0;
                 tokenLen = 1;
                 do {
-                    curVal.ii = iso2text[CH];
+                    curVal.ii = textCode(CH);
                     nextCH();
                     if (8 >= tokenLen) {
                         tokenLen = tokenLen + 1;
@@ -2668,7 +2651,7 @@ L1473:
                         curToken.ii = curToken.ii | curVal.ii;
                     }
                 } while (chrClassTabBase[CH] == ALNUM);
-                if (tokenLen == 2 and curToken.ii == iso2text['T'] and
+                if (tokenLen == 2 and curToken.ii == textCode('T') and
                     (CH == '\'' or CH == '"')) {
                     textLit = true;
                     goto L2290;
@@ -2941,10 +2924,8 @@ L2175:                      error(59); /* errEOLNInStringLiteral */
                         } else {
 L2233:                      if (not textLit)
                                 localBuf[tokenIdx] = CH;
-                            else if (CH < '*' or 0176 < CH)
-                                localBuf[tokenIdx] = 0;
                             else
-                                localBuf[tokenIdx] = iso2text[CH];
+                                localBuf[tokenIdx] = textCode(CH);
                         }
                     }
                     goto L2175;
@@ -2983,7 +2964,7 @@ exitLoop:
                        type has, so a length that is an exact multiple of
                        charsPerWord takes no word of padding along.  The
                        terminator is one of the padding characters -- 0 in
-                       ISO, iso2text['*'] in TEXT -- and one of them belongs
+                       ISO, t'*' in TEXT -- and one of them belongs
                        to the string: the type counts strLen + 1 characters,
                        so every literal carries a terminator and strlen puts
                        stop on it.  The word count follows that length, which
@@ -2994,7 +2975,7 @@ exitLoop:
                     SY = STRINGSY;
                     charsPerWord = 48 / charBits;
                     strWords = (strLen + charsPerWord) / charsPerWord;
-                    fillByte = strIsText ? (iso2text['*'] & charMask) : 0;
+                    fillByte = strIsText ? 012 : 0;
                     for (tokenLen = tokenIdx;
                          tokenLen < 6 + charsPerWord * strWords; ++tokenLen)
                         localBuf[tokenLen] = fillByte;
@@ -6811,7 +6792,7 @@ L12366:             error(errNotAType);
             // from the high end.  Recognized by its spelling, like FORTRAN and
             // ASSEMBLER, so it stays an ordinary identifier elsewhere; the
             // test must precede the markTypeSym at L12247.
-            if (SY == IDENT and curIdent == toText("**LSB")) { // '__lsb': '_' shares the code of '*'
+            if (SY == IDENT and curIdent == toText("__LSB")) { // '__lsb': '_' shares the code of '*'
                 lsbOrder = true;
                 inSymbol();
             }
@@ -10400,7 +10381,7 @@ struct initTables {
                 toText("CONST"),
                 toText("TYPEDEF"),
                 toText("ENUM"),
-                toText("**PACKED"),
+                toText("__PACKED"),
                 toText("STRUCT"),
                 toText("IF"),
                 toText("SWITCH"),
@@ -10441,20 +10422,6 @@ struct initTables {
         initArrays();
         initInsnTemplates();
         initSets();
-        memcpy(&iso2text['*'],
-               "\012\036\000\035\000\017" // 052-057 (* + , - . /)
-               "\020\021\022\023\024\025\026\027" // 060-067 (0 - 7)
-               "\030\031\000\000\000\000\000\000" // 070-077 (8 9 : ; < = > ?)
-               "\000\041\042\043\044\045\046\047" // 100-107 (@ - G)
-               "\050\051\052\053\054\055\056\057" // 110-117 (H - O)
-               "\060\061\062\063\064\065\066\067" // 120-127 (P - W)
-               "\070\071\072\000\000\000\000\000" // 130-137 (X Y Z [ \ ] ^ _)
-               "\000\041\042\043\044\045\046\047" // 140-147 (` - g)
-               "\050\051\052\053\054\055\056\057" // 150-157 (h - o)
-               "\060\061\062\063\064\065\066\067" // 160-167 (p - w)
-               "\070\071\072\000\000\000\000\000" // 170-177 (x y z { | } ~ )
-               , 86);
-        iso2text['_'] = iso2text['*'];
         for (idx = 0; idx <= 127; ++idx) {
             symHash[idx] = NULL;
             fieldHash[idx] = NULL;
@@ -10634,6 +10601,7 @@ int main(int argc, char **argv)
         chrClassTabBase[i+040] = ALNUM;
     }
     chrClassTabBase['_'] = ALNUM;
+    chrClassTabBase['$'] = ALNUM;
     charSymTabBase['\''] = CHARCONST;
     charSymTabBase['"'] = CHARCONST;
     charSymTabBase['_'] = IDENT;
@@ -10742,47 +10710,47 @@ L9999:  printf(" IN %ld LINES %ld ERRORS\n", lineCnt-1, totalErrors);
 
 int64_t helperNames[HELPERS] = { 0L,
         0,
-        toText("C/2     "),
-        toText("C/3     "),
-        toText("C/4     "),
-        toText("C/5     "),
-        toText("B/MOD   "),
-        toText("C/MI    "),
-        toText("B/DIV   "),
+        toText("C$2     "),
+        toText("C$3     "),
+        toText("C$4     "),
+        toText("C$5     "),
+        toText("B$MOD   "),
+        toText("C$MI    "),
+        toText("B$DIV   "),
         0,
 /*10*/  0,
         0,
         0,
-        toText("C/NW    "),
-        toText("C/RR    "),
-        toText("C/TR    "),
+        toText("C$NW    "),
+        toText("C$RR    "),
+        toText("C$TR    "),
         0,
         0,
         0,
-        toText("C/LNGPAR"),
-/*20*/  toText("C/LDAR  "),
-        toText("C/00C   "),
-        toText("C/STAR  "),
-        toText("P/EQ    "),
-        toText("P/GE    "),
+        toText("C$LNGPAR"),
+/*20*/  toText("C$LDAR  "),
+        toText("C$00C   "),
+        toText("C$STAR  "),
+        toText("P$EQ    "),
+        toText("P$GE    "),
         0,
         0,
         0,
-        toText("B/LSH   "),
-        toText("B/RSH   "),
+        toText("B$LSH   "),
+        toText("B$RSH   "),
 /*30*/  0,
-        toText("C/Z2    "),     /* entry without parameters, level 2 up */
-        toText("C/Z3    "),
-        toText("C/Z4    "),
-        toText("C/Z5    "),
-        toText("C/R2    "),     /* exit, level 2 up */
-        toText("C/R3    "),
-        toText("C/R4    "),
-        toText("C/R5    "),
-        toText("B/PADD  "),
-/*40*/  toText("B/PDIFF "),
-        toText("C/LDB   "),
-        toText("C/STB   "),
-        toText("C/INC   "),
-        toText("C/DEC   "),
-/*45*/  toText("C/CMP   ")};
+        toText("C$Z2    "),     /* entry without parameters, level 2 up */
+        toText("C$Z3    "),
+        toText("C$Z4    "),
+        toText("C$Z5    "),
+        toText("C$R2    "),     /* exit, level 2 up */
+        toText("C$R3    "),
+        toText("C$R4    "),
+        toText("C$R5    "),
+        toText("B$PADD  "),
+/*40*/  toText("B$PDIFF "),
+        toText("C$LDB   "),
+        toText("C$STB   "),
+        toText("C$INC   "),
+        toText("C$DEC   "),
+/*45*/  toText("C$CMP   ")};

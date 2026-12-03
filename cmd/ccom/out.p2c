@@ -5,50 +5,50 @@ int prevOpcode;
 int symTabCnt;
 int helperNames[HELPERS] = { 0,
         0,
-        t'C/2     ',
-        t'C/3     ',
-        t'C/4     ',
-        t'C/5     ',
-        t'B/MOD   ',
-        t'C/MI    ',
-        t'B/DIV   ',
+        t'C$2     ',
+        t'C$3     ',
+        t'C$4     ',
+        t'C$5     ',
+        t'B$MOD   ',
+        t'C$MI    ',
+        t'B$DIV   ',
         0,
 /*10*/  0,
         0,
         0,
-        t'C/NW    ',
-        t'C/RR    ',
-        t'C/TR    ',
+        t'C$NW    ',
+        t'C$RR    ',
+        t'C$TR    ',
         0,
         0,
         0,
-        t'C/LNGPAR',
-/*20*/  t'C/LDAR  ',
-        t'C/00C   ',
-        t'C/STAR  ',
-        t'P/EQ    ',
-        t'P/GE    ',
+        t'C$LNGPAR',
+/*20*/  t'C$LDAR  ',
+        t'C$00C   ',
+        t'C$STAR  ',
+        t'P$EQ    ',
+        t'P$GE    ',
         0,
         0,
         0,
-        t'B/LSH   ',
-        t'B/RSH   ',
+        t'B$LSH   ',
+        t'B$RSH   ',
 /*30*/  0,
-        t'C/Z2    ',     /* entry without parameters, level 2 up */
-        t'C/Z3    ',
-        t'C/Z4    ',
-        t'C/Z5    ',
-        t'C/R2    ',     /* exit, level 2 up */
-        t'C/R3    ',
-        t'C/R4    ',
-        t'C/R5    ',
-        t'B/PADD  ',
-/*40*/  t'B/PDIFF ',
-        t'C/LDB   ',
-        t'C/STB   ',
-        t'C/INC   ',
-        t'C/DEC   ',
-/*45*/  t'C/CMP   '};
+        t'C$Z2    ',     /* entry without parameters, level 2 up */
+        t'C$Z3    ',
+        t'C$Z4    ',
+        t'C$Z5    ',
+        t'C$R2    ',     /* exit, level 2 up */
+        t'C$R3    ',
+        t'C$R4    ',
+        t'C$R5    ',
+        t'B$PADD  ',
+/*40*/  t'B$PDIFF ',
+        t'C$LDB   ',
+        t'C$STB   ',
+        t'C$INC   ',
+        t'C$DEC   ',
+/*45*/  t'C$CMP   '};
 //
 /* Backing storage is zero-based; symTabPos and all references stored in the
    compiler's records remain BESM symbol-table addresses starting at 074000. */
@@ -74,24 +74,19 @@ int *asmOut;
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-// A name of six-bit characters as b6as spells it: lower case, '$' for the '/' of
-// the runtime's names, '_' for '*'.  The packed-array helpers C/00C carry the
-// element width in their fourth character, which need not be a letter: such a
-// one is '$' and its octal code.
+// A name of six-bit characters as b6as spells it, in lower case.  The helpers
+// c$00c carry the width of a packed array's element in their fourth character,
+// which need not be one for a name: such a one is '$' and its octal code.
 extern void putName(int val) {
 int i, c;
     for (i = 42; i >= 0; i -= 6) {
         c  =  (val >> i) & 077;
         if (c == 0)
             continue;
-        if (020 <= c && c <= 031)
-            fputc(c + 040, asmOut);
-        else if (041 <= c && c <= 072)
+        if (041 <= c && c <= 072)
             fputc(c + 0100, asmOut);
-        else if (c == 012)
-            fputc('_', asmOut);
-        else if (c == 017)
-            fputc('$', asmOut);
+        else if ((020 <= c && c <= 031) || c == 004 || c == 077)
+            fputc(c + 040, asmOut);
         else
             fprintf(asmOut, "$%02o", c);
     }

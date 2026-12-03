@@ -3054,7 +3054,7 @@ L12366:             error(errNotAType);
                from the high end.  Recognized by its spelling, like FORTRAN
                and ASSEMBLER, so it stays an ordinary identifier elsewhere;
                the test must precede the markTypeSym at 12247. */
-            if ((SY == IDENT) && (curIdent == t'   **LSB')) { // '__lsb': '_' shares the code of '*'
+            if ((SY == IDENT) && (curIdent == t'   __LSB')) { // '__lsb': '_' shares the code of '*'
                 lsbOrder  =  true;
                 inSymbol();
             }
@@ -6198,7 +6198,7 @@ static int resWordName[20] = {
         t'   CONST',
         t' TYPEDEF',
         t'    ENUM',
-        t'**PACKED',
+        t'__PACKED',
         t'  STRUCT',
         t'      IF',
         t'  SWITCH',

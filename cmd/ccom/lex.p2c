@@ -42,17 +42,6 @@ static symbol charSym[128] = {
     [',']=COMMA, ['.']=PERIOD, ['^']=EXPROP, ['(']=LPAREN, [')']=RPAREN,
     ['{']=BEGINSY, ['}']=ENDSY, [';']=SEMICOLON, ['[']=LBRACK, [']']=RBRACK, ['=']=BECOMES,
     [':']=COLON, ['!']=EXPROP, ['~']=EXPROP, ['?']=EXPROP };
-/* The six-bit code of each character from '*' on. */
-static char iso2text[128-'*'] = {
-    012, 036, 0, 035, 0, 017,                           // * + , - . /
-    020, 021, 022, 023, 024, 025, 026, 027, 030, 031,   // 0-9
-    0:7,
-    041, 042, 043, 044, 045, 046, 047, 050, 051, 052, 053, 054, 055,
-    056, 057, 060, 061, 062, 063, 064, 065, 066, 067, 070, 071, 072,
-    0:4, 012, 0,
-    041, 042, 043, 044, 045, 046, 047, 050, 051, 052, 053, 054, 055,
-    056, 057, 060, 061, 062, 063, 064, 065, 066, 067, 070, 071, 072,
-    0:5 };
 int *srcIn;
 void error(int errno);
 //
@@ -189,18 +178,10 @@ char *p, *end;
 //
 /* A name, right-aligned in its eight characters, and a space before. */
 extern void printTextWord(int val) {
-int i, c;
+int i;
     putchar(' ');
-    for (i = 42; i >= 0; i -= 6) {
-        c  =  (val >> i) & 077;
-        if (041 <= c && c <= 072)
-            c += 040;
-        else if (020 <= c && c <= 031)
-            c += 040;
-        else
-            c  =  c == 012 ? '*' : c == 017 ? '/' : c == 0 ? ' ' : '?';
-        putchar(c);
-    }
+    for (i = 42; i >= 0; i -= 6)
+        putchar((val >> i & 077) + 040);
 } /* printTextWord */
 //
 extern void printErrMsg(int errno) {
@@ -424,7 +405,7 @@ int localBuf[137];
    symbol; that one is read elsewhere too, this one only here. */
 static operator chrClass[128] = {
     NOOP:128,
-    ['0']=ALNUM:10, ['A']=ALNUM:26, ['a']=ALNUM:26, ['_']=ALNUM,
+    ['0']=ALNUM:10, ['A']=ALNUM:26, ['a']=ALNUM:26, ['_']=ALNUM, ['$']=ALNUM,
     ['+']=PLUSOP, ['-']=MINUSOP, ['|']=SETOR, ['*']=MUL, ['/']=RDIVOP,
     ['%']=IMODOP, ['^']=SETXOR, ['=']=ASSIGNOP, ['&']=SETAND,
     ['>']=GTOP, ['<']=LTOP, ['!']=NOTOP, ['~']=BITNEGOP, ['?']=CONDOP };
@@ -505,10 +486,10 @@ L2175:     error(59); /* errEOLNInStringLiteral */
         } else
 L2233:      if (! textLit)
                 localBuf[tokenIdx]  =  CH;
-            else if (CH < '*' || '\176' < CH)
-                localBuf[tokenIdx]  =  0;
+            else if ('a' <= CH && CH <= 'z')
+                localBuf[tokenIdx]  =  CH - 0100;
             else
-                localBuf[tokenIdx]  =  iso2text[CH-'*'];
+                localBuf[tokenIdx]  =  ' ' <= CH && CH <= '_' ? CH - 040 : 0;
     }
     goto L2175
 }
@@ -520,7 +501,7 @@ void lexer() {
         curToken.i  = 0U;
         tokenLen  =  1;
         do {
-            curVal.c  =  iso2text[CH-'*'];
+            curVal.i  =  CH < 'a' ? CH - 040 : CH - 0100;
             nextCH();
             if (8 >= tokenLen) {
                 ++tokenLen;
@@ -853,9 +834,17 @@ L2290:
         if(setjmp(jb1473));
 L1473:  while(skipsp());
         hashTravPtr  =  NULL;
-        SY  =  charSym[CH];
-        charClass  =  chrClass[CH];
-        lexer();
+        if (CH > '\177') {
+            /* A byte of some longer encoding belongs in strings and comments. */
+            SY  =  NOSY;
+            charClass  =  NOOP;
+            prevCH  =  CH;
+            nextCH();
+        } else {
+            SY  =  charSym[CH];
+            charClass  =  chrClass[CH];
+            lexer();
+        }
         lookupMode  =  lookup2;
 } /* inSymbol */
 //

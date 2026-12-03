@@ -220,3 +220,11 @@ and 83 for two others; and 218 for each level of routine nesting, of which there
 That allows nine trips round the whole of the largest cycle after 872 words of routine nesting and
 some 400 for the leaves. Expression temporaries are not in these figures, so it is a bound to check
 in stage 4 and not a measurement.
+
+## Names
+
+A name is eight characters of six bits, which is enough for a word to hold it and for a comparison
+to be one instruction. The code is now DEC's SIXBIT, ASCII less 040 with small letters folded to
+capitals, so `_` and `$` are characters of their own and may both occur in names: `b$div` can be
+declared and called. A `$` may not come first, which `b6as` would take for a raw opcode. The Dubna code agreed on letters and digits, kept the Cyrillic where the rest
+of ASCII is now, and had no `_` or `$`: `_` was `*`, and `/` stood for the `$` of the runtime's names.
