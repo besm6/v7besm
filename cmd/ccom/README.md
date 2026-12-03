@@ -201,9 +201,18 @@ Left out:
 `/usr/bin/ccom` is 20,362 words of 28,672, and its arena takes what is left: 7,232 words, of which
 compiling `work` needs 6,276, and that is the tightest thing about it. The two big files use the buffers
 stdio keeps for stdin and stdout (`lib/iobufs.c`), since nothing is left for malloc; a first version let
-it fail, and made a system call per character. A
-program of one's own needs far less, though one that included much of `/usr/include` would not.
+it fail, and made a system call per character. A program of one's own starts with 6,925 of them free.
 Before the port I had estimated 28,297 in all, arena included.
+
+**What a header costs** (`test/hdrcost.sh`). A routine declared takes 8 words of arena and each parameter
+3 more, `...` included, whatever its type: the parameter names stay in the signature. `<stdio.h>`, 58
+routines with 113 parameters and the `FILE` typedef, takes 885 words; `<string.h>` 352; `<math.h>` 449.
+`<stdlib.h>`, `<ctype.h>` and `<unistd.h>` do not get through yet, and by the count of their
+prototypes come to about 1,300 together, so the usual five take some 2,500 and leave a program about
+4,400. `<curses.h>`, 112 routines, would take 1,500 on its own. Every word stage 6 adds to the image
+comes off the same arena. These are the headers as `b6cc` has them; the native compiler gets its own
+`<stdio.h>`, which can leave out what few programs call. Leaving parameters unnamed saves nothing,
+since an unnamed one still gets a record; keeping only their types would save about a third.
 
 What bought room: the literal table is a hash emptied after each routine, 256 words for 1,000; symbols
 are found through a hash of 128; long names moved into the symbol table, 180 words; the pool and the
