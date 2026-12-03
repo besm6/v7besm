@@ -5,11 +5,10 @@
  * generator are base.cc's, the host mirror of work.p2c.  README.md has the
  * account.
  *
- * Usage: b6ccom [-W objfile] infile [outfile]
+ * Usage: b6ccom [option ...] infile [outfile]
  *
- * infile is ASCII/UTF-8 (read as KOI-8 via unicode_to_koi8), outfile is
- * assembly text.  -W also writes the Dubna object module, which the tests
- * compare with the original compiler's.
+ * infile is text in any superset of ASCII, its bytes passing through strings
+ * unchanged; outfile is assembly text.
  */
 #include <cstdio>
 #include <string>
@@ -201,7 +200,7 @@ const int64_t
     lookDef = 0,
     lookUse = 1,
     lookField = 3,
-    BACKSLASH = 035;            // char '\035' in the internal 6-bit code
+    BACKSLASH = '\\';
 
 enum Symbol {
 /*0B*/  IDENT,      INTCONST,   REALCONST,  CHARCONST,
@@ -978,8 +977,7 @@ int64_t savedHalf,
         entryEnd,
         FcstCnt,
         symTabPos,
-        entryPtCnt,
-        fileBufSize;
+        entryPtCnt;
 
 // Pointers pinned in index registers by the register declarations of the
 // blocks now open, innermost first; genEntry reloads a spilled one after a
@@ -1003,7 +1001,6 @@ int64_t curInsnTemplate,
         strLen,
         strWords,
         heapCallsCnt,
-        heapSize,
         arithMode;
 
 std::string stmtName;
@@ -1024,7 +1021,7 @@ int64_t strBuf[21];
 
 // Set whenever the string literal just packed into strBuf/strWords was
 // t"..." (TEXT, 6 bits/char) rather than plain ISO (8 bits/char): the
-// lexer's own literalEncoding is gone by the time parseLiteral and
+// lexer's own textLit is gone by the time parseLiteral and
 // parseConstDeclValue run, so this is what they read instead.
 bool strIsText;
 
@@ -1032,17 +1029,13 @@ int64_t FcstTotal,
         objHalfIdx,
         lookup2, lookupMode, condLabCnt,
         prevOpcode,
-        charEncoding,
         errLine;
 
 bool atEOL,
     checkTypes,
     isDefined, readNext,
     errors,
-    enableStdInput,
-    bool110z,
-    sortFcst,
-    checkFortran;
+    bool110z;
 bool lexSaveEOL;
 
 int verbose;
@@ -1149,7 +1142,7 @@ KeyWord * KeyWordHashTabBase[128]; // array [0..127] of @KeyWord;
 Symbol charSymTabBase[256]; // array ['_000'..'_177'] of Symbol;
 IdentRecPtr symHash[128]; // array [0..127] of IdentRecPtr;
 IdentRecPtr fieldHash[128]; //array [0..127] of IdentRecPtr;
-const int HELPERS = 43;
+const int HELPERS = 46;
 extern int64_t helperNames[HELPERS];
 
 // Zero-based backing storage; symTabPos and stored references remain BESM
@@ -1160,7 +1153,7 @@ int64_t longSymTabBase[90];
 int64_t longSyms[90];
 // Word 0 is unused; even half indices are left instructions and odd are right.
 int64_t objBuffer[OBJBUF_SIZE+1];
-char koi2text[256];
+char iso2text[256];
 std::vector<int64_t> FCST;      // the literal table, printed as `#value'
 std::vector<int64_t> POOL;      // strings and whatever else has an address
 static bool usesBoolPair;
@@ -1357,13 +1350,6 @@ void printAsmWord(int64_t word)
     printAsmHalf(right);
 }
 
-
-static const char *koi2utf[64] = {
-    "ю","а","б","ц","д","е","ф","г","х","и","й","к","л","м","н","о",
-    "п","я","р","с","т","у","ж","в","ь","ы","з","ш","э","щ","ч","ъ",
-    "Ю","А","Б","Ц","Д","Е","Ф","Г","Х","И","Й","К","Л","М","Н","О",
-    "П","Я","Р","С","Т","У","Ж","В","Ь","Ы","З","Ш","Э","Щ","Ч","Ъ",
-};
 
 std::string Expr::p()
 {
@@ -1781,9 +1767,11 @@ ExprPtr mkIntLit(int64_t val)
     return n;
 } /* mkIntLit */
 
+/* The byte a char pointer points at.  flatMemVar stands for memory; the
+   `index' is a fat pointer, the word address below and the byte's shift in the
+   exponent. */
 ExprPtr flatMemAt(ExprPtr idx)
 {
-    idx->vt.typ = IntegerType;
     return mkExpr(GETELT, CharType,
                   mkExpr(GETVAR, flatMemType, (ExprPtr)flatMemVar, NULL), idx);
 } /* flatMemAt */
@@ -1795,6 +1783,49 @@ ExprPtr mkRef(ExprPtr lval, TPtr typ)
 {
     return mkExpr(ADDROF, typ, lval, NULL);
 } /* mkRef */
+
+/* A fat pointer: the types that carry a byte offset, and the whole of void*,
+   which may have to. */
+bool isFatPtr(TPtr t)
+{
+    return t.p.pk == kindPtr and (t == voidPtr or isCharPtr(t));
+} /* isFatPtr */
+
+/* The fat pointer to a word's first byte, or to its last one, made of the
+   word's address. */
+ExprPtr mkFat(ExprPtr addr, TPtr typ, bool lastByte)
+{
+    return mkExpr(SETOR, typ, addr,
+                  mkIntLit(lastByte ? 04000000000000000 : 06400000000000000));
+} /* mkFat */
+
+/* p + n for a char pointer, n in bytes. */
+ExprPtr mkByteAdd(ExprPtr ptr, ExprPtr cnt)
+{
+    if (cnt->op == GETENUM and cnt->num1 == 0)
+        return ptr;
+    return mkExpr(INTPLUS, charPtrType, ptr, cnt);
+} /* mkByteAdd */
+
+/* An implicit or explicit conversion between a thin pointer and a fat one.
+   A constant is null, and malloc's value is a word address whatever its type
+   says. */
+void convPtr(TPtr dest, ExprPtr & value)
+{
+    TPtr src = value->vt.typ;
+    bool thin;
+
+    if (dest.p.pk != kindPtr or src.p.pk != kindPtr or value->op == GETENUM)
+        return;
+    thin = not isFatPtr(src) or
+           (value->op == STANDPROC and value->num2 == fnMALLOC);
+    if (thin == isFatPtr(dest)) {
+        if (thin)
+            value = mkFat(value, dest, false);
+        else
+            value = mkExpr(SETAND, dest, value, mkIntLit(077777));
+    }
+} /* convPtr */
 
 ExprPtr cpDsLval(ExprPtr e)
 {
@@ -1850,6 +1881,16 @@ ExprPtr bldIncDec(ExprPtr lval, bool isInc, bool isPost)
     int64_t step;
     /* A pointer steps by its pointee, and keeps its type; anything else is
        an integer step of one. */
+    if (isCharPtr(lval->vt.typ)) {
+        /* Only INTPLUS knows a char pointer, and the pair of steps is +-1. */
+        one = mkIntLit(isInc ? 1 : INT41_MASK);
+        rmw = mkExpr(RMWASSIGN, charPtrType, lval,
+                     mkExpr(INTPLUS, charPtrType, one, NULL));
+        if (not isPost)
+            return rmw;
+        return mkExpr(INTPLUS, charPtrType, rmw,
+                      mkIntLit(isInc ? INT41_MASK : 1));
+    }
     step = eltStep(lval->vt.typ);
     if (step == 0) {
         t = IntegerType;
@@ -1938,7 +1979,10 @@ void form1Insn(int64_t arg)
             return;
         if (not (objHalfIdx & 1) and (prevOpcode == 1)) {
             pos = objHalfIdx - 2;
-            if ((getObjHalf(pos) & ~077777) == I13+KVJM) {
+            // The half before the call must not be setting C for it.
+            int64_t before = getObjHalf(pos-1) & 03700000;
+            if ((getObjHalf(pos) & ~077777) == I13+KVJM and
+                before != KUTC and before != KWTC) {
                 // Chaining the call and the jump.
                 int64_t addr1, addr2;
                 prevOpcode = opcode.ii;
@@ -2110,8 +2154,6 @@ int64_t strToPool()
 
 bool fcstLess(const Word &left, const Word &right)
 {
-    if (sortFcst)
-        return left.a.val < right.a.val;
     return left.a < right.a;
 }
 
@@ -2348,29 +2390,6 @@ L1:     addr = curVal.ii & 077777;
     goto L1;
 } /* fixup */
 
-//
-// Encode the symbol from KOI-8 to UTF-8, and output to stdout.
-//
-static void kputc(uint8_t c)
-{
-    if (c >= 0300) {
-        fputs(koi2utf[c - 0300], stdout);
-        return;
-    }
-    if (c < 040) {
-        static const char *extra2utf[32] = {
-            0,  0,  0,  0,  0,  0,  "×",0,  0,  0,  0,  0,  0,  0,  "≤","≥",
-            0,  0,  0,  0,  0,  0,  0,  "≡","#",0,  "÷",0,  0,  0,  "∨","~",
-        };
-        const char *u = extra2utf[c];
-        if (u) {
-            fputs(u, stdout);
-            return;
-        }
-    }
-    putchar(c);
-}
-
 void endOfLine()
 {
     int64_t err, errPos, prevPos, lastErr;
@@ -2382,7 +2401,7 @@ void endOfLine()
             linePos = linePos-1;
         while ((lineBufBase[linePos]  == ' ') and (linePos));
         for (err = 1; err <= linePos; ++err) {
-            kputc(lineBufBase[err]);
+            putchar(lineBufBase[err]);
         };
         printf("\n%5s%*c0", "^^^^^", int(errMapBase[0]), ' ');
         lastErr = errsInLine - 1;
@@ -2409,58 +2428,6 @@ void requiredSymErr(Symbol sym)
         error(sym + 88);
 } /* requiredSymErr */
 
-static unsigned char
-unicode_to_koi8(int val)
-{
-    static std::map<int, unsigned char> uni2koi8;
-    if (uni2koi8.empty()) {
-        static wchar_t cyr[] = L"юабцдефгхийклмнопярстужвьызшэщчъ"
-                               L"ЮАБЦДЕФГХИЙКЛМНОПЯРСТУЖВЬЫЗШЭЩЧЪ";
-        for (int i = 0; cyr[i]; ++i)
-            uni2koi8[cyr[i]] = (unsigned char)(i + 0300);
-        uni2koi8[L'×'] = 6;
-        uni2koi8[L'#'] = uni2koi8[L'≠'] = 030;
-        uni2koi8[L'≤'] = 016;
-        uni2koi8[L'≥'] = 017;
-        uni2koi8[L'≡'] = 027;
-        uni2koi8[L'\\'] = 035;   // BACKSLASH is '\035':
-                                 // the '\NNN' / '\<letter>' escape introducer.
-        uni2koi8[L'÷'] = 032;
-        uni2koi8[L'∨'] = 036;
-        uni2koi8[L'~'] = 037;
-    }
-    if (uni2koi8.count(val))
-        return uni2koi8[val];
-    else if (val < 0177)
-        return (unsigned char)val;
-    else return ' ';
-}
-
-static int utf8_getc(FILE *fin)
-{
-    int c1, c2, c3;
-    c1 = getc (fin);
-    if (c1 < 0 || ! (c1 & 0x80))
-        return c1;
-    c2 = getc (fin);
-    if (! (c1 & 0x20))
-        return (c1 & 0x1f) << 6 | (c2 & 0x3f);
-    c3 = getc (fin);
-    return (c1 & 0x0f) << 12 | (c2 & 0x3f) << 6 | (c3 & 0x3f);
-
-}
-
-static int ugetc(FILE * fin)
-{
-    int c = utf8_getc(fin);
-    // Keep the host EOF sentinel distinct in the input lookahead.  nextCH()
-    // maps it to the zero-byte sentinel used by work.p2c only when assigning
-    // CH; passing EOF through unicode_to_koi8 would turn it into 0377.
-    if (c < 0)
-        return EOF;
-    return unicode_to_koi8(c);
-}
-
 void readToPos80()
 {
     // work.p2c readToPos80: pad the last line to column 81 without ending it
@@ -2470,7 +2437,7 @@ void readToPos80()
     while (linePos < 81) {
         linePos = linePos + 1;
         lineBufBase[linePos] = PASINPUT == EOF ? 0 : PASINPUT;
-        if (linePos != 81) PASINPUT = ugetc(pasinput);
+        if (linePos != 81) PASINPUT = getc(pasinput);
     }
 }
 
@@ -2542,7 +2509,7 @@ void nextCH()
     do {
         atEOL = PASINPUT == '\n' || PASINPUT == EOF;
         CH = PASINPUT == EOF ? 0 : PASINPUT;
-        PASINPUT = ugetc(pasinput);
+        PASINPUT = getc(pasinput);
         if (linePos < maxLineLen) {
             linePos = linePos + 1;
             lineBufBase[linePos] = CH;
@@ -2599,23 +2566,16 @@ parseComment::parseComment()
             nextCH();
             badOpt = true;
             switch (CH) {
-            case 'F': case 'f':
-                readOptFlag(checkFortran);
-                break;
-            case 'I': case 'i':
-                readOptFlag(enableStdInput);
-                break;
+            case 'F': case 'f': case 'I': case 'i': {
+                bool ignored;
+                readOptFlag(ignored);
+            } break;
+            case 'B': case 'b': case 'K': case 'k':
             case 'L': case 'l':
-                readOptVal(3);      /* the listing level, ignored */
+                readOptVal(23);     /* ignored: settings Unix has no use for */
                 break;
             case 'C': case 'c':
                 readOptFlag(checkTypes);
-                break;
-            case 'B': case 'b':
-                fileBufSize = readOptVal(4);
-                break;
-            case 'K': case 'k':
-                heapSize = readOptVal(23);
                 break;
             }
             if (badOpt)
@@ -2636,23 +2596,6 @@ parseComment::parseComment()
     } while (CH != '/');
     nextCH();
 } /* parseComment */
-
-unsigned char koi8_to_koi7(unsigned char ch)
-{
-    if (ch >= 0300)
-        return (ch & 0177) | 040;
-    if (ch >= 0200)
-        return ' ';
-    // work.p2c's KOI-7 literal mode distinguishes ASCII '^' and '|':
-    // '^' becomes 0134, while '|' becomes the OR/caret glyph 0136.
-    if (ch == '^')
-        return 0134;
-    if (ch == '|')
-        return 0136;
-    if (ch >= 0140)
-        ch ^= 040;
-    return ch;
-}
 
 bool skipSp()
 {
@@ -2676,7 +2619,7 @@ inSymbol::inSymbol()
     KeyWord * keyWordHashPtr;
     unsigned char prevCH;
     unsigned char litQuote = 0;
-    int literalEncoding = charEncoding;
+    bool textLit = false;
 {
 L1473:
         while (skipSp()) ;
@@ -2689,7 +2632,7 @@ L1473:
                 curToken.ii = 0;
                 tokenLen = 1;
                 do {
-                    curVal.ii = koi2text[CH];
+                    curVal.ii = iso2text[CH];
                     nextCH();
                     if (8 >= tokenLen) {
                         tokenLen = tokenLen + 1;
@@ -2697,9 +2640,9 @@ L1473:
                         curToken.ii = curToken.ii | curVal.ii;
                     }
                 } while (chrClassTabBase[CH] == ALNUM);
-                if (tokenLen == 2 and curToken.ii == koi2text['T'] and
+                if (tokenLen == 2 and curToken.ii == iso2text['T'] and
                     (CH == '\'' or CH == '"')) {
-                    literalEncoding = 3;
+                    textLit = true;
                     goto L2290;
                 }
                 bucket = curToken.ii % 65535 % 128;
@@ -2904,7 +2847,7 @@ L2:                 hashTravPtr = symHash[bucket];
                 goto exitLexer;
             } break; /* INTCONST */
             case CHARCONST: {
-                literalEncoding = charEncoding;
+                textLit = false;
 L2290:
                 {
                     /* The delimiter tells a character constant from a string:
@@ -2924,10 +2867,7 @@ L2175:                      error(59); /* errEOLNInStringLiteral */
                             goto exitLoop;
                         } else if (CH == BACKSLASH) {
                             // '\NNN' octal (1..3 digits) or a named escape
-                            // '\<letter>'.  work.p2c indexes
-                            // escSet/escMap by the BESM-6 input code; base.cc
-                            // reads KOI-8, so map each (case-folded) letter
-                            // directly to the same control code escMap yields.
+                            // '\<letter>'.
                             nextCH();
                             /* A backslash immediately before the physical
                                newline splices the next source line into this
@@ -2971,37 +2911,12 @@ L2175:                      error(59); /* errEOLNInStringLiteral */
                                 localBuf[tokenIdx] = (unsigned char)val;
                             }
                         } else {
-                            // Modify output encoding:
-                            // a0 - UTF-8, a1 - KOI-8, a2 - KOI7 (default).
-L2233:                      switch (literalEncoding) {
-                            case 0:
-                                // KOI-8 to UTF-8.
-                                if (CH < 0300) {
-                                    localBuf[tokenIdx] = (CH < 0200) ? CH : ' ';
-                                } else {
-                                    const char *utf = koi2utf[CH - 0300];
-                                    localBuf[tokenIdx++] = *utf++;
-                                    localBuf[tokenIdx] = *utf;
-                                }
-                                break;
-                            case 1:
-                                // KOI-8.
+L2233:                      if (not textLit)
                                 localBuf[tokenIdx] = CH;
-                                break;
-                            case 3:
-                                // internal 6-bit text
-                                // (iso2text == koi2text), printable range
-                                // '*'(052)..'_176' only, else NUL.
-                                if (CH < '*' or 0176 < CH)
-                                    localBuf[tokenIdx] = 0;
-                                else
-                                    localBuf[tokenIdx] = koi2text[CH];
-                                break;
-                            case 2:
-                            default:
-                                localBuf[tokenIdx] = koi8_to_koi7(CH);
-                                break;
-                            }
+                            else if (CH < '*' or 0176 < CH)
+                                localBuf[tokenIdx] = 0;
+                            else
+                                localBuf[tokenIdx] = iso2text[CH];
                         }
                     }
                     goto L2175;
@@ -3014,9 +2929,9 @@ exitLoop:
                 }
                 /* A character is eight bits in ISO and six in TEXT, so a word
                    holds six of them or eight. */
-                charBits = literalEncoding == 3 ? 6 : 8;
-                charMask = literalEncoding == 3 ? 077 : 0377;
-                strIsText = literalEncoding == 3;
+                charBits = textLit ? 6 : 8;
+                charMask = textLit ? 077 : 0377;
+                strIsText = textLit;
                 if (litQuote == '\'' and strLen * charBits <= 48) {
                     /* A single-quoted literal is one word, right-aligned from
                        one character up: the characters land in the low end, so
@@ -3040,7 +2955,7 @@ exitLoop:
                        type has, so a length that is an exact multiple of
                        charsPerWord takes no word of padding along.  The
                        terminator is one of the padding characters -- 0 in
-                       ISO, koi2text['*'] in TEXT -- and one of them belongs
+                       ISO, iso2text['*'] in TEXT -- and one of them belongs
                        to the string: the type counts strLen + 1 characters,
                        so every literal carries a terminator and strlen puts
                        stop on it.  The word count follows that length, which
@@ -3051,7 +2966,7 @@ exitLoop:
                     SY = STRINGSY;
                     charsPerWord = 48 / charBits;
                     strWords = (strLen + charsPerWord) / charsPerWord;
-                    fillByte = strIsText ? (koi2text['*'] & charMask) : 0;
+                    fillByte = strIsText ? (iso2text['*'] & charMask) : 0;
                     for (tokenLen = tokenIdx;
                          tokenLen < 6 + charsPerWord * strWords; ++tokenLen)
                         localBuf[tokenLen] = fillByte;
@@ -4065,8 +3980,8 @@ void prepLoad()
                 } else {
                     isSimple = false;
                 }
-                addToInsnList(getHelperProc(isSimple
-                    ? 20 /* "C/LDAR" */ : 14 /* "C/RR" */));
+                addToInsnList(getHelperProc(insnList->shift ? 41 /* "C/LDB" */ :
+                    isSimple ? 20 /* "C/LDAR" */ : 14 /* "C/RR" */));
                 insnList->tail->mode = 1;
             }
         } // FALLTHRU
@@ -4220,7 +4135,8 @@ void prepStore()
                 prependToInsnList(InsnTemp[YTA]);
                 prependToInsnList(ASN64 - l4int1z);
             }
-            addToInsnList(getHelperProc(22)); /* "C/STAR" */
+            addToInsnList(getHelperProc(insnList->shift ?
+                              42 /* "C/STB" */ : 22 /* "C/STAR" */));
             insnList->tail->mode = 1;
         }
     }
@@ -4709,7 +4625,7 @@ void genGetElt()
     InsnList insnCopy;
     InsnListPtr copyPtr, l5ins21z;
     Word l5var22z, l5var23z;
-    bool l5var24z, l5var25z, isFlatMem;
+    bool l5var24z, l5var25z;
     TPtr l5var26z;
     ilmode l5ilm28z;
     ExprPtr l5var29z, idxExpr, baseExpr;
@@ -4722,15 +4638,25 @@ void genGetElt()
     baseExpr = exprToGen;
     while (baseExpr->op == GETELT)
         baseExpr = baseExpr->expr1;
-    isFlatMem = baseExpr->op == GETVAR and baseExpr->id1 == flatMemVar;
+    if (baseExpr->op == GETVAR and baseExpr->id1 == flatMemVar) {
+        /* A byte through a char pointer: the pointer in the accumulator, and
+           a shift, which no packed element has here, to say that it is one. */
+        (void) genFullExpr(exprToGen->expr2);
+        prepLoad();
+        insnList->ilm = ilLVAL;
+        insnList->st = stPACKED;
+        insnList->typ = CharType;
+        insnList->addrmd = 16;
+        insnList->disp = 0;
+        insnList->payload.ii = 0;
+        insnList->width = 8;
+        insnList->shift = 1;
+        insnList->regsused = insnList->regsused | Bits(0, 11, 12, 13) | Bits(14);
+        return;
+    }
     l5var29z = exprToGen;
     while (l5var29z->op == GETELT) {
-        if (isFlatMem) {
-            idxExpr = l5var29z->expr2;
-            idxOffsets[dimCnt] = 0;
-        } else {
-            idxExpr = stripIdx(l5var29z->expr2, idxOffsets[dimCnt]);
-        }
+        idxExpr = stripIdx(l5var29z->expr2, idxOffsets[dimCnt]);
         (void) genFullExpr(idxExpr);
         getEltInsns[dimCnt] = insnList;
         dimCnt = dimCnt + 1;
@@ -5214,6 +5140,15 @@ L7504:
         insnList->ilm = ilCOND;
         insnList->payload.ii = 0;
     } else { /* 7510 */
+        if (isFatPtr(l2typ13z)) {
+            nextInsn = 45;                          /* c$cmp */
+            genFullExpr::super.back()->genHelper();
+            insnList->tail->mode = 1;
+            /* for the omega of a sign test */
+            addToInsnList(KSUB);
+            insnList->tail->mode = 1;
+            goto L7504;
+        }
         switch (work) {
         case 1: { /*7513*/
             mode = 3;
@@ -5375,6 +5310,25 @@ L7567:
                 nextInsn = opToInsn[curOP];
                 switch (flags) {
                 case opfCOMM:
+                    if (curOP == INTPLUS and isCharPtr(exprToGen->vt.typ)) {
+                        if (arg2Const and (arg2Val.ii == 1 or
+                                           arg2Val.ii == INT41_MASK)) {
+                            prepLoad();
+                            addToInsnList(getHelperProc(  /* c$inc, c$dec */
+                                              arg2Val.ii == 1 ? 43 : 44));
+                            insnList->regsused = insnList->regsused | Bits(13);
+                        } else {
+                            nextInsn = 39;                /* b$padd */
+                            genHelper();
+                        }
+                        break;
+                    }
+                    if (curOP == INTMINUS and
+                        isCharPtr(exprToGen->expr1->vt.typ)) {
+                        nextInsn = 40;                    /* b$pdiff */
+                        genHelper();
+                        break;
+                    }
                     tryFlip(has((Bits(MUL,PLUSOP,SETOR,SETAND) |
                              Bits(INTPLUS,IMULOP)), curOP));
                     break;
@@ -7061,13 +7015,13 @@ bool isTextArray(TPtr arg)
 
 /* An array used as a value is the address of its first element, as in C.
    Anything else comes back as it stands, so a call site may apply this
-   unconditionally.  The shapes are the ones the '&' arm builds for '&a[0]':
-   a char array yields a byte index into flat memory, six bytes to a word,
-   the unpacked case pointing at the rightmost byte of the element's own
-   word.  A string literal is an array constant whose payload is either its
-   word or its FCST offset; setAddrTo makes either form addressable.  Any other
-   array that is not an lvalue -- the result of a cast -- has no address to
-   take and is left for the caller's type check to refuse. */
+   unconditionally.  A char array yields a fat pointer, to the first byte of
+   its first word where it is packed and to the last byte where each element
+   has a word to itself.  A string literal is an array constant whose payload
+   is either its word or its pool offset; setAddrTo makes either form
+   addressable.  Any other array that is not an lvalue -- the result of a cast
+   -- has no address to take and is left for the caller's type check to
+   refuse. */
 ExprPtr decayArray(ExprPtr e)
 {
     if (e->vt.typ.p.pk != kindArray or
@@ -7075,11 +7029,7 @@ ExprPtr decayArray(ExprPtr e)
         return e;
     if (not isCharArray(e->vt.typ))
         return mkRef(e, getPtrType(e->vt.typ.rep()->base));
-    ExprPtr addr = mkExpr(IMULOP, charPtrType, mkRef(e, IntegerType),
-                          mkIntLit(6));
-    if (e->vt.typ.p.pad)
-        return addr;
-    return mkExpr(INTPLUS, charPtrType, addr, mkIntLit(5));
+    return mkFat(mkRef(e, IntegerType), charPtrType, e->vt.typ.p.pad == 0);
 } /* decayArray */
 
 void expression();
@@ -7163,8 +7113,7 @@ L55:        lookupMode = lookField;
         l4typ3z = l4exp1z->vt.typ;
         l4step6z = eltStep(l4typ3z);
         if (isCharPtr(l4typ3z))
-            curExpr = flatMemAt(mkExpr(INTPLUS, charPtrType,
-                                       l4exp1z, curExpr));
+            curExpr = flatMemAt(mkByteAdd(l4exp1z, curExpr));
         else if (l4step6z) {
             /* p[i] is *(p + i), an lvalue like any other DEREF. */
             curExpr = mkExpr(DEREF, ptrBase(l4typ3z),
@@ -7337,6 +7286,7 @@ void parseCallArgs(IdentRecPtr subroutine, ExprPtr callee)
                     if (not typeCheck(arg1Type, formType) and
                         not castArith(formType, curExpr))
                         error(40); /*errIncompatibleArgumentTypes*/
+                    convPtr(formType, curExpr);
                 }
             }
             curActual = new Expr;
@@ -7399,15 +7349,24 @@ void bldArithOp(Operator oper, ExprPtr leftExpr, [[maybe_unused]] bool match)
     arg2Type = curExpr->vt.typ;
     k1 = (Kind)arg1Type.p.pk;
     k2 = (Kind)arg2Type.p.pk;
-    /* A char pointer is a byte index into flat memory: the byte is already
-       its unit, so a count applies as it stands, and either operand may be
-       the pointer.  The operands stay in source order, which an op-assign
-       depends on -- it drops this node's expr1 and takes expr2 as the
-       right-hand side. */
-    if ((isCharPtr(arg1Type) and typeCheck(IntegerType, arg2Type)) or
-        (isCharPtr(arg2Type) and typeCheck(IntegerType, arg1Type))) {
-        curExpr = mkExpr(Operator(oper + (oper != IMODOP)), charPtrType,
-                         leftExpr, curExpr);
+    /* A char pointer plus or minus a count, or less another one.  An op-assign
+       drops this node's expr1 and takes expr2 as the right-hand side, so the
+       pointer is always the left operand and a count taken off is negated. */
+    if (isCharPtr(arg1Type) or isCharPtr(arg2Type)) {
+        if (oper == MINUSOP and isCharPtr(arg1Type) and isCharPtr(arg2Type))
+            curExpr = mkExpr(INTMINUS, IntegerType, leftExpr, curExpr);
+        else if (oper == PLUSOP and isCharPtr(arg1Type) and
+                 typeCheck(IntegerType, arg2Type))
+            curExpr = mkExpr(INTPLUS, charPtrType, leftExpr, curExpr);
+        else if (oper == PLUSOP and isCharPtr(arg2Type) and
+                 typeCheck(IntegerType, arg1Type))
+            curExpr = mkExpr(INTPLUS, charPtrType, curExpr, leftExpr);
+        else if (oper == MINUSOP and isCharPtr(arg1Type) and
+                 typeCheck(IntegerType, arg2Type))
+            curExpr = mkExpr(INTPLUS, charPtrType, leftExpr,
+                             mkUnaryFold(INEGOP, IntegerType, curExpr));
+        else
+            error(errNeedOtherTypesOfOperands);
         return;
     }
     /* Pointer arithmetic steps in pointee units: the integer operand is
@@ -7488,6 +7447,14 @@ void bldRelOp(Operator oper, ExprPtr ex2)
     } else if (not areTypesCompatible(ex2)) {
         error(errNeedOtherTypesOfOperands);
     }
+    /* A thin pointer against a fat one compares words; so does either against
+       null, whose marker may be there or not. */
+    if (isFatPtr(arg1Type) and
+        (curExpr->op == GETENUM or not isFatPtr(arg2Type)))
+        ex2 = mkExpr(SETAND, IntegerType, ex2, mkIntLit(077777));
+    else if (isFatPtr(arg2Type) and
+             (ex2->op == GETENUM or not isFatPtr(arg1Type)))
+        curExpr = mkExpr(SETAND, IntegerType, curExpr, mkIntLit(077777));
     if (oper == GTOP or oper == LEOP) {
         if (oper == GTOP)
             resOp = LTOP;
@@ -7735,6 +7702,7 @@ Factor::Factor()
                     curExpr->vt.typ.rep()->start != -1)
                     curExpr = mkExpr(TONAME, l4typ11z, curExpr, NULL);
                 castArith(l4typ11z, curExpr);
+                convPtr(l4typ11z, curExpr);
                 if (typeSize(curExpr->vt.typ) != typeSize(l4typ11z))
                     error(errNeedOtherTypesOfOperands);
                 curExpr->vt.typ = l4typ11z;
@@ -7910,22 +7878,14 @@ void parseUnaryExpression()
             } else if (curExpr->op == GETELT and
                        isCharArray(curExpr->expr1->vt.typ) and
                        curExpr->expr1->vt.typ.p.pad) {
-                /* A packed char array holds six 8-bit bytes to a word, so an
-                   element's byte index is the array's word address times six
-                   plus the zero-based index. */
+                /* The first byte of the array, and on from there. */
                 ExprPtr idxExpr = curExpr->expr2;
-                curExpr = mkExpr(INTPLUS, charPtrType,
-                    mkExpr(IMULOP, IntegerType,
-                           mkRef(curExpr->expr1, IntegerType),
-                           mkIntLit(6)),
+                curExpr = mkByteAdd(
+                    mkFat(mkRef(curExpr->expr1, IntegerType), charPtrType, false),
                     idxExpr);
             } else if (arg1Type == CharType)
-                /* An unpacked char array's element has a word to itself, and
-                   a char value sits in its rightmost byte. */
-                curExpr = mkExpr(INTPLUS, charPtrType,
-                    mkExpr(IMULOP, IntegerType,
-                           mkRef(curExpr, IntegerType), mkIntLit(6)),
-                    mkIntLit(5));
+                /* A char with a word to itself sits in its last byte. */
+                curExpr = mkFat(mkRef(curExpr, IntegerType), charPtrType, true);
             else {
                 /* The address of an lvalue is a pointer to its type. */
                 curExpr = mkRef(curExpr, getPtrType(arg1Type));
@@ -8073,6 +8033,8 @@ void parsePrc(int64_t minPrec)
                 else
                     error(33); /*errIllegalTypesForAssignment*/
             }
+            if (oper == ASSIGNOP)
+                convPtr(arg1Type, curExpr);
             if (oper != ASSIGNOP)
                 curExpr = mkExpr(RMWASSIGN, arg1Type,
                                  leftExpr, curExpr);
@@ -8707,6 +8669,7 @@ void returnOp() {
                 /* int <-> real, converted as C does */
             } else
                 error(33); /* errIllegalTypesForAssignment */
+            convPtr(procName->typ, curExpr);
             (void) formOperator(LOAD);
         }
     } else if (procName->typ != voidType)
@@ -10410,7 +10373,7 @@ struct initTables {
         initArrays();
         initInsnTemplates();
         initSets();
-        memcpy(&koi2text['*'],
+        memcpy(&iso2text['*'],
                "\012\036\000\035\000\017" // 052-057 (* + , - . /)
                "\020\021\022\023\024\025\026\027" // 060-067 (0 - 7)
                "\030\031\000\000\000\000\000\000" // 070-077 (8 9 : ; < = > ?)
@@ -10423,17 +10386,7 @@ struct initTables {
                "\060\061\062\063\064\065\066\067" // 160-167 (p - w)
                "\070\071\072\000\000\000\000\000" // 170-177 (x y z { | } ~ )
                , 86);
-        koi2text['_'] = koi2text['*']; // iso2text['_'] = iso2text['*']
-        memcpy(&koi2text[0300],
-               "\077\041\002\003\004\045\005\006" // 300-307 (ю - г)
-               "\070\007\013\053\014\055\050\057" // 310-317 (х - о)
-               "\034\015\060\043\064\071\016\042" // 320-327 (п - в)
-               "\032\037\040\073\074\075\076\000" // 330-337 (ь - ъ)
-               "\077\041\002\003\004\045\005\006" // 340-347 (Ю - Г)
-               "\070\007\013\053\014\055\050\057" // 350-357 (Х - О)
-               "\034\015\060\043\064\071\016\042" // 360-367 (П - В)
-               "\032\037\040\073\074\075\076\000" // 370-377 (Ь - Ъ)
-               , 64);
+        iso2text['_'] = iso2text['*'];
         for (idx = 0; idx <= 127; ++idx) {
             symHash[idx] = NULL;
             fieldHash[idx] = NULL;
@@ -10487,21 +10440,8 @@ void usage ()
     printf("Usage:\n");
     printf("    %s [option...] infile [outfile]\n", progname);
     printf("Options:\n");
-    printf("    -a0 -a1 -a2         Output encoding for strings:\n");
-    printf("                        -a0: UTF-8\n");
-    printf("                        -a1: KOI-8\n");
-    printf("                        -a2: KOI-7 (aka ISO, default)\n");
-    printf("    -b0 -b1 ... -b4     Size of file buffer, in 256-word chunks\n");
     printf("    -c- -c+             Disable/enable checking of data types\n");
-    printf("    -e- -e+             Make procedures external (-e+) or local (-e-)\n");
-    printf("    -f- -f+             Compile procedures as Pascal (-f-) or Fortran (-f+)\n");
-    printf("    -F                  Sort FCST literals by their unsigned 48-bit values\n");
-    printf("    -Hooooo             Set first host heap address in octal (9 zones)\n");
-    printf("    -i                  Enable automatic fopen/fclose for STDIN\n");
-    printf("    -k0 -k1 ... -k23    Heap size in 1024-word chunks (default -k4)\n");
-    printf("    -m+ -m-             Optimize integer multiplication (positives only)\n");
-    printf("    -r+ -r-             Compare reals with predefined tolerance\n");
-    printf("    -u- -u+             Set length of source lines: 120 or 72 columns\n");
+    printf("    -V                  Say how much of the heap was used\n");
     printf("    -v                  Output version information and exit\n");
     printf("    -h                  Display this help and exit\n");
     exit(0);
@@ -10516,20 +10456,14 @@ void initOptions(int argc, char **argv)
     lineCnt = 1;
     eofOverreads = 0;
     lexMemPtr = NULL;
-    checkFortran = false;
     bool110z = false;
     lookup2 = lookupMode = lookUse;
     moduleOffset = 16384;
     condLabCnt = 1;
-    heapSize = 100;
     forValue = true;
     atEOL = false;
     checkTypes = true;
-    enableStdInput = false;
     errors = false;
-    sortFcst = false;
-    fileBufSize = 1;
-    charEncoding = 2;
     longSymCnt = 0;
     symTabCnt = 0;
 
@@ -10538,65 +10472,11 @@ void initOptions(int argc, char **argv)
     progname = progname ? progname+1 : argv[0];
 
     for (;;) {
-        switch (getopt(argc, argv, "vVhiFH:e:c:r:u:f:a:k:b:")) {
+        switch (getopt(argc, argv, "vVhc:")) {
         case EOF:
             break;
-        case 'a':
-            charEncoding = strtoul(optarg, 0, 0);
-            if (charEncoding > 2) {
-                fprintf(stderr, "%s: Bad option -a\n", progname);
-                exit(-1);
-            }
-            continue;
-        case 'b':
-            fileBufSize = strtoul(optarg, 0, 0);
-            if (fileBufSize > 4) {
-                fprintf(stderr, "%s: Bad option -b\n", progname);
-                exit(-1);
-            }
-            continue;
         case 'c':
             checkTypes = (optarg[0] == '+');
-            continue;
-        case 'f':
-            checkFortran = (optarg[0] == '+');
-            continue;
-        case 'F':
-            sortFcst = true;
-            continue;
-        case 'H': {
-            const char *end = optarg;
-            while ('0' <= *end && *end <= '7')
-                ++end;
-            unsigned long base = strtoul(optarg, NULL, 8);
-            if (end == optarg || *end != '\0' ||
-                base == 0 || base > 074000 - 9 * 1024) {
-                fprintf(stderr,
-                        "%s: Bad option -H: expected an octal address from 1 through 052000\n",
-                        progname);
-                exit(-1);
-            }
-            heapBase = base;
-            avail = heapBase;
-            heapLimit = heapBase + 9 * 1024;
-            continue;
-        }
-        case 'i':
-            enableStdInput = true;
-            continue;
-        case 'k':
-            heapSize = strtoul(optarg, 0, 0);
-            if (heapSize > 23) {
-                fprintf(stderr, "%s: Bad option -k\n", progname);
-                exit(-1);
-            }
-            continue;
-        case 'r':
-            // No fuzzy real comparison; the option is a no-op.
-            continue;
-        case 'u':
-            // Source line length is a compile-time constant (maxLineLen),
-            // with no runtime override, so this option is a no-op.
             continue;
         case 'v':
             printf("%s\n", boilerplate);
@@ -10681,8 +10561,7 @@ int main(int argc, char **argv)
     chrClassTabBase['&'] = SETAND;
     chrClassTabBase['|'] = SETOR;
     chrClassTabBase['^'] = SETXOR;
-    chrClassTabBase[037] = BITNEGOP;  // '~': BESM-6 code 037 (unicode_to_koi8),
-                                      // not ASCII 0176 -- `chrClass['~']`
+    chrClassTabBase['~'] = BITNEGOP;
     chrClassTabBase['>'] = GTOP;
     chrClassTabBase['<'] = LTOP;
     chrClassTabBase['!'] = NOTOP;
@@ -10753,7 +10632,7 @@ int main(int argc, char **argv)
     fprintf(asmOut, "    .text\n");
     curInsnTemplate = 0;
     initTables();
-    PASINPUT = ugetc(pasinput);
+    PASINPUT = getc(pasinput);
     try {
         programme(curInsnTemplate, hashTravPtr);
     } catch (int foo) {
@@ -10819,4 +10698,7 @@ int64_t helperNames[HELPERS] = { 0L,
         toText("B/PADD  "),
 /*40*/  toText("B/PDIFF "),
         toText("C/LDB   "),
-        toText("C/STB   ")};
+        toText("C/STB   "),
+        toText("C/INC   "),
+        toText("C/DEC   "),
+/*45*/  toText("C/CMP   ")};
