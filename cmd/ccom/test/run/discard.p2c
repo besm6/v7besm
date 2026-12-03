@@ -1,0 +1,28 @@
+// A step whose value is not used, and the same ones used; and what a byte
+// store answers.
+int i, j, *ip;
+int tab[4] = { 10, 20, 30, 40 };
+typedef __packed char line[12];
+line buf = "abcdefghijkl";
+char *p;
+void main() {
+    int k;
+    i = 5;
+    i++; i++; i--;
+    j = i++;
+    j = j * 100 + i--;
+    printf("%d %d\n", i, j);
+    ip = tab; ip++;
+    j = *ip++;
+    printf("%d %d\n", j, *ip);
+    for (k = 0, i = 9; k < 3; k++, i--) ;
+    printf("%d %d\n", k, i);
+    p = buf; p++; p++; p--;
+    printf("%c%c\n", *p++, *p);
+    j = (k++, i++);
+    printf("%d %d %d\n", j, k, i);
+    for (k = 0; k < 12; k += 5) buf[k] = 'A' + k;
+    for (p = buf; p < buf + 12; p++) printf("%c", *p);
+    j = *(buf + 3) = 0541;
+    printf(" %d %c%c%c\n", j, buf[2], buf[3], buf[4]);
+}

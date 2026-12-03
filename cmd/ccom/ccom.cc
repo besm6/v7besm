@@ -1902,35 +1902,17 @@ ExprPtr bldIncDec(ExprPtr lval, bool isInc, bool isPost)
     return mkExpr(op2, t, rmw, one);
 } /* bldIncDec */
 
-// Not enabled -- to switch it on, uncomment this and its call in
-// formOperator.  It saves one A-X per discarded ++/-- in a compiled
-// program, and costs more object words than that in this compiler, whose
-// own source spells every discarded step as a prefix ++.
-//
-// The value of a post-increment is the lvalue's old value, which bldIncDec
-// forms by undoing the step afterwards: the inverse operator applied to the
-// RMWASSIGN, stepping by the very literal node the RMWASSIGN steps by.
-// Where the value is discarded -- an expression statement, a for's step --
-// that undo is dead code, so hand back the RMWASSIGN alone.  The shared
-// literal node is what identifies the pair.
-//
-// ExprPtr dropPostFixup(ExprPtr e)
-// {
-//     ExprPtr rmw, step;
-//     if (e->op != INTPLUS and e->op != INTMINUS)
-//         return e;
-//     rmw = e->expr1;
-//     if (rmw->op != RMWASSIGN)
-//         return e;
-//     step = rmw->expr2;
-//     // The inner operator is the outer one's inverse, so it is the other
-//     // member of the same pair.
-//     if (step->op == e->op or (step->op != INTPLUS and step->op != INTMINUS))
-//         return e;
-//     if (step->expr1 != e->expr2)
-//         return e;
-//     return rmw;
-// } /* dropPostFixup */
+/* Where an expression's value is discarded, a constant added to the result of
+   an assignment is dead code: which is how bldIncDec spells p++ and p--. */
+ExprPtr dropValue(ExprPtr e)
+{
+    if (e->op == COMMAOP)
+        e->expr2 = dropValue(e->expr2);
+    else if ((e->op == INTPLUS or e->op == INTMINUS) and
+             e->expr1->op == RMWASSIGN and e->expr2->op == GETENUM)
+        e = e->expr1;
+    return e;
+} /* dropValue */
 
 void addToHashTab(IdentRecPtr arg)
 {
@@ -5245,7 +5227,7 @@ L7567:
            genOneOp, which would put them where the tree is being built rather
            than where its value is wanted, and so outside the arm of a ternary
            or the short circuit of && and ||. */
-        genFullExpr(exprToGen->expr1);
+        genFullExpr(dropValue(exprToGen->expr1));
         otherIns = insnList;
         genFullExpr(exprToGen->expr2);
         if (otherIns->tail) {
@@ -5763,8 +5745,8 @@ formOperator::formOperator(OpGen op)
     rhsMode = true;
     if ((errors and (op != SETREG)) or curExpr == NULL)
         return;
-//  if (op == DOIT)                             /* see dropPostFixup */
-//      curExpr = dropPostFixup(curExpr);
+    if (op == DOIT)
+        curExpr = dropValue(curExpr);
     if (op != FORMOP)
         (void) genFullExpr(curExpr);
     switch (op) {

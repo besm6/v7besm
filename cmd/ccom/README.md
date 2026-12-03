@@ -132,8 +132,8 @@ operand loads included in both columns:
 | `(char *)wordptr` | 2 | 3, 1 multiply |
 
 The fat `*p` above is the inline sequence `b6cc` uses, which needs the pointer in memory. `b6ccom` calls
-`c$ldb` instead, 9 instructions, and its store is `c$stb`, which reorders its operands for `b$stb`: 32,
-slower than flat's 29 until it is rewritten. So `*p` is 9 against 15 and a multiply, and the rest stands.
+`c$ldb` instead, 9 instructions against flat's 15 and a multiply. Its store, `c$stb`, is 20 instructions
+where the table's `b$stb` is 24, because the pointer arrives in the accumulator.
 
 **Code size** (`test/charptr/codesize.py`): words per operation in `b6ccom`'s output, alignment after
 calls included, a plain load or store excluded where there is one to compare with. *Flat* is P2C's
