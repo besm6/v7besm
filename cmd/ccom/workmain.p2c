@@ -36,7 +36,7 @@ void exit(int) assembler;
 int ccarena = -520;
 //
 void main(int argc, char **argv) {
-int verbose, base, *top;
+int verbose, base;
 char *outName;
     verbose  =  false;
     while (argc > 1 && argv[1][0] == '-' && argv[1][1]) {
@@ -80,13 +80,6 @@ L9999:  printf(" IN %d LINES %d ERRORS\n", lineCnt-1, totalErrors);
     }
     finalize();
     fclose(asmOut);
-    if (verbose) {
-        /* The stack starts as zeroes, so its last other word is as far as it
-           ever went. */
-        top  =  (int *)077777;
-        while (*top == 0)
-            --top;
-        printf("arena %d of %d words, stack %d of 4096\n",
-               maxHeap - base, heaptop() - base, (int)top - 070000);
-    }
+    if (verbose)
+        printf("arena %d of %d words\n", maxHeap - base, heaptop() - base);
 }
