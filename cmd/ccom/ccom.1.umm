@@ -12,7 +12,8 @@ ccom - P2C compiler
 
 *Ccom* compiles one source file in P2C, a dialect of C descended from a Pascal compiler for this
 machine, into text for as(1). The text goes to *outfile*, or to *a.s*. It is ordinarily run by
-cc(1), which passes it every file whose name ends in *.p2c*.
+cc(1), which passes it every file whose name ends in *.p2c*, once *cpp -P* has preprocessed it: so
+*#define* and *#include* work, and the line numbers in messages are those of the preprocessed text.
 
 With **-V** it reports how much memory the compilation took.
 
@@ -20,7 +21,7 @@ Compiled code follows the calling conventions of the C library, so it calls the 
 called by it. The language is not C:
 
 | names are eight characters, capital and small letters being different; a *$* may stand anywhere but first
-| there is no preprocessor, and so no *#include*; *printf* and its fellows are built in, and any other routine of the library is declared with *assembler* after its parameters
+| *printf* and its fellows are built in, and any other routine of the library is declared with *assembler* after its parameters; the headers of /usr/include are C, which ccom does not yet read
 | *sizeof* counts words
 | a structure may not have a tag
 
