@@ -6255,6 +6255,8 @@ void readDeclaratorCore(std::vector<DclOp> & ops, Declarator & d)
     bool wasGroup = false;
     if (charClass == MUL) {
         inSymbol();
+        while (SY == CONSTSY)   // char *const p: dropped as well
+            inSymbol();
         readDeclaratorCore(ops, d);
         ops.push_back({opPtr, NULL, {}});
     } else if (SY == LPAREN) {
@@ -6343,7 +6345,7 @@ TPtr readTypeName()
 {
     TPtr nameBase = symType;
     bool fwd = false;
-    if (has(Bits(STRUCTSY, UNIONSY, ENUMSY), SY)) {
+    if (has(Bits(STRUCTSY, UNIONSY, ENUMSY, CONSTSY), SY)) {
         parseTypeRef typeParser(nameBase, skipToSet | Bits(RPAREN, COMMA));
         fwd = typeParser.isForwardRef;
     } else
@@ -6632,7 +6634,7 @@ parseRecordDecl::parseRecordDecl(TPtr & rectype, bool isOuterDecl_, bool isUnion
     // nested record uses a typedef'd type name.
     cases1 = cases;                     // union base: offset + packing state
     cases2 = cases;                     // running max extent (union only)
-    while (has(Bits(IDENT, TYPESY, ENUMSY, STRUCTSY) | Bits(UNIONSY, LSBSY), SY)) {
+    while (has(Bits(IDENT, TYPESY, ENUMSY, STRUCTSY) | Bits(UNIONSY, LSBSY, CONSTSY), SY)) {
         // 'struct {' is an anonymous member; 'struct X' begins a type.
         bool anonymous = false;
         if (SY == STRUCTSY or SY == UNIONSY) {
@@ -6721,6 +6723,11 @@ parseTypeRef::parseTypeRef(TPtr & newtype, int64_t skipTarget_)
     isForwardRef = false;
     tag = NULL;
 L12247:
+    if (SY == CONSTSY) {
+        // A qualifier, read and dropped: nothing here is read-only.
+        inSymbol();
+        goto L12247;
+    }
     if (SY == IDENT)
         markTypeSym();
     if (SY == ENUMSY) {
@@ -7645,7 +7652,7 @@ void Factor::stdCall()
     if (stProcNo == fnSIZEOF or stProcNo == fnOFFSETOF) {
         lookupMode = lookUse;
         inSymbol();
-        if (has(Bits(TYPESY, STRUCTSY, UNIONSY, ENUMSY), SY)) {
+        if (has(Bits(TYPESY, STRUCTSY, UNIONSY, ENUMSY) | Bits(CONSTSY), SY)) {
             /* A whole type name, declarator and all: sizeof(char *),
                sizeof(int[4]), offsetof(rec, f). */
             l5var2z = readTypeName();
@@ -7802,7 +7809,7 @@ Factor::Factor()
         } break;
         case LPAREN: {
             inSymbol();
-            if (has(Bits(TYPESY, STRUCTSY, UNIONSY, ENUMSY), SY)) {
+            if (has(Bits(TYPESY, STRUCTSY, UNIONSY, ENUMSY) | Bits(CONSTSY), SY)) {
                 /* '(' type-name ')' cast-expression.  int and float differ in
                    representation, so a cast between the two converts, the way
                    an assignment does; any other pair of types of the same size
@@ -10083,7 +10090,7 @@ programme::programme(int64_t & l2arg1z, IdentRecPtr const l2idr2z_, bool bodyBlo
         if (staticDecl) {
             inSymbol();
             markTypeSym();
-            if (not has(Bits(TYPESY, LSBSY, STRUCTSY, UNIONSY) | Bits(ENUMSY), SY)) {
+            if (not has(Bits(TYPESY, LSBSY, STRUCTSY, UNIONSY) | Bits(ENUMSY, CONSTSY), SY)) {
                 error(errBadSymbol);
                 skip(skipToSet | Bits(SEMICOLON));
                 if (SY == SEMICOLON)
@@ -10096,7 +10103,7 @@ programme::programme(int64_t & l2arg1z, IdentRecPtr const l2idr2z_, bool bodyBlo
         if (externDecl) {
             inSymbol();
             markTypeSym();
-            if (not has(Bits(TYPESY, LSBSY, STRUCTSY, UNIONSY) | Bits(ENUMSY), SY)) {
+            if (not has(Bits(TYPESY, LSBSY, STRUCTSY, UNIONSY) | Bits(ENUMSY, CONSTSY), SY)) {
                 error(errBadSymbol);
                 skip(skipToSet | Bits(SEMICOLON));
                 if (SY == SEMICOLON)

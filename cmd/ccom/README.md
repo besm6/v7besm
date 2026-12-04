@@ -302,7 +302,7 @@ of image.
 
 ## Does the compiler fit?
 
-`/usr/bin/ccom` is 20,658 words of 28,672, and its arena takes what is left: 6,912 words, of which
+`/usr/bin/ccom` is 20,665 words of 28,672, and its arena takes what is left: 6,912 words, of which
 compiling `work` needs 6,350, and that is the tightest thing about it. The two big files use the buffers
 stdio keeps for stdin and stdout (`lib/iobufs.c`), since nothing is left for malloc; a first version let
 it fail, and made a system call per character. A program of one's own starts with 6,733 of them free.
@@ -330,6 +330,13 @@ same for twenty nested parentheses. `test/frames.py` lists the frames and the re
 
 `cc x.p2c`, here and on the machine, is `ccom`, `as` and `ld` with `-lccom` ([../cc/README.md](../cc/README.md)).
 `kernel/test/multi` does it inside Unix, with nothing pinned. The manual page is `ccom(1)`.
+
+## `const`
+
+`const` is read and dropped wherever a header puts it: before a base type, after a `*`, in a
+parameter, member, cast or `sizeof`. Nothing is made read-only. A declaration that *opens* with
+`const` is still P2C's named constant, which must have its value, so `const char *p;` as a
+declaration of its own is refused; no header writes one. It cost 7 words of image.
 
 ## Names
 

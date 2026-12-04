@@ -25,6 +25,7 @@ called by it. The language is not C:
 | *printf* and its fellows are built in, and any other routine of the library is declared with *assembler* after its parameters; the headers of /usr/include are C, which ccom does not yet read, but for <stdarg.h>, which works as in C
 | *double* is *float*, one word
 | *sizeof* counts bytes, as C does, but a one-character literal is a *char* to it
+| *const* is read and dropped wherever C allows it, except at the start of a declaration, where it still declares a named constant, which needs its value
 | structures and *char* arrays are laid out as the C compiler lays them, a member with a width is packed, *__lsb struct* packs it from bit 0, and an initializer may not give chars that share a word
 
 ## FILES

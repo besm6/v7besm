@@ -1,0 +1,31 @@
+//
+// const is read and dropped: before a base type, after a '*', in a
+// prototype, a parameter, a member, a cast and sizeof.  A declaration opening
+// with const is P2C's named constant still, and needs its value.
+//
+const int K = 3;
+struct entry { const char *name; int v; };
+int length(const char *s);
+int first(char *const argv[]);
+struct entry e;
+char *msg;
+
+int length(const char *s) {
+    char *p;
+    p = (char *)s;
+    while (*p)
+        p++;
+    return p - s;
+}
+
+int first(char *const argv[]) { return argv[0][0]; }
+
+void main(int argc, char **argv) {
+    char *v[1];
+    e.name = "seven";
+    e.v = K;
+    msg = (const char *)e.name;
+    v[0] = "x";
+    printf("%d %d %d %c %d\n", length(msg), e.v, sizeof(const char *), first(v),
+           sizeof(struct entry));
+}

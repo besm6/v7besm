@@ -2432,6 +2432,8 @@ int wasGroup;
     wasGroup  =  false;
     if (charClass == MUL) {
         inSymbol();
+        while (SY == CONSTSY)   /* char *const p: dropped as well */
+            inSymbol();
         readDeclaratorCore(d);
         declOps[declOpCount].opKind  =  opPtr;
         ++declOpCount;
@@ -2550,7 +2552,7 @@ declarator d;
 tptr nameBase;
 int wasOptional, fwd;
     fwd  =  false;
-    if (has([STRUCTSY, UNIONSY, ENUMSY], SY)) {
+    if (has([STRUCTSY, UNIONSY, ENUMSY, CONSTSY], SY)) {
         nameBase  =  parseTypeRef(skipToSet | [RPAREN, COMMA]);
         fwd  =  isForwardRef;
     } else {
@@ -2870,7 +2872,7 @@ int recIsLsb, fieldIsInt, fieldIsNarrow, declWidth, anonymous;
     // nested record uses a typedef'd type name.
     cases1  =  cases;
     cases2  =  cases;
-    while (has([IDENT, TYPESY, ENUMSY, STRUCTSY, UNIONSY, LSBSY], SY)) {
+    while (has([IDENT, TYPESY, ENUMSY, STRUCTSY, UNIONSY, LSBSY, CONSTSY], SY)) {
         /* 'struct {' is an anonymous member; 'struct X' begins a type. */
         anonymous  =  false;
         if (has([STRUCTSY, UNIONSY], SY)) {
@@ -3012,6 +3014,11 @@ int recIsLsb, fieldIsInt, fieldIsNarrow, declWidth, anonymous;
     isForwardRef  =  false;
     tag  =  NULL;
 L12247:
+    if (SY == CONSTSY) {
+        /* A qualifier, read and dropped: nothing here is read-only. */
+        inSymbol();
+        goto L12247;
+    }
     if (SY == IDENT)
         markTypeSym();
     if (SY == ENUMSY) {
@@ -3596,7 +3603,7 @@ int hasFields;
     if (has([fnSIZEOF, fnOFFSETOF], stProcNo)) {
         lookupMode = lookUse;
         inSymbol();
-        if (has([TYPESY, STRUCTSY, UNIONSY, ENUMSY], SY)) {
+        if (has([TYPESY, STRUCTSY, UNIONSY, ENUMSY, CONSTSY], SY)) {
             /* A whole type name, declarator and all: sizeof(char *),
                sizeof(int[4]), offsetof(rec, f). */
             l5var2z = readTypeName();
@@ -3745,7 +3752,7 @@ int hasFields;
         break;
     case LPAREN:
         inSymbol();
-        if (has([TYPESY, STRUCTSY, UNIONSY, ENUMSY], SY)) {
+        if (has([TYPESY, STRUCTSY, UNIONSY, ENUMSY, CONSTSY], SY)) {
             /* '(' type-name ')' cast-expression.  int and float differ in
                representation, so a cast between the two converts, the way an
                assignment does; any other pair of types of the same size is a
@@ -5911,7 +5918,7 @@ void exitScope(int a) {
         if (staticDecl) {
             inSymbol();
             markTypeSym();
-            if (! has([TYPESY, LSBSY, STRUCTSY, UNIONSY, ENUMSY], SY)) {
+            if (! has([TYPESY, LSBSY, STRUCTSY, UNIONSY, ENUMSY, CONSTSY], SY)) {
                 error(errBadSymbol);
                 skip(skipToSet | [SEMICOLON]);
                 if (SY == SEMICOLON)
@@ -5924,7 +5931,7 @@ void exitScope(int a) {
         if (externDecl) {
             inSymbol();
             markTypeSym();
-            if (! has([TYPESY, LSBSY, STRUCTSY, UNIONSY, ENUMSY], SY)) {
+            if (! has([TYPESY, LSBSY, STRUCTSY, UNIONSY, ENUMSY, CONSTSY], SY)) {
                 error(errBadSymbol);
                 skip(skipToSet | [SEMICOLON]);
                 if (SY == SEMICOLON)
