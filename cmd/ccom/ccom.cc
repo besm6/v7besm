@@ -10133,8 +10133,11 @@ programme::programme(int64_t & l2arg1z, IdentRecPtr const l2idr2z_, bool bodyBlo
                    d.foundRec->id == d.name and
                    // A routine record.  A name may shadow an enum constant
                    // or a variable of an outer scope, and names alike in
-                   // their first eight characters are one.
-                   d.foundRec->pck.cl == ROUTINEID) {
+                   // their first eight characters are one.  A built-in
+                   // (abs, malloc: scope 0) is shadowed too, by the
+                   // library's own routine, as <stdlib.h> declares it.
+                   d.foundRec->pck.cl == ROUTINEID and
+                   d.foundRec->pck.offset != 0) {
             error(errIdentAlreadyDefined);
             printErrMsg(82); /* errPrevDeclWasNotForward */
         }
@@ -10179,12 +10182,16 @@ programme::programme(int64_t & l2arg1z, IdentRecPtr const l2idr2z_, bool bodyBlo
                    back for its storage below.  Without an initializer there
                    is nothing to take a size from. */
                 if (d.type.p.pk == kindArray and d.type.rep()->asize == 0 and
+                    not externDecl and
                     SY != BECOMES)
                     error(64); /* errIncorrectRangeDefinition */
                 l2bool8z = true;
                 if (curProcNesting == 1) {
                     curExternFile = externFileList;
-                    toAlloc = (jj & halfWord) | 047000000;
+                    // A reference to the library's or another module's
+                    // variable, not a common: a common would satisfy the
+                    // linker and keep it from pulling in the definition.
+                    toAlloc = extSymMask;
                     while (l2bool8z and curExternFile) {
                         if (curExternFile->id == d.name) {
                             l2bool8z = false;

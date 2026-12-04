@@ -1,15 +1,27 @@
 //
 // The headers of /usr/include, as they are: const in the prototypes, tags,
 // _Noreturn, prototypes that are external without saying so, and printf
-// declared by <stdio.h> rather than built in.
+// declared by <stdio.h> rather than built in.  <ctype.h> reads libc's own
+// _ctype_ through an extern array of no stated size, and a prototype of abs
+// replaces the built-in with libc's routine.
 //
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
+#include <ctype.h>
+int abs(int j);
 
 void main(int argc, char **argv) {
     char buf[32];
+    char *s;
+    int d, u;
     strcpy(buf, "header");
     strcat(buf, "s work");
     printf("%s, %d %d\n", buf, strlen(buf), strcmp(buf, "headers work"));
+    d = 0; u = 0;
+    for (s = "a1B2c3 D"; *s; s++) {
+        if (isdigit(*s)) d++;
+        if (isupper(*s)) u++;
+    }
+    printf("%d %d %d %d %c\n", d, u, abs(-7), isspace(' ') != 0, toupper('q'));
 }

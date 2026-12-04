@@ -302,7 +302,7 @@ of image.
 
 ## Does the compiler fit?
 
-`/usr/bin/ccom` is 20,617 words of 28,672, and its arena takes what is left: 6,912 words, of which
+`/usr/bin/ccom` is 20,620 words of 28,672, and its arena takes what is left: 6,912 words, of which
 compiling `work` needs 6,350, and that is the tightest thing about it. The two big files use the buffers
 stdio keeps for stdin and stdout (`lib/iobufs.c`), since nothing is left for malloc; a first version let
 it fail, and made a system call per character. A program of one's own starts with 6,733 of them free.
@@ -344,7 +344,14 @@ Nothing of the library is built in any more: `printf` used to be predeclared, by
 before the source, and that is gone with the machinery for it, so `<stdio.h>` declares it, or a
 prototype does (`defs.p2c` has one). `_Noreturn` is a keyword the lexer drops. With `const` and tags
 this is what `<stdio.h>`, `<string.h>` and `<unistd.h>` needed (`test/run/headers.p2c`).
-`<stdlib.h>` still trips on the built-in `abs`, and `<ctype.h>` on `extern char _ctype_[];`.
+
+A declaration at file scope shadows a built-in routine (`abs`, `malloc`, found at scope 0), so
+after `<stdlib.h>` they are libc's, as in any C program; without it the built-ins stay, which is
+what the compiler's own sources, using no header, count on. An `extern` array may leave its size
+out. And an `extern` variable is a reference to a symbol defined elsewhere, no longer a common
+of its declared size: a common satisfies the linker, which then never pulls in the library's
+definition, so `<ctype.h>`'s `_ctype_` came out a block of zeros. `<ctype.h>` works now;
+`<stdlib.h>` stops at `div_t div(int, int)`, a routine returning a struct of two words.
 
 P2C's `assembler` and `fortran` after a parameter list are gone: once a prototype was external by
 itself, `assembler` only set a flag that made the routine's type differ from an ordinary one's, and

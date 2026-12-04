@@ -5986,8 +5986,11 @@ void exitScope(int a) {
                    curDeclarator.foundRec->id == curDeclarator.name &&
                    /* A routine record.  A name may shadow an enum constant
                       or a variable of an outer scope, and names alike in
-                      their first eight characters are one. */
-                   curDeclarator.foundRec->pck.p.cl == ROUTINEID) {
+                      their first eight characters are one.  A built-in
+                      (abs, malloc: scope 0) is shadowed too, by the
+                      library's own routine, as <stdlib.h> declares it. */
+                   curDeclarator.foundRec->pck.p.cl == ROUTINEID &&
+                   curDeclarator.foundRec->pck.p.offset != 0) {
             error(errIdentAlreadyDefined);
             printErrMsg(82); /* errPrevDeclWasNotForward */
         }
@@ -6033,14 +6036,18 @@ void exitScope(int a) {
                    back for its storage below.  Without an initializer there
                    is nothing to take a size from. */
                 if (curDeclarator.typ.p.pk == kindArray &&
-                    curDeclarator.typ.rep->asize == 0 && SY != BECOMES)
+                    curDeclarator.typ.rep->asize == 0 && ! externDecl &&
+                    SY != BECOMES)
                     error(64); /* errIncorrectRangeDefinition */
                 l2bool8z  =  true;
                 if (curProcNesting == 1) {
                     curExternFile  =  externFileList;
                     l2var12z  =  curDeclarator.name;
                     curVal.i  =  jj;
-                    toAlloc  =  curVal.i & halfWord | [24,27,28,29];
+                    /* A reference to the library's or another module's
+                       variable, not a common: a common would satisfy the
+                       linker and keep it from pulling in the definition. */
+                    toAlloc  =  extSymMask;
                     while (l2bool8z && curExternFile) {
                         if (curExternFile->id == l2var12z) {
                             l2bool8z  =  false;
