@@ -242,14 +242,13 @@ address of its own type (`char (*)[7]`), and is error 27 where one is asked for.
 one anyway says internal error 206 rather than stepping by words. The address of a packed `char`
 member is a pointer to its byte.
 
-What does not follow `b6cc`: an initializer is still a stream of words, one an item, which cannot
+What does not follow `b6cc` yet: an initializer is still a stream of words, one an item, which cannot
 say where in a shared word a `char` goes; until initializers learn the members, with the rest of
 C's (step 6.4), one of chars that share words is error 54 rather than a wrong value. A one-character
-literal is still a `char` to `sizeof`, where C says `int`. And bit fields keep P2C's packing, first
-fit into as few words as will hold them, which a run of `char`s before the first one does not join.
-That is a choice: `b6cc` gives every bit field a word of its own, value in the low bits, so
-`{ unsigned a:6, b:18, c:16; char tail; }` is 24 bytes there, and a structure with bit fields is not
-one to share with `b6cc`'s code.
+literal is still a `char` to `sizeof`, where C says `int`.
+
+Bit fields are packed, first fit into as few words as will hold them; a run of `char`s before the
+first one does not join them.
 
 The whole of it cost 325 words of image (20,111 to 20,436) and 320 of arena; the line buffer
 staying a word a character costs 107 more of each.
