@@ -158,8 +158,8 @@ extern int isTextArray(tptr arg) {
 // Every array type is interned: identical types share one heap record,
 // which a string constant relies on as much as a declaration does.  At
 // file scope because parseLiteral, below, types string constants with it.
-extern tptr makeArrayType(int asize, tptr elementType, int makePacked) {
-int l3int22z, numBits;
+extern tptr makeArrayType(int asize, tptr elementType) {
+int makePacked, l3int22z, numBits;
 int sizeVal, bitsVal, perwordVal, pcksizeVal;
 tptr arrayType;
 inptr icand;
@@ -284,7 +284,7 @@ L99:    {
                is the value.  A t"..." literal's elements are int:6, not
                char -- strIsText says which this one was. */
             ret = makeArrayType(litLen + 1,
-                                 strIsText ? mkIntScl(6) : charType, true);
+                                 strIsText ? mkIntScl(6) : charType);
             if (strWords != 1)
                 *litValue  =  strToPool();
         }; /* switch */

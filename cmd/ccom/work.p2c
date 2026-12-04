@@ -584,11 +584,7 @@ insnltyp *saved;
 //
 // File scope, so the shared declarator parser below -- a sibling of
 // parseTypeRef, not nested inside it -- can read them right after each
-// type-spec call: isPacked mirrors '__packed TYPE[size]' (parseTypeRef
-// resets it false on entry, sets it true on 'packed', and would
-// normally consume it itself via its own trailing '[size]' handling,
-// but here the range is a declarator suffix, not part of the type-spec
-// tokens, so nothing resets it -- the caller must). isForwardRef marks
+// type-spec call: isForwardRef marks
 // a base type resolved via the forward-reference placeholder path (an
 // undefined name used mid-typedef, e.g. 'typedef expr *eptr;' parsed
 // before 'expr' itself is defined): the returned type is a
@@ -596,7 +592,6 @@ insnltyp *saved;
 // stand-in whose base field the *later* real definition of the name
 // patches in place, so a declarator '*' applied directly to it must
 // reuse it as-is instead of wrapping it in another pointer.
-int isPacked;
 int lsbOrder;                   // '__lsb': fields fill the word from bit 0
 int isForwardRef;
 //
@@ -2469,12 +2464,7 @@ int wasGroup;
     }
 } /* readDeclaratorCore */
 
-// packedFlag mirrors parseTypeRef's own array-suffix handling ('TYPE
-// [size]', its curDim==0 case): only the outermost array dimension of
-// a multi-dim declarator (e.g. int matrix[2][3]'s [2]) carries it, since
-// makeArrayType's flag describes how elements of the final array are
-// packed, not
-// each nesting level. declOps is applied innermost-first (index
+// declOps is applied innermost-first (index
 // declOpCount-1 down to base, i.e. reverse of source order), so the
 // outermost dimension is declOps[base], processed last.
 //
@@ -2496,7 +2486,7 @@ int wasGroup;
 // begins with an empty stack: declOpCount is a global, and carrying a stale
 // value into declOps[] indexes straight out of the array and overwrites
 // whatever globals follow it.
-void parseDclAt(declarator *d, tptr baseType, int packedFlag,
+void parseDclAt(declarator *d, tptr baseType,
                    int isForwardRef, int base) {
 int i;
     declOpCount  =  base;
@@ -2517,8 +2507,7 @@ int i;
             d->ptrOnly  =  false;
             break;
         default:
-            d->typ  =  makeArrayType(declOps[i].range.asize, d->typ,
-                                    packedFlag && (i == base));
+            d->typ  =  makeArrayType(declOps[i].range.asize, d->typ);
             d->ptrOnly  =  false;
         }
     }
@@ -2527,8 +2516,8 @@ int i;
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 // A declarator that is not nested inside another one's parameter list.
-void parseOneDeclarator(declarator *d, tptr baseType, int packedFlag, int isForwardRef) {
-    parseDclAt(d, baseType, packedFlag, isForwardRef, 0);
+void parseOneDeclarator(declarator *d, tptr baseType, int isForwardRef) {
+    parseDclAt(d, baseType, isForwardRef, 0);
 } /* parseOneDeclarator */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -2552,7 +2541,7 @@ int wasOptional;
     inSymbol();
     wasOptional  =  nameOptional;
     nameOptional  =  true;
-    parseDclAt(&d, nameBase, false, false, declOpCount);
+    parseDclAt(&d, nameBase, false, declOpCount);
     nameOptional  =  wasOptional;
     return d.typ;
 } /* readTypeName */
@@ -2567,7 +2556,7 @@ sigptr parseSignature() {
 declarator sigDecl;
 sigptr head, last, cur;
 tptr paramType;
-int packedFlag, noComma, flags;
+int noComma, flags;
     head  =  NULL;
     last  =  NULL;
     flags  =  0;
@@ -2590,10 +2579,9 @@ int packedFlag, noComma, flags;
                 break;
             }
             paramType = parseTypeRef(skipToSet | [IDENT,RPAREN,COMMA]);
-            packedFlag  =  isPacked;
             nameOptional  =  true;
             noExtentOk  =  true;
-            parseDclAt(&sigDecl, paramType, packedFlag, isForwardRef, declOpCount);
+            parseDclAt(&sigDecl, paramType, isForwardRef, declOpCount);
             nameOptional  =  false;
             noExtentOk  =  false;
             if (sigDecl.typ.p.pk == kindArray)
@@ -2825,7 +2813,7 @@ int recIsLsb, fieldIsInt, fieldIsNarrow, declWidth;
             lsbOrder  =  recIsLsb;
             prevField  =  NULL;
             do {
-                parseOneDeclarator(&curDeclarator, selType, false, isForwardRef);
+                parseOneDeclarator(&curDeclarator, selType, isForwardRef);
                 /* C spelling: the width belongs to this declarator, not to
                    the shared type-spec, so comma-separated fields may each
                    choose their own.  An integer takes the narrow type; a
@@ -2933,7 +2921,6 @@ int recIsLsb, fieldIsInt, fieldIsNarrow, declWidth;
 } /* parseRecordDecl*/
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-    isPacked  =  false;
     lsbOrder  =  false;
     isForwardRef  =  false;
 L12247:
@@ -3134,11 +3121,8 @@ L12366:             error(errNotAType);
     }
     curType  =  tempType;
     for (curDim = rangeCnt - 1; curDim >= 0; --curDim) {
-        curType  =  makeArrayType(ranges[curDim].asize, curType,
-                                  isPacked && (curDim == 0));
+        curType  =  makeArrayType(ranges[curDim].asize, curType);
     }
-    if (rangeCnt)
-        isPacked  =  false;
 L13020:
     if (errors)
         skip(skipToSet | [RPAREN, RBRACK, SEMICOLON]);
@@ -4243,7 +4227,7 @@ int claimed, regOk;
     while ((SY == IDENT) && (curIdent == t'register')) { // pins a pointer in an index register
         inSymbol();
         regType = parseTypeRef(skipToSet | [IDENT, SEMICOLON]);
-        parseOneDeclarator(&regDecl, regType, isPacked, isForwardRef);
+        parseOneDeclarator(&regDecl, regType, isForwardRef);
         /* The pointee goes through regBase because it is needed again
            below, for the DEREF node. */
         regOk  =  regDecl.typ.p.pk == kindPtr;
@@ -5100,8 +5084,7 @@ int wasText;
                     extent  =  strWords * declared.rep->perword;
                 else
                     extent  =  strWords / typeSize(declared.rep->base);
-                declared  =  makeArrayType(extent, declared.rep->base,
-                                            declared.p.pad != 0);
+                declared  =  makeArrayType(extent, declared.rep->base);
             }
             capacity  =  typeSize(declared);
             if (capacity > strWords)
@@ -5115,8 +5098,7 @@ int wasText;
     }
     if (declared.p.pk == kindArray && declared.rep->asize == 0) {
         error(64); /* errIncorrectRangeDefinition */
-        declared  =  makeArrayType(1, declared.rep->base,
-                                    declared.p.pad != 0);
+        declared  =  makeArrayType(1, declared.rep->base);
     }
     boundary  =  (eptr)setup();
     readNext  =  false;
@@ -5409,7 +5391,6 @@ void regSysProc(int l4arg1z) {
 void parseParameters(sigptr matchTo) {
 sigptr newSig, lastSig;
 tptr paramType;
-int packedFlag;
 int noComma, matching, ii, sawEllips;
     formalCnt  =  0;
     lastSig  =  NULL;
@@ -5453,13 +5434,12 @@ int noComma, matching, ii, sawEllips;
             break;
         }
         paramType = parseTypeRef(skipToSet | [IDENT,RPAREN,COMMA]);
-        packedFlag  =  isPacked;
         /* Set only here, and only once parseTypeRef is done, so that a
            struct spelled out in the parameter's own type-spec still holds
            its fields to the usual "every declarator is named" rule. */
         nameOptional  =  true;
         noExtentOk  =  true;
-        parseOneDeclarator(&curDeclarator, paramType, packedFlag, isForwardRef);
+        parseOneDeclarator(&curDeclarator, paramType, isForwardRef);
         nameOptional  =  false;
         noExtentOk  =  false;
         /* An array parameter is a pointer to its element, as in C.  The
@@ -5695,7 +5675,7 @@ void exitScope(int a) {
             moreDecls  =  true;
             while (moreDecls) {
                 noExtentOk  =  true;
-                parseOneDeclarator(&curDeclarator, l2typ13z, isPacked,
+                parseOneDeclarator(&curDeclarator, l2typ13z,
                                    isForwardRef);
                 noExtentOk  =  false;
                 lookup2  =  lookupMode  =  lookUse;
@@ -5758,7 +5738,7 @@ void exitScope(int a) {
         inSymbol();
         l2typ13z = parseTypeRef(skipToSet | [IDENT, SEMICOLON]);
         do {
-            parseOneDeclarator(&curDeclarator, l2typ13z, isPacked, isForwardRef);
+            parseOneDeclarator(&curDeclarator, l2typ13z, isForwardRef);
             if (curDeclarator.name) {
                 if (curDeclarator.wasDefined)
                     error(errIdentAlreadyDefined);
@@ -5878,7 +5858,7 @@ void exitScope(int a) {
         lookup2  =  lookupMode  =  lookDef;
         l2typ13z = parseTypeRef(skipToSet | [IDENT, LPAREN, COMMA, SEMICOLON]);
         noExtentOk  =  true;
-        parseOneDeclarator(&curDeclarator, l2typ13z, isPacked, isForwardRef);
+        parseOneDeclarator(&curDeclarator, l2typ13z, isForwardRef);
         lookup2  =  lookUse;
         noExtentOk  =  false;
         if (curDeclarator.name == 0) {
@@ -6014,8 +5994,7 @@ void exitScope(int a) {
                             jj  =  initWords /
                                    typeSize(curDeclarator.typ.rep->base);
                         curIdRec->typ  =  makeArrayType(jj,
-                                              curDeclarator.typ.rep->base,
-                                              curDeclarator.typ.p.pad != 0);
+                                              curDeclarator.typ.rep->base);
                         if (staticDecl) {
                             moduleDataSize += typeSize(curIdRec->typ);
                         } else if (curProcNesting == 1) {
@@ -6030,7 +6009,7 @@ void exitScope(int a) {
                     lookup2  =  lookupMode  =  lookDef;   /* the next name is a definition too */
                     inSymbol();
                     noExtentOk  =  true;
-                    parseOneDeclarator(&curDeclarator, l2typ13z, isPacked, isForwardRef);
+                    parseOneDeclarator(&curDeclarator, l2typ13z, isForwardRef);
                     lookup2  =  lookupMode  =  lookUse;
                     noExtentOk  =  false;
                 }

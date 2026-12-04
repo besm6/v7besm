@@ -19,7 +19,7 @@ extern int isRoutinePtr(tptr arg);
 extern int eltStep(tptr t);
 extern tptr mkIntScl(int bitWid);
 extern int isTextArray(tptr arg);
-extern tptr makeArrayType(int asize, tptr elementType, int makePacked);
+extern tptr makeArrayType(int asize, tptr elementType);
 extern int isIntTyp(tptr t);
 extern tptr parseLiteral(int *litValue, int allowSign);
 extern irptr hash(irptr l3arg1z, irptr l3arg2z);

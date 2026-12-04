@@ -1491,7 +1491,7 @@ void error(int64_t errNo);
 int64_t allocExtSymbol(int64_t newSym);
 // Defined below, past the declarator machinery it grew out of; a string
 // constant needs it here to type itself.
-TPtr makeArrayType(int64_t, TPtr, bool);
+TPtr makeArrayType(int64_t, TPtr);
 
 void defExtern()
 {
@@ -3261,7 +3261,7 @@ L99:        litType.setRep(NULL);
                is the value.  A t"..." literal's elements are int:6, not
                char -- strIsText says which this one was. */
             litType = makeArrayType(strLen + 1,
-                                     strIsText ? mkIntScl(6) : CharType, true);
+                                     strIsText ? mkIntScl(6) : CharType);
             if (strWords != 1)
                 litValue.ii = strToPool();
             break;
@@ -5951,8 +5951,9 @@ void markTypeSym()
 struct rangeRec { int64_t asize; };
 typedef rangeRec rangeList[20];
 
-TPtr makeArrayType(int64_t asize, TPtr elem, bool makePacked)
+TPtr makeArrayType(int64_t asize, TPtr elem)
 {
+    bool makePacked;
     int64_t l3int22z, numBits;
     int64_t sizeVal, bitsVal, perwordVal, pcksizeVal;
     TPtr arrayType{};
@@ -6028,8 +6029,7 @@ struct parseTypeRef {
     } caserec;
 
     int64_t skipTarget;
-    bool isPacked;
-    // '__packed __lsb': this struct's fields fill the word from bit 0.  A
+    // '__lsb': this struct's fields fill the word from bit 0.  A
     // per-instance member, so a member's own order cannot leak into its
     // container (work.p2c saves/restores a global instead).
     bool lsbOrder;
@@ -6215,15 +6215,9 @@ void readDeclaratorCore(std::vector<DclOp> & ops, Declarator & d)
     }
 }
 
-// packedFlag mirrors parseTypeRef's own array-suffix handling ('TYPE
-// [size]', its curDim==1 case): only the outermost array dimension of
-// a multi-dim declarator (e.g. int matrix[2][3]'s [2]) carries it, since
-// makeArrayType's flag describes how elements of the final array are
-// packed, not
-// each nesting level. ops is applied innermost-first (reverse of source
-// order), so the outermost dimension is ops.front(), processed last.
-Declarator parseOneDeclarator(TPtr baseType, bool packedFlag = false,
-                              bool isForwardRef = false)
+// ops is applied innermost-first (reverse of source order), so the
+// outermost dimension is ops.front(), processed last.
+Declarator parseOneDeclarator(TPtr baseType, bool isForwardRef = false)
 {
     Declarator d;
     std::vector<DclOp> ops;
@@ -6249,8 +6243,7 @@ Declarator parseOneDeclarator(TPtr baseType, bool packedFlag = false,
             d.ptrOnly = false;
             break;
         default:
-            d.type = makeArrayType(it->range.asize, d.type,
-                                   packedFlag and (&*it == &ops.front()));
+            d.type = makeArrayType(it->range.asize, d.type);
             d.ptrOnly = false;
         }
         firstOp = false;
@@ -6308,15 +6301,13 @@ SigPtr parseSignature()
             }
             TPtr paramType{};
             // Scoped exactly as parseGroupedDecls's typeParser is.
-            bool packedFlag;
             {
                 parseTypeRef sigTypeParser(paramType,
                                            skipToSet | Bits(IDENT, RPAREN, COMMA));
-                packedFlag = sigTypeParser.isPacked;
             }
             nameOptional = true;
             noExtentOk = true;
-            Declarator d = parseOneDeclarator(paramType, packedFlag);
+            Declarator d = parseOneDeclarator(paramType);
             nameOptional = false;
             noExtentOk = false;
             if (d.type.p.pk == kindArray)
@@ -6350,12 +6341,8 @@ void parseGroupedDecls(int64_t skipTarget,
                        bool fieldWidths = false)
 {
     TPtr baseTy{};
-    // Named (not a temporary) so isPacked is still readable after the
-    // type-spec is parsed, to apply to each declarator's own array
-    // suffix below (parseTypeRef's own '__packed TYPE[size]' form
-    // consumes/resets isPacked itself, but here the range is a
-    // declarator suffix, not part of the type-spec tokens, so nothing
-    // resets it). Scoped to end right here, though: parseTypeRef::super
+    // Named (not a temporary) so isForwardRef is still readable after the
+    // type-spec is parsed.  Scoped to end right here, though: parseTypeRef::super
     // must be popped back to the *enclosing* type-spec (e.g. the struct
     // this field-group belongs to, if any) before reg() runs below --
     // packOneField reads parseTypeRef::super.back()->cases expecting
@@ -6363,16 +6350,14 @@ void parseGroupedDecls(int64_t skipTarget,
     // field's own fresh one, and every struct's psize silently came out
     // 0 (breaking array-of-struct sizing) while typeParser was still on
     // the stack during registration.
-    bool packedFlag;
     bool forwardRef;
     {
         parseTypeRef typeParser(baseTy, skipTarget | Bits(COMMA, SEMICOLON));
-        packedFlag = typeParser.isPacked;
         forwardRef = typeParser.isForwardRef;
     }
     bool more;
     do {
-        Declarator d = parseOneDeclarator(baseTy, packedFlag, forwardRef);
+        Declarator d = parseOneDeclarator(baseTy, forwardRef);
         // C spelling: a record bit width follows this declarator, so each
         // member in a comma group may choose its own.  The field keeps the
         // narrow integer type used by the existing prefix spelling.
@@ -6642,7 +6627,6 @@ parseTypeRef::parseTypeRef(TPtr & newtype, int64_t skipTarget_)
 {
     bool &inTypeDef = programme::super.back()->inTypeDef;
     super.push_back(this);
-    isPacked = false;
     lsbOrder = false;
     isForwardRef = false;
 L12247:
@@ -6848,11 +6832,8 @@ L12366:             error(errNotAType);
     }
     curType = tempType;
     for (curDim = rangeCnt - 1; curDim >= 0; --curDim) {
-        curType = makeArrayType(ranges[curDim].asize, curType,
-                                isPacked and (curDim == 0));
+        curType = makeArrayType(ranges[curDim].asize, curType);
     }
-    if (rangeCnt)
-        isPacked = false;
 /* L13020: */
     if (errors)
         skip(skipToSet | Bits(RPAREN, RBRACK, SEMICOLON));
@@ -8249,13 +8230,12 @@ int64_t registerDecls(IdentRecPtr & decls)
     while (SY == IDENT and curIdent == toText("register")) { // pins a pointer in an index register
         inSymbol();
         TPtr regType{};
-        bool packedFlag, forwardRef;
+        bool forwardRef;
         {
             parseTypeRef regTypeParser(regType, skipToSet | Bits(IDENT, SEMICOLON));
-            packedFlag = regTypeParser.isPacked;
             forwardRef = regTypeParser.isForwardRef;
         }
-        Declarator d = parseOneDeclarator(regType, packedFlag, forwardRef);
+        Declarator d = parseOneDeclarator(regType, forwardRef);
         // The pointee goes through regBase because it is needed again
         // below, for the DEREF node.
         TPtr regBase{};
@@ -9215,8 +9195,7 @@ void parseConstDeclValue(TPtr declared, TPtr &typ, Word &value)
                     extent = strWords * declared.rep()->perword;
                 else
                     extent = strWords / typeSize(declared.rep()->base);
-                declared = makeArrayType(extent, declared.rep()->base,
-                                         declared.p.pad != 0);
+                declared = makeArrayType(extent, declared.rep()->base);
             }
             int64_t capacity = typeSize(declared);
             if (capacity > strWords)
@@ -9230,8 +9209,7 @@ void parseConstDeclValue(TPtr declared, TPtr &typ, Word &value)
     }
     if (declared.p.pk == kindArray and declared.rep()->asize == 0) {
         error(64); /* errIncorrectRangeDefinition */
-        declared = makeArrayType(1, declared.rep()->base,
-                                 declared.p.pad != 0);
+        declared = makeArrayType(1, declared.rep()->base);
     }
     ExprPtr boundary;
     setup(boundary);
@@ -9631,17 +9609,15 @@ void parseParameters(SigPtr matchTo)
         // Scoped exactly as parseGroupedDecls's typeParser is: see its
         // comment for why parseTypeRef::super must be popped back before
         // any registration code runs.
-        bool packedFlag;
         {
             parseTypeRef paramTypeParser(paramType, skipToSet | Bits(IDENT, RPAREN, COMMA));
-            packedFlag = paramTypeParser.isPacked;
         }
         // Set only here, and only once parseTypeRef is done, so that a
         // struct spelled out in the parameter's own type-spec still holds
         // its fields to the usual "every declarator is named" rule.
         nameOptional = true;
         noExtentOk = true;
-        Declarator d = parseOneDeclarator(paramType, packedFlag);
+        Declarator d = parseOneDeclarator(paramType);
         nameOptional = false;
         noExtentOk = false;
         /* An array parameter is a pointer to its element, as in C.  The
@@ -9871,19 +9847,18 @@ programme::programme(int64_t & l2arg1z, IdentRecPtr const l2idr2z_, bool bodyBlo
                     inSymbol();
             } else {
                 TPtr constBase;
-                bool packedFlag, forwardRef;
+                bool forwardRef;
                 lookup2 = lookupMode = lookDef;
                 {
                     parseTypeRef typeParser(constBase,
                         skipToSet | Bits(IDENT, MUL, LPAREN, COMMA) |
                         Bits(SEMICOLON));
-                    packedFlag = typeParser.isPacked;
                     forwardRef = typeParser.isForwardRef;
                 }
                 bool moreConsts = true;
                 while (moreConsts) {
                     noExtentOk = true;
-                    Declarator d = parseOneDeclarator(constBase, packedFlag,
+                    Declarator d = parseOneDeclarator(constBase,
                                                       forwardRef);
                     noExtentOk = false;
                     lookup2 = lookupMode = lookUse;
@@ -10015,7 +9990,7 @@ programme::programme(int64_t & l2arg1z, IdentRecPtr const l2idr2z_, bool bodyBlo
     //
     while (has(declStartSys, SY)) {
         TPtr baseTy{};
-        bool packedFlag, forwardRef;
+        bool forwardRef;
         bool staticDecl = SY == STATICSY;
         if (staticDecl) {
             inSymbol();
@@ -10050,11 +10025,10 @@ programme::programme(int64_t & l2arg1z, IdentRecPtr const l2idr2z_, bool bodyBlo
         lookup2 = lookupMode = lookDef;
         {
             parseTypeRef typeParser(baseTy, skipToSet | Bits(IDENT, MUL, LPAREN, COMMA) | Bits(SEMICOLON));
-            packedFlag = typeParser.isPacked;
             forwardRef = typeParser.isForwardRef;
         }
         noExtentOk = true;
-        Declarator d = parseOneDeclarator(baseTy, packedFlag, forwardRef);
+        Declarator d = parseOneDeclarator(baseTy, forwardRef);
         lookup2 = lookUse;
         noExtentOk = false;
         if (d.name == 0) {
@@ -10182,8 +10156,7 @@ programme::programme(int64_t & l2arg1z, IdentRecPtr const l2idr2z_, bool bodyBlo
                             jj = initWords * d.type.rep()->perword;
                         else
                             jj = initWords / typeSize(d.type.rep()->base);
-                        curIdRec->typ = makeArrayType(jj, d.type.rep()->base,
-                                                      d.type.p.pad != 0);
+                        curIdRec->typ = makeArrayType(jj, d.type.rep()->base);
                         if (staticDecl) {
                             moduleDataSize = moduleDataSize +
                                              typeSize(curIdRec->typ);
@@ -10200,7 +10173,7 @@ programme::programme(int64_t & l2arg1z, IdentRecPtr const l2idr2z_, bool bodyBlo
                     lookup2 = lookupMode = lookDef;   // the next name is a definition too
                     inSymbol();
                     noExtentOk = true;
-                    d = parseOneDeclarator(baseTy, packedFlag, forwardRef);
+                    d = parseOneDeclarator(baseTy, forwardRef);
                     lookup2 = lookupMode = lookUse;
                     noExtentOk = false;
                 }
