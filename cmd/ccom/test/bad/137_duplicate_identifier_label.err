@@ -1,4 +1,4 @@
-Error 17:  DUPENAME Label already defined in line 4
-    6  DUPENAME:
+Error 17:  dupeName Label already defined in line 4
+    6  dupeName:
 ^^^^^         0
  IN 8 LINES 1 ERRORS

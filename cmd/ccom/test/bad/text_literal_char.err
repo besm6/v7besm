@@ -1,0 +1,4 @@
+Error 12: Bad symbol 
+    5      w = t'a b';
+^^^^^            0
+ IN 7 LINES 1 ERRORS

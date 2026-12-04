@@ -176,12 +176,40 @@ char *p, *end;
     return "Dunno";
 } /* errText */
 //
-/* A name, right-aligned in its eight characters, and a space before. */
+/* The six-bit code of a character of a name: digits, capitals, small letters,
+   '_' and '$', in that order, from 0; -1 for any other character. */
+extern int textCode(char c) {
+    if ('0' <= c && c <= '9')
+        return c - '0';
+    if ('A' <= c && c <= 'Z')
+        return c - 'A' + 10;
+    if ('a' <= c && c <= 'z')
+        return c - 'a' + 36;
+    return c == '_' ? 62 : c == '$' ? 63 : -1;
+} /* textCode */
+//
+/* The character of a code. */
+extern char textChar(int code) {
+    if (code < 10)
+        return '0' + code;
+    if (code < 36)
+        return 'A' + code - 10;
+    if (code < 62)
+        return 'a' + code - 36;
+    return code == 62 ? '_' : '$';
+} /* textChar */
+//
+/* A name, right-aligned in its eight characters, blanks for its padding, and a
+   space before. */
 extern void printTextWord(int val) {
-int i;
+int i, c, lead;
     putchar(' ');
-    for (i = 42; i >= 0; i -= 6)
-        putchar((val >> i & 077) + 040);
+    lead  =  true;
+    for (i = 42; i >= 0; i -= 6) {
+        c  =  val >> i & 077;
+        lead  =  lead && c == 0 && i > 0;
+        putchar(lead ? ' ' : textChar(c));
+    }
 } /* printTextWord */
 //
 extern void printErrMsg(int errno) {
@@ -486,10 +514,12 @@ L2175:     error(59); /* errEOLNInStringLiteral */
         } else
 L2233:      if (! textLit)
                 localBuf[tokenIdx]  =  CH;
-            else if ('a' <= CH && CH <= 'z')
-                localBuf[tokenIdx]  =  CH - 0100;
-            else
-                localBuf[tokenIdx]  =  ' ' <= CH && CH <= '_' ? CH - 040 : 0;
+            else if (textCode(CH) >= 0)
+                localBuf[tokenIdx]  =  textCode(CH);
+            else {
+                error(errBadSymbol);
+                localBuf[tokenIdx]  =  0;
+            }
     }
     goto L2175
 }
@@ -501,14 +531,14 @@ void lexer() {
         curToken.i  = 0U;
         tokenLen  =  1;
         do {
-            curVal.i  =  CH < 'a' ? CH - 040 : CH - 0100;
+            curVal.i  =  textCode(CH);
             nextCH();
             if (8 >= tokenLen) {
                 ++tokenLen;
                 curToken.i  =  (curToken.i << 6) | curVal.i;
             }
         } while (CH <= '\177' && chrClass[CH] == ALNUM);
-        if (tokenLen == 2 && curToken.i == t'T' &&
+        if (tokenLen == 2 && (curToken.i == t't' || curToken.i == t'T') &&
             (CH == '\'' || CH == '"')) {
             textLit  =  true;
             goto L2290;
@@ -728,7 +758,7 @@ L2290:
         } else if ((litQuote == '\'') && (litLen * charBits <= 48)) {
             /* A single-quoted literal is one word, right-aligned from one
                character up: the characters land in the low end, so 'AB' is
-               'A' * 256 + 'B' and t'AB' is 'A' * 64 + 'B'.  One character is
+               'A' * 256 + 'B' and t'ab' is 'A' * 64 + 'B'.  One character is
                a char, more are that word as an int. */
             curToken.i  =  0;
             for (tokenLen = 6; tokenLen < tokenIdx; ++tokenLen)
@@ -745,7 +775,7 @@ L2290:
            where they end up is for the consumer to say.  As many of them
            as the type has, so a length that is an exact multiple of
            charsPerWord takes no word of padding along.  The terminator is
-           one of the padding characters -- 0 in ISO, t'*' in TEXT -- and
+           one of the padding characters -- 0 in ISO, 012 in TEXT -- and
            one of them belongs to the string: the type counts litLen + 1
            characters, so every literal carries a terminator and strlen
            puts stop on it.  The word count follows that length, which is
@@ -832,7 +862,7 @@ L2290:
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
         if(setjmp(jb1473));
-L1473:  while(skipsp());
+L1473:  while(skipSp());
         hashTravPtr  =  NULL;
         if (CH > '\177') {
             /* A byte of some longer encoding belongs in strings and comments. */

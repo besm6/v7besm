@@ -16,13 +16,13 @@ for u in lex out expr work; do
 done | awk -v unit="$1.p2c" '
     BEGIN {
         while ((getline line <unit) > 0) {
-            n = split(tolower(line), w, /[^a-z0-9_]+/)
+            n = split(line, w, /[^A-Za-z0-9_$]+/)
             for (i = 1; i <= n; i++)
                 used[w[i]] = 1
         }
     }
     /^extern/ {
-        name = tolower($0)
+        name = $0
         sub(/[[(;].*/, "", name)
         sub(/.*[ *]/, "", name)
         if (!(name in used))

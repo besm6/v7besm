@@ -5,50 +5,50 @@ int prevOpcode;
 int symTabCnt;
 int helperNames[HELPERS] = { 0,
         0,
-        t'C$2',
-        t'C$3',
-        t'C$4',
-        t'C$5',
-        t'B$MOD',
-        t'C$MI',
-        t'B$DIV',
+        t'c$2',
+        t'c$3',
+        t'c$4',
+        t'c$5',
+        t'b$mod',
+        t'c$mi',
+        t'b$div',
         0,
 /*10*/  0,
         0,
         0,
-        t'C$NW',
-        t'C$RR',
-        t'C$TR',
+        t'c$nw',
+        t'c$rr',
+        t'c$tr',
         0,
         0,
         0,
-        t'C$LNGPAR',
-/*20*/  t'C$LDAR',
-        t'C$00',
-        t'C$STAR',
-        t'P$EQ',
-        t'P$GE',
+        t'c$lngpar',
+/*20*/  t'c$ldar',
+        t'c$00',
+        t'c$star',
+        t'p$eq',
+        t'p$ge',
         0,
         0,
         0,
-        t'B$LSH',
-        t'B$RSH',
+        t'b$lsh',
+        t'b$rsh',
 /*30*/  0,
-        t'C$Z2',     /* entry without parameters, level 2 up */
-        t'C$Z3',
-        t'C$Z4',
-        t'C$Z5',
-        t'C$R2',     /* exit, level 2 up */
-        t'C$R3',
-        t'C$R4',
-        t'C$R5',
-        t'B$PADD',
-/*40*/  t'B$PDIFF',
-        t'C$LDB',
-        t'C$STB',
-        t'C$INC',
-        t'C$DEC',
-/*45*/  t'C$CMP'};
+        t'c$z2',     /* entry without parameters, level 2 up */
+        t'c$z3',
+        t'c$z4',
+        t'c$z5',
+        t'c$r2',     /* exit, level 2 up */
+        t'c$r3',
+        t'c$r4',
+        t'c$r5',
+        t'b$padd',
+/*40*/  t'b$pdiff',
+        t'c$ldb',
+        t'c$stb',
+        t'c$inc',
+        t'c$dec',
+/*45*/  t'c$cmp'};
 //
 /* Backing storage is zero-based; symTabPos and all references stored in the
    compiler's records remain BESM symbol-table addresses starting at 074000. */
@@ -74,24 +74,14 @@ int *asmOut;
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-// A name of six-bit characters as b6as spells it, in lower case, right-aligned
-// in the word.  The helpers c$0N carry the width of a packed array's element in
-// their last character, which need not be one for a name: such a one is '$' and
-// its octal code.
+// A name as b6as spells it, from the word it is right-aligned in.
 extern void putName(int val) {
-int i, c;
+int i;
     i  =  42;
     while (i > 0 && (val >> i & 077) == 0)
         i -= 6;
-    for (; i >= 0; i -= 6) {
-        c  =  (val >> i) & 077;
-        if (041 <= c && c <= 072)
-            fputc(c + 0100, asmOut);
-        else if ((020 <= c && c <= 031) || c == 004 || c == 077)
-            fputc(c + 040, asmOut);
-        else
-            fprintf(asmOut, "$%02o", c);
-    }
+    for (; i >= 0; i -= 6)
+        fputc(textChar(val >> i & 077), asmOut);
 } /* putName */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%

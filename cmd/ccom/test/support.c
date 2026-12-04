@@ -80,12 +80,12 @@ char *textstr(unsigned w)
     int i, c;
     char *p = word;
 
-    for (i = 42; i >= 0; i -= 6) {
+    for (i = 42; i > 0 && (w >> i & 077) == 0; i -= 6)
+        ;
+    for (; i >= 0; i -= 6) {
         c = w >> i & 077;
-        if (c >= 041 && c <= 072)
-            *p++ = c - 041 + 'A';
-        else if (c >= 020 && c <= 031)
-            *p++ = c - 020 + '0';
+        *p++ = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+               "abcdefghijklmnopqrstuvwxyz_$"[c];
     }
     *p = 0;
     return word;

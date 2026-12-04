@@ -15,6 +15,8 @@ extern int errLine;
 extern int atEOL;
 extern int checkTypes;
 extern word curToken;
+extern int textCode(char c);
+extern char textChar(int code);
 extern void printTextWord(int val);
 extern void printErrMsg(int errno);
 extern int bucketOf(int id);

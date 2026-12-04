@@ -27,8 +27,7 @@ compiled to the same text inside Unix under SIMH, where `as` and `ld` then built
 
 Link as `crt0.o prog.o libccom.a -lc -lruntime`. Deliberate limits: a routine that is passed a
 different number of words than it declares must be variadic; FORTRAN linkage is gone; and external
-names are folded to one case and cut to eight characters, so a program cannot call a libc routine
-whose name is longer.
+names are cut to eight characters, so a program cannot call a libc routine whose name is longer.
 
 ## Calls and frames
 
@@ -92,10 +91,10 @@ reaches it off r1; the others pay a `utc`, in some 400 places.
 
 | Unit | Text | Arena while compiling it |
 |---|--:|--:|
-| `lex` | 1,011 | 4,980 |
-| `out` | 1,148 | 4,018 |
-| `expr` | 1,465 | 4,966 |
-| `work` | 7,047 | 6,276 |
+| `lex` | 1,063 | 4,980 |
+| `out` | 1,129 | 4,018 |
+| `expr` | 1,463 | 4,955 |
+| `work` | 7,050 | 6,265 |
 
 `work` is still the largest by far: what is nested in `programme` shares its locals, and would have to
 be hoisted to file scope before it could move. Two names had to change on becoming shared, `strLen` and
@@ -198,8 +197,8 @@ Left out:
 
 ## Does the compiler fit?
 
-`/usr/bin/ccom` is 20,362 words of 28,672, and its arena takes what is left: 7,232 words, of which
-compiling `work` needs 6,276, and that is the tightest thing about it. The two big files use the buffers
+`/usr/bin/ccom` is 20,392 words of 28,672, and its arena takes what is left: 7,232 words, of which
+compiling `work` needs 6,265, and that is the tightest thing about it. The two big files use the buffers
 stdio keeps for stdin and stdout (`lib/iobufs.c`), since nothing is left for malloc; a first version let
 it fail, and made a system call per character. A program of one's own starts with 6,925 of them free.
 Before the port I had estimated 28,297 in all, arena included.
@@ -230,7 +229,22 @@ same for twenty nested parentheses. `test/frames.py` lists the frames and the re
 ## Names
 
 A name is eight characters of six bits, which is enough for a word to hold it and for a comparison
-to be one instruction. The code is now DEC's SIXBIT, ASCII less 040 with small letters folded to
-capitals, so `_` and `$` are characters of their own and may both occur in names: `b$div` can be
-declared and called. A `$` may not come first, which `b6as` would take for a raw opcode. The Dubna code agreed on letters and digits, kept the Cyrillic where the rest
-of ASCII is now, and had no `_` or `$`: `_` was `*`, and `/` stood for the `$` of the runtime's names.
+to be one instruction. The six bits are a code of its own: the digits are 0 to 9, the capitals 10 to
+35, the small letters 36 to 61, `_` 62 and `$` 63. That is all 64, so capital and small letters are
+different and `b$div` can be declared and called. A name is right-aligned in its word, and since none
+begins with a digit, the zeros in front of a short one are padding and nothing else: `x`, `x0` and
+`x00` are three words. A `$` may not come first, which `b6as` would take for a raw opcode.
+
+Keywords and the predefined names are small letters, as in C. A `t'...'` or `t"..."` literal is in the
+same code, so a character outside it is an error; step 6.2 removes them. The tables `libccom.a`
+keeps for packed arrays are `c$0N`, N the code of the element's width: `c$08`, `c$0C` for 12, `c$0G`
+for 16, and `c$07` for 24.
+
+An external of four characters or fewer sits in the left half of its symbol-table entry and a longer
+one takes the next entry, so the text writer reads a name back right-aligned either way. Before the
+code had a character with code 0, names in the table were left-aligned, which would now confuse `ab`
+with `ab00`.
+
+Dubna's code agreed with ASCII on letters and digits, kept the Cyrillic where the rest of ASCII is,
+and had no `_` or `$`: `_` was `*`, and `/` stood for the `$` of the runtime's names. Between it and
+this code the compiler used DEC's SIXBIT, ASCII less 040 with small letters folded to capitals.

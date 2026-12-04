@@ -7,6 +7,10 @@ void cback() assembler;
 int capply(int (*f)(int, int), int, int) assembler;
 void qsort(void *, int, int, int (*cmp)(int *, int *)) assembler;
 extern int cnt;
+int cCase() assembler;
+int CCase() assembler;
+int ccases() assembler;
+extern int vx, vx0, vx00, abcd, Abcd, abcde, end_;
 
 int tab[7] = { 5, 3, 9, 1, 7, 2, 8 };
 int calls;
@@ -16,6 +20,8 @@ extern int p2int(int a, int b, int c) { return a * 100 + b * 10 + c + bias; }
 extern float p2dbl(float x) { return x * 3.0; }
 extern char *p2str(char *s) { return s + 1; }
 extern int p2none() { cnt++; return 77; }
+extern int p2Case() { return 3; }
+extern int p2case() { return 4; }
 extern int p2sum(int n, ...) {
     int *ap;
     int i, t;
@@ -40,4 +46,6 @@ void main() {
     qsort(tab, 7, sizeof(int) * 6, less);
     for (i = 0; i < 7; i++) printf("%d ", tab[i]);
     printf("%d %d\n", calls > 6, keep);
+    printf("p: %d%d %d %d%d%d%d%d%d%d\n", cCase(), CCase(), ccases(),
+           vx, vx0, vx00, abcd, Abcd, abcde, end_);
 }

@@ -1,4 +1,4 @@
 Error 44: Incorrect usage of a standard procedure or a function 
-    9      consume(CARD);
+    9      consume(card);
 ^^^^^                  0
  IN 10 LINES 1 ERRORS

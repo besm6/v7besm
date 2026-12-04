@@ -2,7 +2,7 @@ Error 12: Bad symbol
     3      static int not_allowed();
 ^^^^^                            0
 Error 85: Routines left undefined 
- NOT_ALLO
+ not_allo
     4  }
 ^^^^^  0
  IN 4 LINES 2 ERRORS

@@ -47,8 +47,8 @@ target:
 A:
     value += 1;
 
-    // Identifier identity remains case-insensitive and eight characters.
-    goto ABCDEFGHtwo;
+    // A name is its first eight characters, case included.
+    goto abcdefghTwo;
     value = 1000;
 abcdefghOne:
     value += 1;

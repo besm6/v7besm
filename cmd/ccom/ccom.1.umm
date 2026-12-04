@@ -19,7 +19,7 @@ With **-V** it reports how much memory the compilation took.
 Compiled code follows the calling conventions of the C library, so it calls the library and is
 called by it. The language is not C:
 
-| names are eight characters, capital and small letters being one; a *$* may stand anywhere but first
+| names are eight characters, capital and small letters being different; a *$* may stand anywhere but first
 | there is no preprocessor, and so no *#include*; *printf* and its fellows are built in, and any other routine of the library is declared with *assembler* after its parameters
 | *sizeof* counts words
 | a structure may not have a tag

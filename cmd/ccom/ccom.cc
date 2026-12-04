@@ -25,17 +25,33 @@
 #include <set>
 #include <functional>
 
+// The six-bit code of a character of a name: digits, capitals, small letters,
+// '_' and '$', in that order, from 0; -1 for any other character.
+constexpr int64_t textCode(unsigned char ch)
+{
+    return '0' <= ch && ch <= '9' ? ch - '0'
+         : 'A' <= ch && ch <= 'Z' ? ch - 'A' + 10
+         : 'a' <= ch && ch <= 'z' ? ch - 'a' + 36
+         : ch == '_' ? 62 : ch == '$' ? 63 : -1;
+}
+
+// The character of a code.
+constexpr char textChar(int64_t code)
+{
+    return code < 10 ? '0' + code : code < 36 ? 'A' + code - 10
+         : code < 62 ? 'a' + code - 36 : code == 62 ? '_' : '$';
+}
+
+// A name of up to eight characters as a word, right-aligned.  Its first
+// character is never a digit, so the leading zeros are padding.
 template <size_t N>
 constexpr int64_t toText(const char (&str)[N])
 {
     static_assert(N <= 9, "TEXT word cannot hold more than 8 characters");
     int64_t ret = 0;
 
-    for (size_t i = 0; i + 1 < N; ++i) {
-        char ch = str[i];
-        unsigned code = ch >= 'a' && ch <= 'z' ? ch - 0100 : ch - 040;
-        ret = ret << 6 | code;
-    }
+    for (size_t i = 0; i + 1 < N; ++i)
+        ret = ret << 6 | textCode(str[i]);
     return ret;
 }
 
@@ -914,11 +930,16 @@ struct NumLabel : public BESM6Obj {
     bool defined;
 };
 
+// A name, right-aligned in eight characters: its padding is blanks.
 std::string toAscii(int64_t val)
 {
     std::string ret;
-    for (int i = 42; i >= 0; i -= 6)
-        ret += char(((val >> i) & 077) + 040);
+    bool lead = true;
+    for (int i = 42; i >= 0; i -= 6) {
+        int64_t c = (val >> i) & 077;
+        lead = lead and c == 0 and i > 0;
+        ret += lead ? ' ' : textChar(c);
+    }
     return ret;
 }
 
@@ -1269,39 +1290,20 @@ int64_t symTab[SYMTAB_LIMIT - 074000 + 1];
 // Word 0 is unused; even half indices are left instructions and odd are right.
 int64_t objBuffer[OBJBUF_SIZE+1];
 
-// The six-bit code of a character, which is its ASCII less 040, a small letter's
-// being the capital's; 0 for the ones past '_'.
-static int64_t textCode(unsigned char ch)
-{
-    if ('a' <= ch and ch <= 'z')
-        ch = ch - 040;
-    return 040 <= ch and ch <= 0137 ? ch - 040 : 0;
-} /* textCode */
-
 static bool usesBoolPair;
 /* The literals of the routine being compiled, by which its instructions name
    them: fixedLits[] and then a hash table, emptied with the code buffer.  No
    word of it is zero but the first and the free ones. */
 int64_t literals[MAXLIT];
 
-// A name of six-bit characters as b6as spells it, in lower case, right-aligned
-// in the word.  The helpers c$0N carry the width of a packed array's element in
-// their last character, which need not be one for a name: such a one is '$' and
-// its octal code.
+// A name as b6as spells it, from the word it is right-aligned in.
 void putName(int64_t val)
 {
     int64_t i = 42;
     while (i > 0 && ((val >> i) & 077) == 0)
         i -= 6;
-    for (; i >= 0; i -= 6) {
-        int64_t c = (val >> i) & 077;
-        if (041 <= c && c <= 072)
-            putc(c + 0100, asmOut);
-        else if ((020 <= c && c <= 031) || c == 004 || c == 077)
-            putc(c + 040, asmOut);
-        else
-            fprintf(asmOut, "$%02lo", (unsigned long)c);
-    }
+    for (; i >= 0; i -= 6)
+        putc(textChar((val >> i) & 077), asmOut);
 } /* putName */
 
 void putOffset(int64_t off)
@@ -2643,7 +2645,8 @@ L1473:
                         curToken.ii = curToken.ii | curVal.ii;
                     }
                 } while (chrClassTabBase[CH] == ALNUM);
-                if (tokenLen == 2 and curToken.ii == textCode('T') and
+                if (tokenLen == 2 and (curToken.ii == textCode('t') or
+                                       curToken.ii == textCode('T')) and
                     (CH == '\'' or CH == '"')) {
                     textLit = true;
                     goto L2290;
@@ -2916,8 +2919,12 @@ L2175:                      error(59); /* errEOLNInStringLiteral */
                         } else {
 L2233:                      if (not textLit)
                                 localBuf[tokenIdx] = CH;
-                            else
+                            else if (textCode(CH) >= 0)
                                 localBuf[tokenIdx] = textCode(CH);
+                            else {
+                                error(errBadSymbol);
+                                localBuf[tokenIdx] = 0;
+                            }
                         }
                     }
                     goto L2175;
@@ -2956,7 +2963,7 @@ exitLoop:
                        type has, so a length that is an exact multiple of
                        charsPerWord takes no word of padding along.  The
                        terminator is one of the padding characters -- 0 in
-                       ISO, t'*' in TEXT -- and one of them belongs
+                       ISO, 012 in TEXT -- and one of them belongs
                        to the string: the type counts strLen + 1 characters,
                        so every literal carries a terminator and strlen puts
                        stop on it.  The word count follows that length, which
@@ -6215,7 +6222,7 @@ void readDeclaratorCore(std::vector<DclOp> & ops, Declarator & d)
         d.bucket = bucket;
         d.wasDefined = isDefined ||
             (lookupMode == lookDef &&
-             (curIdent == toText("STDIN") || curIdent == toText("STDOUT")));
+             (curIdent == toText("stdin") || curIdent == toText("stdout")));
         d.foundRec = hashTravPtr;
         inSymbol();
     } else if (nameOptional and has(Bits(RPAREN, COMMA, LBRACK), SY)) {
@@ -6641,7 +6648,7 @@ L12247:
         curType.setRep(
             besm6_alloc_record<Types>(offsetof(Types, szScalar)));
         while (SY == IDENT) {
-            if (isDefined || curIdent == toText("STDIN") || curIdent == toText("STDOUT"))
+            if (isDefined || curIdent == toText("stdin") || curIdent == toText("stdout"))
                 error(errIdentAlreadyDefined);
             enumName = curIdent;
             enumBucket = bucket;
@@ -6652,8 +6659,12 @@ L12247:
             if (charClass == ASSIGNOP) {
                 TPtr &ceTyp = programme::super.back()->ceTyp;
                 Word &ceVal = programme::super.back()->ceVal;
+                /* The value names ordinary identifiers, as parseArrSz's do. */
+                int64_t enumLookup = lookup2;
+                lookup2 = lookupMode = lookUse;
                 inSymbol();
                 constExpr();
+                lookup2 = enumLookup;
                 if (ceTyp.rep() and ceTyp.p.pk == kindScalar)
                     nextEnum = ceVal.ii;
                 else
@@ -6783,7 +6794,7 @@ L12366:             error(errNotAType);
             // from the high end.  Recognized by its spelling, like FORTRAN and
             // ASSEMBLER, so it stays an ordinary identifier elsewhere; the
             // test must precede the markTypeSym at L12247.
-            if (SY == IDENT and curIdent == toText("__LSB")) { // '__lsb': '_' shares the code of '*'
+            if (SY == IDENT and curIdent == toText("__lsb")) { // '__lsb'
                 lsbOrder = true;
                 inSymbol();
             }
@@ -6876,7 +6887,7 @@ bool isTextWord(TPtr arg)
 
 bool isMain(IdentRecPtr rout)
 {
-    return rout->id == toText("MAIN") and curProcNesting == 2;
+    return rout->id == toText("main") and curProcNesting == 2;
 } /* isMain */
 
 void parseDecls(int64_t l3arg1z)
@@ -8115,9 +8126,9 @@ void setStrLab()
 
 void setBrCont()
 {
-    curIdent = toText("BREAK");
+    curIdent = toText("break");
     setStrLab();
-    curIdent = toText("CONTINUE");
+    curIdent = toText("continue");
     setStrLab();
 } /* setBrCont */
 
@@ -8194,7 +8205,7 @@ void forStatement()
 int64_t registerDecls(IdentRecPtr & decls)
 {
     int64_t claimed = Bits();
-    while (SY == IDENT and curIdent == toText("REGISTER")) { // pins a pointer in an index register
+    while (SY == IDENT and curIdent == toText("register")) { // pins a pointer in an index register
         inSymbol();
         TPtr regType{};
         bool packedFlag, forwardRef;
@@ -9052,7 +9063,7 @@ Statement::Statement()
                 liveRegs = Bits();
                 forStatement();
             } else if (SY == SWITCHSY) {
-                curIdent = toText("BREAK");
+                curIdent = toText("break");
                 setStrLab();
                 caseStatement();
                 brContTarget(); /* removing break */
@@ -9207,9 +9218,9 @@ void defineRoutine(bool bodyBlock = false)
     bool48z = has(procName->flags(), 22) or has(procName->flags(), 23);
     if (curProcNesting == 1) {
         // Nothing is generated at level 1: crt0 calls main().
-        bucket = bucketOf(toText("MAIN"));
+        bucket = bucketOf(toText("main"));
         l3idr5z = symHash[bucket];
-        while (l3idr5z and l3idr5z->id != toText("MAIN"))
+        while (l3idr5z and l3idr5z->id != toText("main"))
             l3idr5z = l3idr5z->next();
         hasMain = l3idr5z != NULL and l3idr5z->pck.cl == ROUTINEID
                   and l3idr5z->pck.offset != 0;
@@ -9394,14 +9405,14 @@ initScalars::initScalars() :
     // in every lookup mode.  '_' shares the code of '*', cf. "**PACKED".
     SY = TYPESY;
     // This machine has one integer, so every C spelling of one names it.
-    symType = IntegerType;  regResWord(toText("INT"));
-                            regResWord(toText("SHORT"));
-                            regResWord(toText("LONG"));
+    symType = IntegerType;  regResWord(toText("int"));
+                            regResWord(toText("short"));
+                            regResWord(toText("long"));
     // short and long say nothing about signedness; unsigned does.
-    symType = UnsignedType; regResWord(toText("UNSIGNED"));
-    symType = CharType;     regResWord(toText("CHAR"));
-    symType = RealType;     regResWord(toText("FLOAT"));
-    symType = voidType;     regResWord(toText("VOID"));
+    symType = UnsignedType; regResWord(toText("unsigned"));
+    symType = CharType;     regResWord(toText("char"));
+    symType = RealType;     regResWord(toText("float"));
+    symType = voidType;     regResWord(toText("void"));
 
     curIdRec = besm6_alloc_record<IdentRec>(
         offsetof(IdentRec, szIdent));
@@ -9428,18 +9439,18 @@ initScalars::initScalars() :
 
     temptype.setRep(NULL);
     sysProcNum = 0;
-    regSysProc(toText("BESM"));
+    regSysProc(toText("besm"));
     sysProcNum = 0;
     temptype = RealType;
-    regSysProc(toText("ABS"));
+    regSysProc(toText("abs"));
     temptype = IntegerType;
-    regSysProc(toText("SIZEOF"));
-    regSysProc(toText("OFFSETOF"));
+    regSysProc(toText("sizeof"));
+    regSysProc(toText("offsetof"));
     temptype = voidPtr;
-    regSysProc(toText("MALLOC"));
+    regSysProc(toText("malloc"));
     temptype = IntegerType;
-    regSysProc(toText("CARD"));
-    regSysProc(toText("MINEL"));
+    regSysProc(toText("card"));
+    regSysProc(toText("minel"));
     /* Predeclare PRINTF through the ordinary declaration parser.  The lexer
        presents this text immediately before the source already in progress. */
     lexFromString("void printf(char *, ...) assembler;");
@@ -9454,7 +9465,7 @@ initScalars::initScalars() :
         offsetof(IdentRec, szRoutine));
     symTabPos = 074004;
     programObj->pck.cl = ROUTINEID;
-    curVal.ii = toText("PASCOMPL");
+    curVal.ii = toText("pascompl");
     programObj->id = curVal.ii;
     programObj->r1.pos = 0;
     symTab[0] = curVal.ii;
@@ -10010,9 +10021,8 @@ programme::programme(int64_t & l2arg1z, IdentRecPtr const l2idr2z_, bool bodyBlo
         } else if (d.ptrOnly and SY == LPAREN and d.foundRec and
                    d.foundRec->id == d.name and
                    // A routine record.  A name may shadow an enum constant
-                   // or a variable of an outer scope, and identifiers
-                   // collide at 8 characters (standProc the routine and the
-                   // STANDPROC operator).
+                   // or a variable of an outer scope, and names alike in
+                   // their first eight characters are one.
                    d.foundRec->pck.cl == ROUTINEID) {
             error(errIdentAlreadyDefined);
             printErrMsg(82); /* errPrevDeclWasNotForward */
@@ -10196,7 +10206,7 @@ programme::programme(int64_t & l2arg1z, IdentRecPtr const l2idr2z_, bool bodyBlo
             isFortranEntry = false;
             // Declaring an entry routine's body FORTRAN is temporarily
             // disabled -- see AGENTS.md.  Uncomment to restore.
-            // if (externDecl and SY == IDENT and curIdent == toText("FORTRAN")) {
+            // if (externDecl and SY == IDENT and curIdent == toText("fortran")) {
             //     inSymbol();
             //     if (checkFortran) {
             //         curVal.ii = Bits(21,24);
@@ -10241,10 +10251,10 @@ programme::programme(int64_t & l2arg1z, IdentRecPtr const l2idr2z_, bool bodyBlo
             }
             if ((externDecl and SY == SEMICOLON) or
                 (SY == IDENT and
-                 (curIdent == toText("FORTRAN") or curIdent == toText("ASSEMBLE")))) {
+                 (curIdent == toText("fortran") or curIdent == toText("assemble")))) {
                 if (externDecl and SY == SEMICOLON) {
                     curVal.ii = Bits(20);
-                } else if (curIdent == toText("ASSEMBLE")) {
+                } else if (curIdent == toText("assemble")) {
                     curVal.ii = Bits(20,26);
                 } else {
                     curVal.ii = Bits(20);
@@ -10375,26 +10385,26 @@ struct initTables {
 
     void regKeyWords() {
         static constexpr int64_t resWordNameBase[20] = {
-                toText("CONST"),
-                toText("TYPEDEF"),
-                toText("ENUM"),
-                toText("__PACKED"),
-                toText("STRUCT"),
-                toText("IF"),
-                toText("SWITCH"),
-                toText("WHILE"),
-                toText("FOR"),
-                toText("GOTO"),
-                toText("ELSE"),
-                toText("DO"),
-                toText("EXTERN"),
-                toText("BREAK"),
-                toText("CONTINUE"),
-                toText("CASE"),
-                toText("DEFAULT"),
-                toText("UNION"),
-                toText("RETURN"),
-                toText("STATIC")};
+                toText("const"),
+                toText("typedef"),
+                toText("enum"),
+                toText("__packed"),
+                toText("struct"),
+                toText("if"),
+                toText("switch"),
+                toText("while"),
+                toText("for"),
+                toText("goto"),
+                toText("else"),
+                toText("do"),
+                toText("extern"),
+                toText("break"),
+                toText("continue"),
+                toText("case"),
+                toText("default"),
+                toText("union"),
+                toText("return"),
+                toText("static")};
         SY = CONSTSY;
         charClass = NOOP;
         // CONSTSY..STATICSY are the consecutive reserved-word table. TYPESY
@@ -10701,47 +10711,47 @@ L9999:  printf(" IN %ld LINES %ld ERRORS\n", lineCnt-1, totalErrors);
 
 int64_t helperNames[HELPERS] = { 0L,
         0,
-        toText("C$2"),
-        toText("C$3"),
-        toText("C$4"),
-        toText("C$5"),
-        toText("B$MOD"),
-        toText("C$MI"),
-        toText("B$DIV"),
+        toText("c$2"),
+        toText("c$3"),
+        toText("c$4"),
+        toText("c$5"),
+        toText("b$mod"),
+        toText("c$mi"),
+        toText("b$div"),
         0,
 /*10*/  0,
         0,
         0,
-        toText("C$NW"),
-        toText("C$RR"),
-        toText("C$TR"),
+        toText("c$nw"),
+        toText("c$rr"),
+        toText("c$tr"),
         0,
         0,
         0,
-        toText("C$LNGPAR"),
-/*20*/  toText("C$LDAR"),
-        toText("C$00"),
-        toText("C$STAR"),
-        toText("P$EQ"),
-        toText("P$GE"),
+        toText("c$lngpar"),
+/*20*/  toText("c$ldar"),
+        toText("c$00"),
+        toText("c$star"),
+        toText("p$eq"),
+        toText("p$ge"),
         0,
         0,
         0,
-        toText("B$LSH"),
-        toText("B$RSH"),
+        toText("b$lsh"),
+        toText("b$rsh"),
 /*30*/  0,
-        toText("C$Z2"),     /* entry without parameters, level 2 up */
-        toText("C$Z3"),
-        toText("C$Z4"),
-        toText("C$Z5"),
-        toText("C$R2"),     /* exit, level 2 up */
-        toText("C$R3"),
-        toText("C$R4"),
-        toText("C$R5"),
-        toText("B$PADD"),
-/*40*/  toText("B$PDIFF"),
-        toText("C$LDB"),
-        toText("C$STB"),
-        toText("C$INC"),
-        toText("C$DEC"),
-/*45*/  toText("C$CMP")};
+        toText("c$z2"),     /* entry without parameters, level 2 up */
+        toText("c$z3"),
+        toText("c$z4"),
+        toText("c$z5"),
+        toText("c$r2"),     /* exit, level 2 up */
+        toText("c$r3"),
+        toText("c$r4"),
+        toText("c$r5"),
+        toText("b$padd"),
+/*40*/  toText("b$pdiff"),
+        toText("c$ldb"),
+        toText("c$stb"),
+        toText("c$inc"),
+        toText("c$dec"),
+/*45*/  toText("c$cmp")};

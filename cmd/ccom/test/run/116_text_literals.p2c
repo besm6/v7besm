@@ -7,12 +7,15 @@ int t;
 void main(int argc, char **argv) {
     t = 7;
     printf(" ID     %d\n", t);
-    printf(" CHAR   %d %d %d\n", (int)t'A', (int)T'B', (int)t'\n');
-    printf(" WORD   %d %d\n", (t'ABCDEFGH' == 04142434445464750U), (T'ASSEMBLE' == t'ASSEMBLE'));
+    // Digits are 0 to 9, capitals 10 up, small letters 36 up, then '_' and '$'.
+    printf(" CHAR   %d %d %d %d %d %d\n", (int)t'A', (int)T'B', (int)t'a', (int)t'0',
+           (int)t'_', (int)t'$');
+    printf(" WORD   %d %d\n", (t'ABCDEFGH' == 01213141516172021U), (T'ASSEMBLE' == t'ASSEMBLE'));
     // Any length up to a word packs the same way, right-aligned: two
     // characters are the first times 64 plus the second, and the ones below
-    // eight simply leave the top of the word empty.
-    printf(" SHORT  %d %d %d %d\n", (t'AB' == 04142U), (t'ABC' == 0414243U),
-           (t'ABCDEFG' == 041424344454647U), ((t'AB' >> 6) == (int)t'A'));
+    // eight leave the top of the word zero, which no name begins with.
+    printf(" SHORT  %d %d %d %d\n", (t'AB' == 01213U), (t'ABC' == 0121314U),
+           (t'ABCDEFG' == 012131415161720U), ((t'AB' >> 6) == (int)t'A'));
+    printf(" CASE   %d %d %d\n", t'ab' != t'AB', t'x0' != t'x', t'x00' != t'x0');
     printf(" STRING %d %d %d\n", (int)s[0], (int)s[1], sizeof(t"AB"));
 }

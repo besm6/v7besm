@@ -6,5 +6,5 @@ void consume(int (*fn)(int)) {}
 
 void main(int argc, char **argv) {
     consume(negate);
-    consume(CARD);
+    consume(card);
 }

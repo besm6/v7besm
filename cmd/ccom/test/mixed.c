@@ -52,3 +52,12 @@ int capply(int (*f)(int, int), int a, int b)
 {
     return (*f)(a, b);
 }
+
+/* Names that differ in case, or in trailing zeros, are different names; one of
+   four characters fits a symbol-table entry and one of five does not. */
+extern int p2Case(void);
+extern int p2case(void);
+int cCase(void) { return 1; }
+int CCase(void) { return 2; }
+int ccases(void) { return p2Case() * 10 + p2case(); }
+int vx = 1, vx0 = 2, vx00 = 3, abcd = 4, Abcd = 5, abcde = 6, end_ = 7;

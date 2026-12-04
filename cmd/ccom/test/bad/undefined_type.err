@@ -1,4 +1,4 @@
-IDENT    DOUBLE IN LINE 6
+IDENT    double IN LINE 6
 Error 79: Unknown identifier in type definition     7  real x;
 ^^^^^     0
  IN 9 LINES 1 ERRORS
