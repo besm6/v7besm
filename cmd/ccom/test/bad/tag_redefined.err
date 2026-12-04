@@ -1,0 +1,4 @@
+Error 2: Identifier already defined 
+    5  struct t { int b; };
+^^^^^           0
+ IN 6 LINES 1 ERRORS

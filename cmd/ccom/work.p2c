@@ -44,6 +44,7 @@ int lookup2;
 int lookupMode;
 static int condLabCnt;
 int isDefined;
+int tagNext;                    // the next name is a struct, union or enum tag
 static int readNext;
 int bailOut;
 int errors;
@@ -2548,12 +2549,18 @@ void parseOneDeclarator(declarator *d, tptr baseType, int isForwardRef) {
 tptr readTypeName() {
 declarator d;
 tptr nameBase;
-int wasOptional;
-    nameBase  =  symType;
-    inSymbol();
+int wasOptional, fwd;
+    fwd  =  false;
+    if (has([STRUCTSY, UNIONSY, ENUMSY], SY)) {
+        nameBase  =  parseTypeRef(skipToSet | [RPAREN, COMMA]);
+        fwd  =  isForwardRef;
+    } else {
+        nameBase  =  symType;
+        inSymbol();
+    }
     wasOptional  =  nameOptional;
     nameOptional  =  true;
-    parseDclAt(&d, nameBase, false, declOpCount);
+    parseDclAt(&d, nameBase, fwd, declOpCount);
     nameOptional  =  wasOptional;
     return d.typ;
 } /* readTypeName */
@@ -2640,6 +2647,36 @@ tptr arrayType, nestedType, tempType, curType;
 rangeList ranges;
 rangeRec curRange;
 irptr l3idr31z;
+irptr tag;
+int tagName, tagBucket;
+tptr outer121z;
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* A tag, in the mirror bucket of the current scope, naming typ. */
+irptr newTag(tptr typ) {
+irptr np;
+    np = malloc(offsetof(identrec, szBase));
+    { register identrec *ir = np;
+        ir->id  =  tagName;
+        ir->pck.p.offset  =  curFrameRegTemplate;
+        ir->pck.p.cl  =  TYPEID;
+        ir->pck.p.next  =  symHash[tagBucket];
+        ir->typ  =  typ;
+    }
+    symHash[tagBucket]  =  np;
+    return np;
+} /* newTag */
+//
+/* What a tag names before its body: a pointer whose base the body sets. */
+tptr standIn() {
+tptr p;
+    p.rep = malloc(offsetof(types, szPtr));
+    p.rep->base = intType;
+    p.p.psize = 1;
+    p.p.bits = 15;
+    p.p.pk = kindPtr;
+    return p;
+} /* standIn */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 void definePtrType(tptr toType) {
@@ -2777,7 +2814,7 @@ int nestedIsUnion;
 caserec cases1, cases2;
 // lsbOrder is a single shared global, which parsing a field's own type-spec
 // resets, so the record's own order is kept here.
-int recIsLsb, fieldIsInt, fieldIsNarrow, declWidth;
+int recIsLsb, fieldIsInt, fieldIsNarrow, declWidth, anonymous;
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
     if (SY != BEGINSY)
@@ -2802,7 +2839,13 @@ int recIsLsb, fieldIsInt, fieldIsNarrow, declWidth;
     cases1  =  cases;
     cases2  =  cases;
     while (has([IDENT, TYPESY, ENUMSY, STRUCTSY, UNIONSY, LSBSY], SY)) {
+        /* 'struct {' is an anonymous member; 'struct X' begins a type. */
+        anonymous  =  false;
         if (has([STRUCTSY, UNIONSY], SY)) {
+            while (skipSp());
+            anonymous  =  CH == '{';
+        }
+        if (anonymous) {
             nestedIsUnion  =  SY == UNIONSY;
             if (isUnion)
                 cases  =  cases1;
@@ -2939,7 +2982,28 @@ L12247:
     if (SY == IDENT)
         markTypeSym();
     if (SY == ENUMSY) {
+        tag  =  NULL;
+        tagName  =  0;
+        tagNext  =  true;
         inSymbol();
+        tagNext  =  false;
+        if (has([IDENT,TYPESY], SY)) {
+            tag  =  hashTravPtr;
+            tagName  =  curIdent;
+            tagBucket  =  bucket;
+            inSymbol();
+        }
+        if (tagName != 0 && SY != BEGINSY) {
+            /* enum E: the type its body made. */
+            if (tag == NULL) {
+                error(errNotAType);
+                curType  =  intType;
+            } else
+                curType  =  tag->typ;
+            goto L12460;
+        }
+        if (tag != NULL && tag->pck.p.offset == curFrameRegTemplate)
+            error(errIdentAlreadyDefined);
         checkSymAndRead(BEGINSY);
         span  =  0;
         nextEnum  =  0;
@@ -3019,6 +3083,8 @@ L12247:
                 curEnum  =  curEnum->list;
             }
         }
+        if (tagName != 0)
+            newTag(curType);
     } else if (charClass == MUL) {
         inSymbol();
         if (! has([IDENT,TYPESY], SY)) {
@@ -3094,6 +3160,32 @@ L12366:             error(errNotAType);
             // size = max member); the only difference from a struct is the
             // layout mode passed to parseRecordDecl.
             typeIsUnion  =  SY == UNIONSY;
+            tag  =  NULL;
+            tagNext  =  true;
+            inSymbol();
+            tagNext  =  false;
+            if (has([IDENT,TYPESY], SY)) {
+                /* A tag: without a body, the type it names, or a stand-in
+                   pointer until the body comes; with one, it is entered
+                   first, so that the body can point to itself. */
+                tagName  =  curIdent;
+                tagBucket  =  bucket;
+                tag  =  hashTravPtr;
+                inSymbol();
+                if (SY != BEGINSY) {
+                    if (tag == NULL)
+                        tag  =  newTag(standIn());
+                    curType  =  tag->typ;
+                    isForwardRef  =  curType.p.pk == kindPtr;
+                    goto L12460;
+                }
+                if (tag == NULL || tag->pck.p.offset != curFrameRegTemplate)
+                    tag  =  newTag(standIn());
+                else if (tag->typ.p.pk != kindPtr) {
+                    error(errIdentAlreadyDefined);
+                    tag  =  NULL;
+                }
+            }
             curType.rep = malloc(offsetof(types, szStruct));
             { register types *ty = (curType.rep);
                 ty->variants.rep  =  NULL;
@@ -3109,16 +3201,22 @@ L12366:             error(errNotAType);
                against each field's uptype in the lookField lexer case, so
                a premature snapshot here would silently defeat every
                "already a field of this record" duplicate check. */
+            outer121z  =  typ121z;   /* a record defined inside another's body */
             typ121z  =  curType;
             cases.size  =  0;
             cases.count  =  0;
             cases.runFree  =  0;
-            inSymbol();
             parseRecordDecl(&curType, true, typeIsUnion);
+            typ121z  =  outer121z;
+            if (tag != NULL) {
+                tag->typ.rep->base  =  curType;
+                tag->typ  =  curType;
+            }
         } else {
             error(errNotAType);
         }
     }
+L12460:
     tempType  =  curType;
     rangeCnt  =  0;
     while (SY == LBRACK) {
@@ -3511,7 +3609,7 @@ int hasFields;
     if (has([fnSIZEOF, fnOFFSETOF], stProcNo)) {
         lookupMode = lookUse;
         inSymbol();
-        if (SY == TYPESY) {
+        if (has([TYPESY, STRUCTSY, UNIONSY, ENUMSY], SY)) {
             /* A whole type name, declarator and all: sizeof(char *),
                sizeof(int[4]), offsetof(rec, f). */
             l5var2z = readTypeName();
@@ -3660,7 +3758,7 @@ int hasFields;
         break;
     case LPAREN:
         inSymbol();
-        if (SY == TYPESY) {
+        if (has([TYPESY, STRUCTSY, UNIONSY, ENUMSY], SY)) {
             /* '(' type-name ')' cast-expression.  int and float differ in
                representation, so a cast between the two converts, the way an
                assignment does; any other pair of types of the same size is a
@@ -5823,18 +5921,16 @@ void exitScope(int a) {
     // Everything else -- a '[]' or a parenthesized group on the declarator,
     // a ',', or a bare ';' -- is a variable.
     //
-    // Not just TYPESY -- a type-spec can also open with
-    // '__packed'/'struct'/'enum' (mirrors parseRecordDecl's own
-    // field-group loop condition), so those must be recognized as a
-    // declaration start too, or a leading '__packed int x;' would never
-    // be seen as one.
-    while (has([TYPESY, LSBSY, STRUCTSY, ENUMSY, EXTERNSY,
+    // Not just TYPESY -- a type-spec can also open with '__lsb', 'struct',
+    // 'union' or 'enum' (mirrors parseRecordDecl's own field-group loop
+    // condition), so those must be recognized as a declaration start too.
+    while (has([TYPESY, LSBSY, STRUCTSY, UNIONSY, ENUMSY, EXTERNSY,
                 STATICSY], SY)) {
         staticDecl  =  SY == STATICSY;
         if (staticDecl) {
             inSymbol();
             markTypeSym();
-            if (! has([TYPESY, LSBSY, STRUCTSY, ENUMSY], SY)) {
+            if (! has([TYPESY, LSBSY, STRUCTSY, UNIONSY, ENUMSY], SY)) {
                 error(errBadSymbol);
                 skip(skipToSet | [SEMICOLON]);
                 if (SY == SEMICOLON)
@@ -5847,7 +5943,7 @@ void exitScope(int a) {
         if (externDecl) {
             inSymbol();
             markTypeSym();
-            if (! has([TYPESY, LSBSY, STRUCTSY, ENUMSY], SY)) {
+            if (! has([TYPESY, LSBSY, STRUCTSY, UNIONSY, ENUMSY], SY)) {
                 error(errBadSymbol);
                 skip(skipToSet | [SEMICOLON]);
                 if (SY == SEMICOLON)
@@ -5863,6 +5959,13 @@ void exitScope(int a) {
            typedef path does the same for the same reason. */
         lookup2  =  lookupMode  =  lookDef;
         l2typ13z = parseTypeRef(skipToSet | [IDENT, LPAREN, COMMA, SEMICOLON]);
+        if (SY == SEMICOLON) {
+            /* 'struct X { ... };' declares the tag alone. */
+            lookup2  =  lookupMode  =  lookUse;
+            inSymbol();
+            markTypeSym();
+            continue;
+        }
         noExtentOk  =  true;
         parseOneDeclarator(&curDeclarator, l2typ13z, isForwardRef);
         lookup2  =  lookUse;

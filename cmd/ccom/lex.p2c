@@ -459,6 +459,12 @@ void lexer() {
         }
         isDefined  =  false;
         SY  =  IDENT;
+        /* A tag lives in the mirror bucket: no ordinary name can meet it
+           there, nor it one. */
+        if (tagNext) {
+            bucket  =  bucket ^ 0100;
+            lookupMode  =  lookUse;
+        }
         switch (lookupMode) {
         case lookDef:
             hashTravPtr  =  symHash[bucket];

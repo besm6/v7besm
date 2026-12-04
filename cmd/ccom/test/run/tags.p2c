@@ -1,0 +1,46 @@
+//
+// Tags are a namespace of their own: struct node, a typedef node and a
+// variable may share the name.  A tag in the body of its own struct points
+// to itself, one used before its body is a pointer the body completes, and
+// one in a routine hides an outer one of the same name.
+//
+struct node { int v; struct node *next; };
+typedef struct node node;
+struct pair *fwd;
+struct pair { int a, b; };
+struct pair pp;
+enum colour { red, green, blue };
+union word { int w; char b; };
+union word uw;
+enum colour c;
+node n1, n2;
+int X;
+typedef struct X { int x; struct X *self; } X1;
+struct X sx;
+
+int sumlist(struct node *p) {
+    int s;
+    s = 0;
+    while (p) { s += p->v; p = p->next; }
+    return s;
+}
+
+int inner() {
+    struct pair { int z; } local;
+    local.z = 8;
+    return local.z + sizeof(struct pair);
+}
+
+void main(int argc, char **argv) {
+    struct box { int q; } in;
+    n1.v = 3; n1.next = &n2; n2.v = 4; n2.next = (struct node *)0;
+    pp.a = 1; pp.b = 2; fwd = &pp;
+    c = blue;
+    in.q = 9;
+    X = 5;
+    sx.x = 7; sx.self = &sx;
+    printf("%d %d %d %d %d %d\n", sumlist(&n1), fwd->b, c, in.q, X, sx.self->x);
+    printf("%d %d %d\n", sizeof(struct pair), inner(), sizeof(struct pair));
+    uw.w = 0101 << 40;
+    printf("%c %d\n", uw.b, sizeof(union word));
+}

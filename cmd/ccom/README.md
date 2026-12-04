@@ -253,6 +253,24 @@ literal is still a `char` to `sizeof`, where C says `int`.
 The whole of it cost 325 words of image (20,111 to 20,436) and 320 of arena; the line buffer
 staying a word a character costs 107 more of each.
 
+### Tags
+
+A `struct`, `union` or `enum` tag is a name of its own kind, apart from the ordinary ones, and it
+costs no table: **a tag lives in `symHash`, in the mirror bucket** `bucketOf(id) ^ 0100`. With 128
+buckets the mirror never coincides with the bucket, so an ordinary lookup of `X` can never meet the
+tag `X`, nor the reverse, and the chains compare names anyway. The lexer looks a name up there when
+the parser has just read the keyword (`tagNext`), whatever mode it is in, so a tag inside a record
+body is not taken for a member. The entry is an ordinary `TYPEID`, so `struct X` then reads as a
+type name would, and a block's tags go with its scope like everything else in the table.
+
+`struct X {` enters the tag before the body, so the body can point to itself. Until the body is
+done, and for a `struct X *` written before any body, the tag names a stand-in pointer, which the
+declarator takes as it is (`isForwardRef`), as for a typedef used before its definition; the body
+sets the stand-in's base. A second body for a tag in the same scope is error 2. `struct X { ... };`
+declares the tag alone, and `sizeof` and casts take a tagged type.
+
+Tags cost 162 words of image (20,536 to 20,698), almost all of it the parsing; the table costs nothing.
+
 ### Bit fields
 
 **A width is all it takes to pack a member**; there is no `__packed`. A member packs, first fit into
@@ -279,8 +297,8 @@ of image.
 
 ## Does the compiler fit?
 
-`/usr/bin/ccom` is 20,536 words of 28,672, and its arena takes what is left: 7,040 words, of which
-compiling `work` needs 6,320, and that is the tightest thing about it. The two big files use the buffers
+`/usr/bin/ccom` is 20,698 words of 28,672, and its arena takes what is left: 6,912 words, of which
+compiling `work` needs 6,338, and that is the tightest thing about it. The two big files use the buffers
 stdio keeps for stdin and stdout (`lib/iobufs.c`), since nothing is left for malloc; a first version let
 it fail, and made a system call per character. A program of one's own starts with 6,733 of them free.
 Before the port I had estimated 28,297 in all, arena included.

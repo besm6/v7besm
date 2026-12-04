@@ -1,0 +1,6 @@
+// A tag has one body in a scope; a tag of the same name as a variable or a
+// typedef is no redefinition.
+struct t { int a; };
+int t;
+struct t { int b; };
+void main(int argc, char **argv) {}
