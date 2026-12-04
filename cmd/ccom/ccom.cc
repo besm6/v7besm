@@ -1230,6 +1230,8 @@ InternRec * internHead;
 int64_t symTabCnt;
 Entries entryPtTable;
 int64_t indexreg[16];
+// In a formal's value: a variadic routine's, addressed through r6.
+const int64_t VARFORMAL = 01000000;
 int64_t opToMode[48];
 int64_t InsnTemp[48];
 // The routine being flushed, [asmRtnStart, asmRtnEnd).  Only its first word gets
@@ -5501,6 +5503,14 @@ L10122:
                 insnList->disp = curIdRec->value();
                 insnList->st = stWORD;
                 insnList->addrmd = 18;
+                /* A variadic routine's own formal, through r6; another's,
+                   from a routine nested in it, is out of reach. */
+                if (curIdRec->pck.cl == VARID and insnList->disp >= VARFORMAL) {
+                    if (curIdRec->pck.offset != curFrameRegTemplate)
+                        error(10); /* errOuterVarFormal */
+                    insnList->payload.ii = indexreg[6];
+                    insnList->disp = insnList->disp - VARFORMAL;
+                }
                 if (curIdRec->pck.cl == ROUTINEID) {
                     insnList->disp = 3;
                     insnList->payload.ii = (insnList->payload.ii + frameRegTemplate);
@@ -6882,7 +6892,6 @@ bool isMain(IdentRecPtr rout)
 
 void parseDecls(int64_t l3arg1z)
 {
-    int64_t l3int1z;
     Word frame;
 
     IdentRecPtr &procName = programme::super.back()->procName;
@@ -6927,16 +6936,6 @@ void parseDecls(int64_t l3arg1z)
         form1Insn(0);
         if (curProcNesting == 2)
             form1Insn(KVTM+I1+074003);
-        if (has(procName->flags(), 23)) {
-            /* The words passed vary in number, so the named ones are copied
-               to where the declaration put them, with the address of the rest
-               in the marker's slot. */
-            for (l3int1z = 0; l3int1z < l3arg1z - 1; ++l3int1z)
-                form2Insn(KXTA + 030000000 + l3int1z,
-                          curFrameRegTemplate + KATX + l3int1z);
-            form2Insn(KMTJ + 030000000 + 14, KUTM+I14 + l3arg1z - 1);
-            form2Insn(KITA+14, curFrameRegTemplate + KATX + l3arg1z - 1);
-        }
         entryEnd = objHalfIdx;
     } break;
     } /* case */
@@ -9459,6 +9458,7 @@ initScalars::initScalars() :
     symType = UnsignedType; regResWord(toText("unsigned"));
     symType = CharType;     regResWord(toText("char"));
     symType = RealType;     regResWord(toText("float"));
+                            regResWord(toText("double"));
     symType = voidType;     regResWord(toText("void"));
 
     curIdRec = besm6_alloc_record<IdentRec>(
@@ -9603,7 +9603,6 @@ void parseParameters(SigPtr matchTo)
                     curIdRec->setSig(newSig);
                 else
                     lastSig->next = newSig;
-                l2int18z = l2int18z + typeSize(voidPtr);
                 curIdRec->flags() = curIdRec->flags() | Bits(23);
             }
             inSymbol();
@@ -9683,12 +9682,10 @@ void parseParameters(SigPtr matchTo)
     if (not matching) {
         /* The arguments stand just below the seven words the entry saves, at
            fixed offsets from the locals -- unless they vary in number: then
-           the entry copies them to the start of the locals. */
+           they are where r6 points, the first at 0, as in C. */
         ii = argWords(curIdRec->sig());
-        if (has(curIdRec->flags(), 23)) {
-            l2int18z = ii;
-        } else {
-            l2int18z = 0;
+        l2int18z = 0;
+        if (not has(curIdRec->flags(), 23)) {
             ii = -7 - (isMain(curIdRec) ? 3 : ii);
             for (newSig = curIdRec->sig(); newSig; newSig = newSig->next)
                 newSig->s1.poffset += ii;
@@ -9782,6 +9779,8 @@ void makeFormals()
         // Nothing chains the formals: the signature is the list.
         np->list() = NULL;
         np->value() = curSig->s1.poffset;
+        if (has(curIdRec->flags(), 23))
+            np->value() = np->value() + VARFORMAL;
         // An unnamed parameter takes its argument slot like any other.  It
         // never enters the symbol table, so the body has no way to name it.
         // besm6_alloc_record zero-fills and nidx == 0 reads back as NULL, so

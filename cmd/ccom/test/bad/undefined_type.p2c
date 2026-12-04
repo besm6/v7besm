@@ -3,7 +3,7 @@
 // the next may define it, as eptr's expr is.
 typedef expr *eptr;
 typedef struct { int v; eptr nxt; } expr;
-typedef double real;
+typedef quad real;
 real x;
 //
 void main(int argc, char **argv) { printf("%d\n", 1); }

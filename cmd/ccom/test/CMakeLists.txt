@@ -24,7 +24,9 @@ foreach(_c ${_cases})
     get_filename_component(_n ${_c} NAME_WE)
     string(REGEX REPLACE "\\.p2c$" "" _stem ${_c})
     add_test(NAME ccom_${_n}
-        COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/run1.sh
+        COMMAND ${CMAKE_COMMAND} -E env B6CPP=$<TARGET_FILE:b6cpp>
+                "B6CPPFLAGS=-I${CMAKE_SOURCE_DIR}/include -I${B6_STAGE_FREEINC_SRC}"
+                sh ${CMAKE_CURRENT_SOURCE_DIR}/run1.sh
                 $<TARGET_FILE:b6ccom> ${B6AS} ${B6LD} ${B6SIM}
                 ${CMAKE_BINARY_DIR}/lib/libc/crt0.o ${_support}
                 "${CMAKE_BINARY_DIR}/cmd/ccom/lib/libccom.a -L${CMAKE_BINARY_DIR}/lib/libc -lc ${B6RUNTIME_LIB}"

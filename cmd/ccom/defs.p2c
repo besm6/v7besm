@@ -120,6 +120,7 @@ const int ZERO =      040000000,
           SP =        074000000,      /* stack pointer, reg 15 */
 //
           halfWord  =  (1 << 24) - 1,
+          VARFORMAL = 01000000,   /* in a formal's value: a variadic routine's */
           all1 = ~0,
           extSymMask  =  043000000U,
           maxLineLen = 130,

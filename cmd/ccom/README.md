@@ -39,9 +39,12 @@ file-scope routine, because any may be reached from another module. r1..r5 are s
 which is what keeps a pinned base alive over a call. r6 holds the first argument from the entry on, which is how
 a variadic routine's entry reads its arguments; nothing else uses it, and r7 is never touched.
 
-A routine with `...` cannot have fixed negative offsets, so its entry copies the named arguments to
-the first locals and puts the address of the rest in the next one. Its body reaches the tail as
-`*(&last + 1)`, as in P2C. `main` is laid out for the three words `crt0.o` passes, whatever it
+A routine with `...` cannot have fixed negative offsets, so its arguments stay where they were passed
+and are addressed through r6, the first at 0, as `b6cc` has them: `&last + 1` is the first of the
+rest, and `<stdarg.h>` works as it stands (`test/run/stdarg.p2c`). Its formals carry a flag above the
+offset in their value, which `GETVAR` turns into r6. A routine nested in a variadic one finds its own
+arguments in r6, so it cannot reach the outer one's: error 10. P2C put the address of the rest in a
+slot past the last named argument instead, read as `*(&last + 1)`; that is gone. `main` is laid out for the three words `crt0.o` passes, whatever it
 declares, and a `void` one exits with 0.
 
 ## The text printer
@@ -276,7 +279,7 @@ of image.
 
 ## Does the compiler fit?
 
-`/usr/bin/ccom` is 20,539 words of 28,672, and its arena takes what is left: 7,040 words, of which
+`/usr/bin/ccom` is 20,536 words of 28,672, and its arena takes what is left: 7,040 words, of which
 compiling `work` needs 6,320, and that is the tightest thing about it. The two big files use the buffers
 stdio keeps for stdin and stdout (`lib/iobufs.c`), since nothing is left for malloc; a first version let
 it fail, and made a system call per character. A program of one's own starts with 6,733 of them free.

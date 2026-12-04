@@ -1,13 +1,13 @@
 //
-// A routine of one's own taking '...'.  The marker claims one argument slot,
-// holding a pointer to the first tail word, and the body reaches it as the
-// slot past the last named parameter.  No count is passed, so a routine that
-// needs one takes it as a named parameter, the way these do.
+// A routine of one's own taking '...'.  The arguments stay where they were
+// passed, so the first tail word is the one past the last named parameter, as
+// <stdarg.h>'s va_start has it.  No count is passed, so a routine that needs
+// one takes it as a named parameter, the way these do.
 //
 int sum(int n, ...) {
     int *ap;
     int i, t;
-    ap = *(int **)(&n + 1);
+    ap = (int *)&n + 1;
     t = 0;
     for (i = 0; i < n; i = i + 1)
         t = t + ap[i];
@@ -20,7 +20,7 @@ int sum(int n, ...) {
 int digits(int n, ...) {
     int *ap;
     int i, t;
-    ap = *(int **)(&n + 1);
+    ap = (int *)&n + 1;
     t = 0;
     for (i = 0; i < n; i = i + 1)
         t = t * 10 + ap[i];
@@ -32,7 +32,7 @@ int digits(int n, ...) {
 void pairs(int n, ...) {
     int *ap;
     int i;
-    ap = *(int **)(&n + 1);
+    ap = (int *)&n + 1;
     // The tag is what makes the empty case visible: a newline closes the
     // current line, and with none open it writes nothing at all.
     printf(" PAIRS%d", n);

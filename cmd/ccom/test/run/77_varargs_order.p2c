@@ -25,7 +25,7 @@ int plain(int a, int b, int c) {
 int vary(int n, ...) {
     int *ap;
     int i, t;
-    ap = *(int **)(&n + 1);
+    ap = (int *)&n + 1;
     t = 0;
     for (i = 0; i < n; i = i + 1)
         t = t * 10 + ap[i];
@@ -34,7 +34,7 @@ int vary(int n, ...) {
 //
 int vary2(int a, int b, ...) {
     int *ap;
-    ap = *(int **)(&b + 1);
+    ap = (int *)&b + 1;
     return a * 1000 + b * 100 + ap[0] * 10 + ap[1];
 }
 //

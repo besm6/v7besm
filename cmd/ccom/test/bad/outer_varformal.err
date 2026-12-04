@@ -1,0 +1,4 @@
+Error 10: Argument of an outer variadic routine 
+    4      int inner() { return n; }
+^^^^^                            0
+ IN 7 LINES 1 ERRORS

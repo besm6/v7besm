@@ -1,0 +1,7 @@
+// A variadic routine's arguments are where r6 points while it runs, so a
+// routine nested in it cannot reach them.
+int outer(int n, ...) {
+    int inner() { return n; }
+    return inner();
+}
+void main(int argc, char **argv) { printf("%d\n", outer(1, 2)); }

@@ -1,0 +1,45 @@
+//
+// <stdarg.h> as the C compiler has it: the arguments of a variadic routine
+// stay where they were passed, so va_start's &last + 1 is the first of the
+// rest.  Ints, a char pointer, a double, two named parameters, and a va_list
+// handed to another routine.
+//
+#include <stdarg.h>
+
+int vsum(int n, va_list ap) {
+    int s;
+    s = 0;
+    while (n-- > 0)
+        s += va_arg(ap, int);
+    return s;
+}
+
+int sum(int n, ...) {
+    va_list ap;
+    int s;
+    va_start(ap, n);
+    s = vsum(n, ap);
+    va_end(ap);
+    return s;
+}
+
+void show(char *tag, int n, ...) {
+    va_list ap;
+    char *s;
+    double d;
+    va_start(ap, n);
+    printf("%s %d", tag, n);
+    while (n-- > 0) {
+        s = va_arg(ap, char *);
+        d = va_arg(ap, double);
+        printf(" %s=%.2f", s, d);
+    }
+    va_end(ap);
+    printf("\n");
+}
+
+void main(int argc, char **argv) {
+    printf("%d %d %d\n", sum(0), sum(1, 5), sum(4, 1, 2, 3, 4));
+    show("none", 0);
+    show("two", 2, "pi", 3.14159, "e", 2.71828);
+}
