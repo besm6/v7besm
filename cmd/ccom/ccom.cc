@@ -1558,133 +1558,17 @@ std::vector<programme *> programme::super;
 
 const char *progname;
 
-/* The host mirror of the runtime's PASMITXT table, which lives in
-   build-ccom.dub -- see that file for the numbering.  Every error number the
-   compiler can raise has a case here; anything left over falls through to
-   "Dunno", which now means a genuinely unknown number rather than a gap in the
-   table.  Errors 200 and up never reach this function: printErrMsg reports
-   them as internal errors.  */
+/* The text of each error, and of each symbol 88 past the last: ccom.err, which
+   ccom reads from /usr/lib at run time, compiled in.  Errors 200 and up never
+   reach this function: printErrMsg reports them as internal errors.  */
 const char * pasmitxt(int64_t errNo)
 {
-    switch (errNo) {
-    case errBooleanNeeded: return "Boolean required";
-    case 1: return "No comma nor semicolon";
-    case errIdentAlreadyDefined: return "Identifier already defined";
-    case errNoIdent: return "Missing identifier";
-    case errNotAType: return "Not a type";
-    case 5: return "Simple type required";
-    case errNoConstant: return "Missing constant";
-    case errConstOfOtherTypeNeeded: return "Constant of other type required";
-    case 8: return "Missing index type";
-    case errTypeMustNotBeFile: return "Type must not be a file type";
-    case errNotDefined: return "Unknown identifier";
-    case errBadSymbol: return "Bad symbol";
-    case 13: return "Variable is not a pointer";
-    case 14: return "Expression is not of integer type";
-    case 16: return "Label not defined in block";
-    case 17: return "Label already defined in line";
-    case 18: return "Label not defined";
-    case errNeedOtherTypesOfOperands: return "Other types of operands required";
-    case errWrongVarTypeBefore: return "Illegal type of variable preceding";
-    case 23: return "Type ID instead of a variable";
-    case 24: return "Expression in set constructor of incompatible type";
-    case 25: return "Expression is not a discriminant of scalar type";
-    case 27: return "Variable needed before expression";
-    case errUsingVarAfterIndexingPackedArray: return "Using a variable after indexing packed array";
-    case 29: return "Index out of bounds";
-    case 33: return "Illegal types for assignment";
-    case 34: return "Type does not fit the file element type";
-    case 35: return "2nd write spec is only for real";
-    case 36: return "Too few parameters";
-    case 37: return "Missing INPUT file in program header";
-    case errTooManyArguments: return "Too many parameters";
-    case 39: return "Argument kind mismatch in call";
-    case 40: return "Argument type mismatch in call";
-    case errNoCommaOrParenOrTooFewArgs: return "No comma or parenthesis, or too few args";
-    case 42: return "Missing parameter list";
-    case errNumberTooLarge: return "Number too large";
-    case 44: return "Incorrect usage of a standard procedure or a function";
-    case 45: return "Missing open parenthesis for a standard procedure";
-    case errVarTooComplex: return "Too complex variable";
-    case 49: return "Too many instructions in a block";
-    case 50: return "Symbol table overflow";
-    case 51: return "Long symbol overflow";
-    case errEOFEncountered: return "EOF encountered";
-    case 54: return "Error in pseudo-comment";
-    case 55: return "More than 16 digits in a number";
-    case 56: return "No mantissa after the dot";
-    case 57: return "No exponent after E";
-    case 58: return "Exponent above 18";
-    case 59: return "EOLN true within a line";
-    case errFirstDigitInCharLiteralGreaterThan3: return "First digit of a char literal is above 3";
-    case 61: return "Empty string";
-    case 62: return "Integer needed";
-    case 63: return "Bad base type for set";
-    case 64: return "Error in range type definition";
-    case 68: return "Using a procedure in an expression";
-    case 69: return "Minus applies to neither real nor integer";
-    case 71: return "Register pointer is not a pointer to a struct";
-    case 73: return "Two equal case labels";
-    case 74: return "Different types of case labels and expression";
-    case 77: return "Missing OUTPUT file in program header";
-    case 78: return "Predefined identifier used as a pointer";
-    case 79: return "Unknown identifier in type definition";
-    case 80: return "External file not defined";
-    case 81: return "Procedure nesting is too deep";
-    case 82: return "Previous declaration was not a forward declaration";
-    case 83: return "Redefinition of a predefined identifier";
-    case 84: return "Error in declarations";
-    case 85: return "Routines left undefined";
-    case 86: return "Required token not found: ";
-    case 87: return "Too many procedure entry points";
-    /* Token names for "Required token not found" errors.  requiredSymErr(sym)
-       reports error(sym + 88), so these labels are spelled `SYM + 88` and track
-       the Symbol enum by construction -- they were once hard-coded to the
-       pre-compaction values and had silently drifted onto their neighbours.
-       The list runs IDENT..STATICSY, i.e. the whole enum bar NOSY, because
-       checkSymAndRead takes any symbol.  Keep the names identical to the
-       runtime's, so the two compilers report a missing token the same way. */
-    case IDENT + 88:     return "IDENTIFIER";
-    case INTCONST + 88:  return "INT CONST";
-    case REALCONST + 88: return "REAL CONST";
-    case CHARCONST + 88: return "CHAR CONST";
-    case STRINGSY + 88:  return "STRING CONST";
-    case LPAREN + 88:    return "LEFT PAREN";
-    case LBRACK + 88:    return "LEFT BRACK";
-    case EXPROP + 88:    return "EXPR OP";
-    case RPAREN + 88:    return "RIGHT PAREN";
-    case RBRACK + 88:    return "RIGHT BRACK";
-    case COMMA + 88:     return "COMMA";
-    case SEMICOLON + 88: return "SEMICOLON";
-    case PERIOD + 88:    return "PERIOD";
-    case ARROW + 88:     return "ARROW";
-    case COLON + 88:     return "COLON";
-    case BECOMES + 88:   return "ASSIGN";
-    case BEGINSY + 88:   return "BEGIN";
-    case ENDSY + 88:     return "END";
-    case TYPESY + 88:    return "TYPE NAME";
-    case CONSTSY + 88:   return "CONST";
-    case TYPEDEFSY + 88: return "TYPEDEF";
-    case ENUMSY + 88:    return "ENUM";
-    case PACKEDSY + 88:  return "PACKED";
-    case STRUCTSY + 88:  return "STRUCT";
-    case IFSY + 88:      return "IF";
-    case SWITCHSY + 88:  return "SWITCH";
-    case WHILESY + 88:   return "WHILE";
-    case FORSY + 88:     return "FOR";
-    case GOTOSY + 88:    return "GOTO";
-    case ELSESY + 88:    return "ELSE";
-    case DOSY + 88:      return "DO";
-    case EXTERNSY + 88:  return "EXTERN";
-    case BREAKSY + 88:   return "BREAK";
-    case CONTSY + 88:    return "CONTINUE";
-    case CASESY + 88:    return "CASE";
-    case DEFAULTSY + 88: return "DEFAULT";
-    case UNIONSY + 88:   return "UNION";
-    case RETURNSY + 88:  return "RETURN";
-    case STATICSY + 88:  return "STATIC";
-    case ELLIPSIS + 88:  return "ELLIPSIS";
-    }
+    static const struct { int no; const char *text; } texts[] = {
+#include "errtext.inc"
+    };
+    for (const auto &t : texts)
+        if (t.no == errNo)
+            return t.text;
     return "Dunno";
 }
 

@@ -64,7 +64,7 @@ cannot guard, and both bind in practice: **no struct may exceed 4,096 words** (a
 stack**, where a long function costs 1.5–2 words per source line before any array.
 `cmd/README.md` §6 is the account.
 
-**The root image has 867 free blocks of 2000**, the `/usr` pack 1,137 and the test pack 1,686.
+**The root image has 867 free blocks of 2000**, the `/usr` pack 1,136 and the test pack 1,686.
 **Take the number from a build** — `b6fsutil` prints it on every image — rather than from this
 sentence, which has drifted before. Which disk you are spending depends on the `DEST`: a
 `usr/…` path costs the `/usr` pack, everything else the root. Budget more than the program: a directory it needs is a
@@ -80,7 +80,8 @@ guard where `b6_prog()` does not yet exist. Size profiles are keyed on the `besm
 predefines (`cmd/cpp/defs.h`, `cmd/as/as.h`, `cmd/ld/intern.h`, `cmd/yacc/dextern.h`,
 `cmd/lex/ldefs.h`). **Native `cc` cannot compile C** — `b6parse`, `b6lower`, `b6codegen` cannot
 be built for the target — and says so. `yacc` and `lex` each stage a data file too,
-`/usr/lib/yaccpar` and `/usr/lib/lex/ncform`, and neither will run without its own. Where a
+`/usr/lib/yaccpar` and `/usr/lib/lex/ncform`, and neither will run without its own; `ccom`'s
+`/usr/lib/ccom.err` holds its error texts (`B6CCOMERR` under `b6sim`). Where a
 profile cuts a table that is `calloc`'d rather than declared — `lex`'s are — **`rootfs_<x>_size`
 sees none of it**, and the program links, passes every check and dies in `malloc`.
 

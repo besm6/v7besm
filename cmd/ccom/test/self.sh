@@ -11,6 +11,7 @@ dir=
 [ "$1" = -k ] && { dir=$(cd "$2" && pwd); shift 2; }
 [ -z "$dir" ] && { dir=$(mktemp -d) || exit 2; trap 'rm -rf "$dir"' EXIT; }
 b=$root/build/cmd
+export B6CCOMERR=$root/cmd/ccom/ccom.err
 sh "$root/cmd/ccom/native.sh" "$root/build" "$dir" || exit 1
 set -- "$dir/lex.p2c" "$dir/out.p2c" "$dir/expr.p2c" "$dir/work.p2c" "$dir/workmain.p2c" "$@"
 bad=0

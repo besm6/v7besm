@@ -115,12 +115,21 @@ is not mistaken for one in the code generator.
 - **`mul.s`**: `c$mi` is called straight after `a*x`, with the high half of the product in A.
 - **`arena.c`**: `malloc(words)`, `setup()`, `rollup()`, `talloc()`. It is one fixed block, because
   `rollup()` needs it contiguous and stdio moves the break as well. `ccarena` is its size.
+- **`errline.c`**: the text of an error, from `/usr/lib/ccom.err`; below.
 
 ## Messages
 
 There is no listing, as with any Unix C compiler: only the lines with errors are printed, each with
 its number and the marks under it. `/*=l1*/` is still read, since P2C sources carry it, and ignored.
 `-V` reports the arena peak. `work.p2c` is to lose its listing when it is ported.
+
+**The texts are on disk**, a line `n text` each in `ccom.err`, staged as `/usr/lib/ccom.err` on the
+`/usr` pack, where it takes one block. `ccom` reads the file when it reports an error, a line at a time
+through a buffer of 132 bytes, with `read(2)`: a stream would have cost more code. It was a table of
+454 words in the image; moving it bought 272, the reader taking the rest, and the arena grew by 256.
+Without the file every message is `Dunno`. Under `b6sim`, where `/usr/lib` is the build machine's,
+`B6CCOMERR` names the file. `b6ccom` compiles the same file in (`errtext.sh`), so the two cannot
+disagree, and `test/simh.sh` makes an error inside Unix to see the text arrive.
 
 ## The format of `char *`
 
@@ -198,10 +207,10 @@ Left out:
 
 ## Does the compiler fit?
 
-`/usr/bin/ccom` is 20,392 words of 28,672, and its arena takes what is left: 7,232 words, of which
+`/usr/bin/ccom` is 20,120 words of 28,672, and its arena takes what is left: 7,488 words, of which
 compiling `work` needs 6,265, and that is the tightest thing about it. The two big files use the buffers
 stdio keeps for stdin and stdout (`lib/iobufs.c`), since nothing is left for malloc; a first version let
-it fail, and made a system call per character. A program of one's own starts with 6,925 of them free.
+it fail, and made a system call per character. A program of one's own starts with 7,181 of them free.
 Before the port I had estimated 28,297 in all, arena included.
 
 **What a header costs** (`test/hdrcost.sh`). A routine declared takes 8 words of arena and each parameter
@@ -209,15 +218,15 @@ Before the port I had estimated 28,297 in all, arena included.
 routines with 113 parameters and the `FILE` typedef, takes 885 words; `<string.h>` 352; `<math.h>` 449.
 `<stdlib.h>`, `<ctype.h>` and `<unistd.h>` do not get through yet, and by the count of their
 prototypes come to about 1,300 together, so the usual five take some 2,500 and leave a program about
-4,400. `<curses.h>`, 112 routines, would take 1,500 on its own. Every word stage 6 adds to the image
+4,700. `<curses.h>`, 112 routines, would take 1,500 on its own. Every word stage 6 adds to the image
 comes off the same arena. These are the headers as `b6cc` has them; the native compiler gets its own
 `<stdio.h>`, which can leave out what few programs call. Leaving parameters unnamed saves nothing,
 since an unnamed one still gets a record; keeping only their types would save about a third.
 
 What bought room: the literal table is a hash emptied after each routine, 256 words for 1,000; symbols
 are found through a hash of 128; long names moved into the symbol table, 180 words; the pool and the
-initialized data are written out as they are read. The levers left are the symbol table (833 words), the
-error texts (550) and hoisting routines out of `programme`.
+initialized data are written out as they are read. The error texts went to disk, 272 words. The levers left
+are the symbol table (833 words) and hoisting routines out of `programme`.
 
 The stack, a separate 4,096 words, reaches 2,075 while compiling `work` (`test/stack.sh`), and about the
 same for twenty nested parentheses. `test/frames.py` lists the frames and the recursive cycles.

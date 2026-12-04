@@ -398,6 +398,7 @@ set(USRFS_FILES
     ${B6_ROOTFS}/usr/lib/units
     ${B6_ROOTFS}/usr/lib/crontab
     ${B6_ROOTFS}/usr/lib/yaccpar
+    ${B6_ROOTFS}/usr/lib/ccom.err
     ${B6_ROOTFS}/usr/lib/lex/ncform
     ${B6_ROOTFS}/usr/bin/cpp
     ${B6_ROOTFS}/usr/bin/as

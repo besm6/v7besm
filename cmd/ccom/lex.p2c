@@ -48,131 +48,15 @@ void error(int errno);
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 //              Messages                  %
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-// The text of each error, after its number plus one.  Each string starts a
-// word, so the next begins at the sixth character after the last word's first.
-static __packed char errTexts[] = {
-    "\001Boolean required",
-    "\002No comma nor semicolon",
-    "\003Identifier already defined",
-    "\004Missing identifier",
-    "\005Not a type",
-    "\006Simple type required",
-    "\007Missing constant",
-    "\010Constant of other type required",
-    "\011Missing index type",
-    "\012Type must not be a file type",
-    "\014Unknown identifier",
-    "\015Bad symbol",
-    "\016Variable is not a pointer",
-    "\017Expression is not of integer type",
-    "\021Label not defined in block",
-    "\022Label already defined in line",
-    "\023Label not defined",
-    "\026Other types of operands required",
-    "\027Illegal type of variable preceding",
-    "\030Type ID instead of a variable",
-    "\031Expression in set constructor of incompatible type",
-    "\032Expression is not a discriminant of scalar type",
-    "\034Variable needed before expression",
-    "\035Using a variable after indexing packed array",
-    "\036Index out of bounds",
-    "\042Illegal types for assignment",
-    "\043Type does not fit the file element type",
-    "\0442nd write spec is only for real",
-    "\045Too few parameters",
-    "\046Missing INPUT file in program header",
-    "\047Too many parameters",
-    "\050Argument kind mismatch in call",
-    "\051Argument type mismatch in call",
-    "\052No comma or parenthesis, or too few args",
-    "\053Missing parameter list",
-    "\054Number too large",
-    "\055Incorrect usage of a standard procedure or a function",
-    "\056Missing open parenthesis for a standard procedure",
-    "\061Too complex variable",
-    "\062Too many instructions in a block",
-    "\063Symbol table overflow",
-    "\064Long symbol overflow",
-    "\065EOF encountered",
-    "\067Error in pseudo-comment",
-    "\070More than 16 digits in a number",
-    "\071No mantissa after the dot",
-    "\072No exponent after E",
-    "\073Exponent above 18",
-    "\074EOLN true within a line",
-    "\075First digit of a char literal is above 3",
-    "\076Empty string",
-    "\077Integer needed",
-    "\100Bad base type for set",
-    "\101Error in range type definition",
-    "\105Using a procedure in an expression",
-    "\106Minus applies to neither real nor integer",
-    "\110Register pointer is not a pointer to a struct",
-    "\112Two equal case labels",
-    "\113Different types of case labels and expression",
-    "\116Missing OUTPUT file in program header",
-    "\117Predefined identifier used as a pointer",
-    "\120Unknown identifier in type definition",
-    "\121External file not defined",
-    "\122Procedure nesting is too deep",
-    "\123Previous declaration was not a forward declaration",
-    "\124Redefinition of a predefined identifier",
-    "\125Error in declarations",
-    "\126Routines left undefined",
-    "\127Required token not found: ",
-    "\130Too many procedure entry points",
-    "\131IDENTIFIER",
-    "\132INT CONST",
-    "\133REAL CONST",
-    "\134CHAR CONST",
-    "\135STRING CONST",
-    "\136LEFT PAREN",
-    "\137LEFT BRACK",
-    "\140EXPR OP",
-    "\141RIGHT PAREN",
-    "\142RIGHT BRACK",
-    "\143COMMA",
-    "\144SEMICOLON",
-    "\145PERIOD",
-    "\146ARROW",
-    "\147COLON",
-    "\150ASSIGN",
-    "\151BEGIN",
-    "\152END",
-    "\153TYPE NAME",
-    "\154CONST",
-    "\155TYPEDEF",
-    "\156ENUM",
-    "\157PACKED",
-    "\160STRUCT",
-    "\161IF",
-    "\162SWITCH",
-    "\163WHILE",
-    "\164FOR",
-    "\165GOTO",
-    "\166ELSE",
-    "\167DO",
-    "\170EXTERN",
-    "\171BREAK",
-    "\172CONTINUE",
-    "\173CASE",
-    "\174DEFAULT",
-    "\175UNION",
-    "\176RETURN",
-    "\177STATIC",
-    "\200ELLIPSIS" };
+// The text of each error, and of each symbol 88 past the last, is a line of
+// /usr/lib/ccom.err: lib/errline.c reads it.
+char *errline(int n) assembler;
 //
 char *errText(int errno) {
-char *p, *end;
-    p  =  errTexts;
-    end  =  p + sizeof(errTexts) * 6;
-    while (p < end) {
-        if (*p == errno + 1)
-            return p + 1;
-        while (p[5])
-            p += 6;
-        p += 6;
-    }
+char *p;
+    p  =  errline(errno);
+    if (p)
+        return p;
     return "Dunno";
 } /* errText */
 //

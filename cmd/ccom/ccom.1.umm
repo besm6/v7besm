@@ -28,6 +28,7 @@ called by it. The language is not C:
 
 | /usr/bin/ccom
 | /lib/libccom.a - routines the compiled code calls, to be linked before libc.a
+| /usr/lib/ccom.err - the text of each error message
 
 ## SEE ALSO
 

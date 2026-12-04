@@ -21,10 +21,13 @@ void main(int argc, char **argv) {
     printf("%s: %d letters, fib(15) = %d, pi = %.4f\n", argv[0], p - argv[0], fib(15), 3.14159);
 }
 EOF
+# An error, whose text ccom reads from /usr/lib/ccom.err.
+echo 'void main(int argc, char **argv) { undef = 1; }' >bad.p2c
 cat >run <<EOF
 PATH=/bin:/usr/bin:.; export PATH
 cd /mnt
 cc -o hello hello.p2c && ./hello
+ccom bad.p2c t.s | grep Error
 for i in $units; do
     if ccom \$i.p2c t.s; then
         if cmp t.s \$i.s; then echo same \$i; else echo DIFFERS \$i; fi
@@ -35,7 +38,7 @@ EOF
 {
     echo default; echo owner 0; echo group 0; echo dirmode 0755; echo filemode 0644
     echo dir /lost+found
-    for f in hello.p2c run $(for u in $units; do echo $u.p2c $u.s; done); do
+    for f in hello.p2c bad.p2c run $(for u in $units; do echo $u.p2c $u.s; done); do
         printf 'file /%s\nsource %s\nmode 0644\n' $f $f
     done
 } >manifest

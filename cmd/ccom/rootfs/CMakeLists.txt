@@ -31,6 +31,16 @@ add_test(NAME rootfs_ccom_size
     COMMAND sh ${B6_SCRIPTS_DIR}/check-size.sh ${B6SIZE} ${B6NM} ${_out} 28672 32767)
 set_tests_properties(rootfs_ccom_size PROPERTIES LABELS rootfs)
 
+# /usr/lib/ccom.err, the error texts, which ccom reads when it reports one.  A
+# build step, as yacc's skeleton is, so that `rm -rf build/rootfs' restores it.
+add_custom_command(OUTPUT ${B6_ROOTFS}/usr/lib/ccom.err
+    COMMAND ${CMAKE_COMMAND} -E make_directory ${B6_ROOTFS}/usr/lib
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${_src}/ccom.err ${B6_ROOTFS}/usr/lib/ccom.err
+    DEPENDS ${_src}/ccom.err
+    COMMENT "stage usr/lib/ccom.err" VERBATIM)
+add_custom_target(rootfs_ccomerr ALL DEPENDS ${B6_ROOTFS}/usr/lib/ccom.err)
+add_dependencies(b6prog_ccom rootfs_ccomerr)
+
 # The fixpoint: under b6sim it writes what b6ccom writes, of its own units and of
 # every other test.
 add_test(NAME ccom_self

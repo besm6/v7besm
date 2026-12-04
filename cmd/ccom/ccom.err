@@ -1,0 +1,110 @@
+0 Boolean required
+1 No comma nor semicolon
+2 Identifier already defined
+3 Missing identifier
+4 Not a type
+5 Simple type required
+6 Missing constant
+7 Constant of other type required
+8 Missing index type
+9 Type must not be a file type
+11 Unknown identifier
+12 Bad symbol
+13 Variable is not a pointer
+14 Expression is not of integer type
+16 Label not defined in block
+17 Label already defined in line
+18 Label not defined
+21 Other types of operands required
+22 Illegal type of variable preceding
+23 Type ID instead of a variable
+24 Expression in set constructor of incompatible type
+25 Expression is not a discriminant of scalar type
+27 Variable needed before expression
+28 Using a variable after indexing packed array
+29 Index out of bounds
+33 Illegal types for assignment
+34 Type does not fit the file element type
+35 2nd write spec is only for real
+36 Too few parameters
+37 Missing INPUT file in program header
+38 Too many parameters
+39 Argument kind mismatch in call
+40 Argument type mismatch in call
+41 No comma or parenthesis, or too few args
+42 Missing parameter list
+43 Number too large
+44 Incorrect usage of a standard procedure or a function
+45 Missing open parenthesis for a standard procedure
+48 Too complex variable
+49 Too many instructions in a block
+50 Symbol table overflow
+51 Long symbol overflow
+52 EOF encountered
+54 Error in pseudo-comment
+55 More than 16 digits in a number
+56 No mantissa after the dot
+57 No exponent after E
+58 Exponent above 18
+59 EOLN true within a line
+60 First digit of a char literal is above 3
+61 Empty string
+62 Integer needed
+63 Bad base type for set
+64 Error in range type definition
+68 Using a procedure in an expression
+69 Minus applies to neither real nor integer
+71 Register pointer is not a pointer to a struct
+73 Two equal case labels
+74 Different types of case labels and expression
+77 Missing OUTPUT file in program header
+78 Predefined identifier used as a pointer
+79 Unknown identifier in type definition
+80 External file not defined
+81 Procedure nesting is too deep
+82 Previous declaration was not a forward declaration
+83 Redefinition of a predefined identifier
+84 Error in declarations
+85 Routines left undefined
+86 Required token not found: 
+87 Too many procedure entry points
+88 IDENTIFIER
+89 INT CONST
+90 REAL CONST
+91 CHAR CONST
+92 STRING CONST
+93 LEFT PAREN
+94 LEFT BRACK
+95 EXPR OP
+96 RIGHT PAREN
+97 RIGHT BRACK
+98 COMMA
+99 SEMICOLON
+100 PERIOD
+101 ARROW
+102 COLON
+103 ASSIGN
+104 BEGIN
+105 END
+106 TYPE NAME
+107 CONST
+108 TYPEDEF
+109 ENUM
+110 PACKED
+111 STRUCT
+112 IF
+113 SWITCH
+114 WHILE
+115 FOR
+116 GOTO
+117 ELSE
+118 DO
+119 EXTERN
+120 BREAK
+121 CONTINUE
+122 CASE
+123 DEFAULT
+124 UNION
+125 RETURN
+126 STATIC
+127 ELLIPSIS

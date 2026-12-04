@@ -45,7 +45,8 @@
 // B6YACCPAR and B6LEXFORM are the same hazard again, for /usr/bin/yacc and
 // /usr/bin/lex: each copies a skeleton from an absolute path of the IMAGE's --
 // /usr/lib/yaccpar, /usr/lib/lex/ncform -- which under b6sim is the build machine's.
-// The rootfs_yacc_*/rootfs_lex_* agreement tests are what need them.
+// The rootfs_yacc_*/rootfs_lex_* agreement tests are what need them.  B6CCOMERR is
+// /usr/bin/ccom's, for its error texts in /usr/lib/ccom.err; ccom_self needs it.
 //
 // LINES and COLUMNS are the screen size: this kernel has no TIOCGWINSZ, so they are the only
 // channel more(1), novi(1) and manview(1) have for it.
@@ -55,7 +56,7 @@ static const char *const ENV_WHITELIST[] = {
     "MAKEFLAGS", "LINES",   "COLUMNS",
     "B6CPP", "B6PARSE", "B6LOWER",  "B6CODEGEN", "B6AS",  "B6LD",
     "B6CCOM",
-    "B6YACCPAR", "B6LEXFORM",
+    "B6YACCPAR", "B6LEXFORM", "B6CCOMERR",
 };
 
 //

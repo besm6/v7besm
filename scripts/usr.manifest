@@ -1253,6 +1253,10 @@ file /lib/yaccpar       # yacc parser skeleton
 source ../../rootfs/usr/lib/yaccpar
 mode 0644
 
+file /lib/ccom.err      # ccom's error texts
+source ../../rootfs/usr/lib/ccom.err
+mode 0644
+
 dir /lib/lex
 
 file /lib/lex/ncform    # lex scanner skeleton
