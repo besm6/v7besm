@@ -1976,6 +1976,8 @@ L10122:         insnList->tail->mode  =  insnMode;
         { register insnltyp *il = insnList;
             il->ilm  =  ilRVAL;
             il->regsused |= E48;
+            /* The address of a packed member is its word's, a whole word. */
+            il->st  =  stWORD;
         }
     } else if (curOP == ALNUM || curOP == INDCALL)
         genEntry();
@@ -3773,6 +3775,7 @@ L14567:         ;
 void parseUnaryExpression() {
 operator oper;
 eptr leftExpr;
+int bit;
     oper = NOOP;
     if (has([PLUSOP, MINUSOP, BITNEGOP, NOTOP, MUL, SETAND, INCROP, DECROP],
             charClass)) {
@@ -3854,6 +3857,16 @@ eptr leftExpr;
                 curExpr = mkByteAdd(
                     mkFat(mkRef(curExpr->expr1, intType), charPtrType, false),
                     leftExpr);
+            } else if ((arg1Type == charType) && (curExpr->op == GETFIELD) &&
+                       curExpr->id2->fpk.p.pckfield) {
+                /* A packed char member: its byte of the word it shares.  One
+                   of a bit-field record that is not on a byte has none. */
+                bit  =  40 - curExpr->id2->fpk.p.shift;
+                if ((bit % 8 != 0) || (bit < 0))
+                    error(27); /* errExpressionWhereVariableExpected */
+                curExpr = mkByteAdd(
+                    mkFat(mkRef(curExpr, intType), charPtrType, false),
+                    mkIntLit(bit / 8));
             } else if (arg1Type == charType) {
                 /* A char with a word to itself sits in its last byte. */
                 curExpr = mkFat(mkRef(curExpr, intType), charPtrType, true);
