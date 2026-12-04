@@ -219,8 +219,8 @@ Left out:
 `layout.c` check it across the boundary, C filling what P2C reads and back, char pointers to the
 parts that begin mid-word included.
 
-- **A `char` array is packed**, six to a word, whether it says `__packed` or not; an `int` array is
-  what takes the place of a character a word. The lexer's line buffer is one: it is read a
+- **A `char` array is packed**, six to a word; an `int` array is what takes the place of a
+  character a word. The lexer's line buffer is one: it is read a
   character at a time, and a packed one would cost a helper call for each.
 - **`char` members share words**, in order and from the top byte down: a `char` takes the next byte
   of the word the `char`s just before it began, and **an array of `char`s goes on from there**, so
@@ -247,16 +247,37 @@ say where in a shared word a `char` goes; until initializers learn the members, 
 C's (step 6.4), one of chars that share words is error 54 rather than a wrong value. A one-character
 literal is still a `char` to `sizeof`, where C says `int`.
 
-Bit fields are packed, first fit into as few words as will hold them; a run of `char`s before the
-first one does not join them.
-
 The whole of it cost 325 words of image (20,111 to 20,436) and 320 of arena; the line buffer
 staying a word a character costs 107 more of each.
 
+### Bit fields
+
+**A width is all it takes to pack a member**; there is no `__packed`. A member packs, first fit into
+as few words as will hold the record's bit fields, when it says `name:N` or has a narrow integer type
+(`int:N`, or a typedef of one such as `textchar`). An integer given a width takes the type `int:N`,
+1 to 40 bits. A pointer, an enum, a `char` or a record may be given one too, and keeps its own type: the
+width may not be less than the type needs, which is 15 for a word pointer and the whole word for a
+`char *`, a byte index that does not fit in less. That is how the compiler's own records say
+`typptr rep:15; kind pk:3;`. Bit fields and the byte run of `char`s never share a word, so a `char`
+with no width is a byte of the run and one with `:8` a bit field. In a word of bit fields alone the
+record's own width is what they use, and that is what lets it pack into another's, as a member with a
+width or as the element of an array.
+
+**An array packs** when its element is a `char`, a narrow integer, or a record narrower than half a
+word, several to a word; anything wider takes a word an element. The compiler's object buffer is
+`int:24 halves[2050]`, two to a word.
+
+**`__lsb struct`** fills each word from bit 0 up, where a plain `struct` fills it from the top. A
+member's own order does not leak into the record containing it. The compiler's records are all
+`__lsb`, so a pointer put first sits in the low 15 bits and is used as it is loaded.
+
+Dropping `__packed` for this left the compiler's own layout bit for bit what it was and saved 4 words
+of image.
+
 ## Does the compiler fit?
 
-`/usr/bin/ccom` is 20,543 words of 28,672, and its arena takes what is left: 7,040 words, of which
-compiling `work` needs 6,323, and that is the tightest thing about it. The two big files use the buffers
+`/usr/bin/ccom` is 20,539 words of 28,672, and its arena takes what is left: 7,040 words, of which
+compiling `work` needs 6,320, and that is the tightest thing about it. The two big files use the buffers
 stdio keeps for stdin and stdout (`lib/iobufs.c`), since nothing is left for malloc; a first version let
 it fail, and made a system call per character. A program of one's own starts with 6,733 of them free.
 Before the port I had estimated 28,297 in all, arena included.
