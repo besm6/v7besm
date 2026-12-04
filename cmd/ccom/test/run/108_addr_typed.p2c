@@ -6,10 +6,8 @@
 // from an address as it does from a pointer variable.
 //
 // A char lvalue keeps its own rule, a 'char *' being a byte index into flat
-// memory: an element of a packed char array, six bytes to a word, is the
-// array's word address times six plus the index, while an unpacked array's
-// element has a word to itself and
-// its value sits in the rightmost byte.
+// memory: an element of a char array, six bytes to a word whether the array
+// says __packed or not, is the array's word address times six plus the index.
 //
 typedef struct { int a, b, c; } w3;
 //
@@ -79,5 +77,5 @@ void main(int argc, char **argv) {
     for (i = 0; i <= 5; i = i + 1)
         un[i]  =  (char)(80 + i);
     cp  =  &un[2];
-    printf(" UNPK  %c%c%4d\n", *cp, cp[6], (int)cp[1]);
+    printf(" PLAIN %c%c%4d\n", *cp, cp[1], (int)cp[3]);
 }

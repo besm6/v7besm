@@ -5,11 +5,12 @@ file(GLOB KHDRS ${KINC}/*.h ${KINC}/sys/*.h)
 
 b6_obj(_o1 ${CMAKE_CURRENT_SOURCE_DIR}/support.c)
 b6_obj(_o2 ${CMAKE_CURRENT_SOURCE_DIR}/mixed.c)
+b6_obj(_o3 ${CMAKE_CURRENT_SOURCE_DIR}/layout.c)
 set(_support ${CMAKE_CURRENT_BINARY_DIR}/libsupport.a)
 add_custom_command(OUTPUT ${_support}
-    COMMAND ${B6AR} cr libsupport.a support.o mixed.o
+    COMMAND ${B6AR} cr libsupport.a support.o mixed.o layout.o
     COMMAND ${B6RANLIB} libsupport.a
-    DEPENDS ${_o1} ${_o2}
+    DEPENDS ${_o1} ${_o2} ${_o3}
     WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
     COMMENT "b6ar libsupport.a" VERBATIM)
 add_custom_target(ccom_support ALL DEPENDS ${_support})

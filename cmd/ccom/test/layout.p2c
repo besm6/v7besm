@@ -1,0 +1,30 @@
+// Structures with char members and char arrays, laid out as b6cc lays them:
+// layout.c's lfill() fills one and this reads it, then this fills one and
+// lprint() reads it.  Not in the suite until ccom's layout is b6cc's.
+typedef struct { char a, b, c, d, e; } s5;
+typedef struct { char f[32]; char s[32]; } s66;
+typedef struct { char n[100]; char m[8]; char f; char l[100]; } tar;
+typedef struct { char c; int i; } ci;
+typedef union { int w; char c; } uc;
+typedef struct { char a, b; int i; char c, d, e; } mix;
+typedef struct { char a[3][10]; char z; } d2;
+typedef struct { s5 a; s66 b; tar t; ci c; uc u; mix m; d2 d; } lay;
+void lfill(lay *) assembler;
+void lprint(lay *) assembler;
+lay x, y;
+
+void main(int argc, char **argv) {
+    lfill(&x);
+    printf("p: %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d\n",
+           x.a.a, x.a.e, x.b.f[31], x.b.s[0],
+           x.t.n[99], x.t.m[0], x.t.f, x.t.l[0], x.t.l[99],
+           x.c.c, x.c.i, x.u.c,
+           x.m.a, x.m.b, x.m.i, x.m.c, x.m.e,
+           x.d.a[0][9], x.d.a[1][0], x.d.a[2][9], x.d.z);
+    y.a.a = 31; y.a.e = 32; y.b.f[31] = 33; y.b.s[0] = 34;
+    y.t.n[99] = 35; y.t.m[0] = 36; y.t.f = 37; y.t.l[0] = 38; y.t.l[99] = 39;
+    y.c.c = 40; y.c.i = 41; y.u.c = 42;
+    y.m.a = 43; y.m.b = 44; y.m.i = 45; y.m.c = 46; y.m.e = 47;
+    y.d.a[0][9] = 48; y.d.a[1][0] = 49; y.d.a[2][9] = 50; y.d.z = 51;
+    lprint(&y);
+}

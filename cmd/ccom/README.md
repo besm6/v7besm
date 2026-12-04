@@ -213,12 +213,21 @@ Left out:
 | 91, 128 | `strtol` and `free` with P2C's arguments |
 | 154 | P2C's `printf` conversions |
 
+## Structure layout
+
+Toward `b6cc`'s layout (`doc/Besm6_Data_Representation.md` §4), in steps. **A `char` array is packed**,
+six to a word, whether it says `__packed` or not: there are no arrays of a character a word any more,
+and an `int` array is what takes their place. The lexer's line buffer went from 132 words to 22, and
+reading it costs a helper call where it cost a load. `char` members of a structure still take a word
+each, `sizeof` still counts words, and an array still starts on a word: the next steps.
+`test/layout.p2c` checks the lot against `b6cc` (`test/layout.sh`) and joins the suite when it passes.
+
 ## Does the compiler fit?
 
-`/usr/bin/ccom` is 20,171 words of 28,672, and its arena takes what is left: 7,424 words, of which
+`/usr/bin/ccom` is 20,067 words of 28,672, and its arena takes what is left: 7,552 words, of which
 compiling `work` needs 6,259, and that is the tightest thing about it. The two big files use the buffers
 stdio keeps for stdin and stdout (`lib/iobufs.c`), since nothing is left for malloc; a first version let
-it fail, and made a system call per character. A program of one's own starts with 7,117 of them free.
+it fail, and made a system call per character. A program of one's own starts with 7,245 of them free.
 Before the port I had estimated 28,297 in all, arena included.
 
 **What a header costs** (`test/hdrcost.sh`). A routine declared takes 8 words of arena and each parameter

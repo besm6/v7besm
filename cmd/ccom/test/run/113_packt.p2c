@@ -11,7 +11,7 @@ void unpackt(void *, void *, int) assembler;
 //
 typedef union { __packed textchar c[16]; int w[2]; } pk16;
 textchar plain[16], back[16];
-char cback[8];
+int cback[8];
 pk16 u;
 int i, j, same;
 void main(int argc, char **argv) {
@@ -29,8 +29,8 @@ void main(int argc, char **argv) {
             same = 0;
     printf(" SAME =%d\n", same);
     //
-    // packing from the middle of the unpacked array, and out into an unpacked
-    // char array, which is the shape the compiler's own calls have
+    // packing from the middle of the unpacked array, and out into an int
+    // array, a character a word
     //
     packt(&plain[8], &u, 8);
     printf(" HALF =%016o\n", u.w[0]);

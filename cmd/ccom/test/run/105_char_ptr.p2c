@@ -50,8 +50,8 @@ void main(int argc, char **argv) {
     printf(" PRED  %4d\n", (cq - cp));
     // Passed to a routine, as a variable and as a fresh address.
     printf(" ARG   %4d%4d\n", firstOf(&d), firstOf(cp));
-    // An unpacked char array holds one char per word, so its elements sit
-    // six bytes apart in the flat view and cp[1] reads an empty byte.
+    // A char array that does not say __packed is packed all the same, so
+    // its elements sit one byte apart.
     cp  =  &un[0];
-    printf(" UNPK  %4d%4d%4d\n", (int)*cp, (int)cp[6], (int)cp[1]);
+    printf(" PLAIN %4d%4d%4d\n", (int)*cp, (int)cp[1], (int)cp[5]);
 }

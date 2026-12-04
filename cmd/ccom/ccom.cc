@@ -5890,9 +5890,12 @@ TPtr makeArrayType(int64_t asize, TPtr elem, bool makePacked)
 
     l3int22z = typeBits(elem);
     /* Nothing wider than half a word packs, so the request is refused here
-       and the type records what it was given. */
+       and the type records what it was given.  A char array is packed
+       always, six to a word, as b6cc packs it. */
     if (24 < l3int22z)
         makePacked = false;
+    if (elem == CharType)
+        makePacked = true;
     InternRec * icand = internHead;
     while (icand) {
         arrayType = icand->ityp;
