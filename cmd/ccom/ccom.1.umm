@@ -12,8 +12,9 @@ ccom - P2C compiler
 
 *Ccom* compiles one source file in P2C, a dialect of C descended from a Pascal compiler for this
 machine, into text for as(1). The text goes to *outfile*, or to *a.s*. It is ordinarily run by
-cc(1), which passes it every file whose name ends in *.p2c*, once *cpp -P* has preprocessed it: so
-*#define* and *#include* work, and the line numbers in messages are those of the preprocessed text.
+cc(1), which passes it every file whose name ends in *.p2c*, once *cpp* has preprocessed it: so
+*#define* and *#include* work. A line *# n "file"* or *#line n "file"* says the next line is line *n*
+of that file; a message about a line of a file other than the first so named gives its name.
 
 With **-V** it reports how much memory the compilation took.
 

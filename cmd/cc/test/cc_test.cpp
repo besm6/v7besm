@@ -397,21 +397,27 @@ TEST_F(CcDriver, AssembleP2c)
     EXPECT_EQ(RunProcess({ B6CC_COMMAND, "-Smadlen", "-o", out, dir + "/x.p2c" }), 1);
 }
 
-// A .p2c goes through cpp -P first: a macro, a header and -D all reach ccom,
-// and -E stops with the expanded text, with no line markers in it.
+// A .p2c goes through cpp first: a macro, a header and -D all reach ccom, and
+// -E stops with the expanded text.  ccom reads cpp's line markers, so an error
+// in a header is reported under the header's name, at the header's line.
 TEST_F(CcDriver, PreprocessP2c)
 {
     WriteSource("lim.h", "#define LIMIT 10\n");
     WriteSource("x.p2c", "#include \"lim.h\"\nint main() { return LIMIT + EXTRA; }\n");
+    WriteSource("bad.h", "\nint b = nothing;\n");
+    WriteSource("y.p2c", "#include \"bad.h\"\nint main() { return 0; }\n");
 
-    std::string out = dir + "/x.s", pre = dir + "/x.i";
+    std::string out = dir + "/x.s", pre = dir + "/x.i", log = dir + "/y.log";
     ASSERT_EQ(RunProcess({ B6CC_COMMAND, "-DEXTRA=2", "-S", "-o", out, dir + "/x.p2c" }), 0);
     EXPECT_NE(ReadFile(out).find("main"), std::string::npos);
     EXPECT_EQ(RunProcess({ B6CC_COMMAND, "-S", "-o", out, dir + "/x.p2c" }), 1);
     ASSERT_EQ(RunProcess({ B6CC_COMMAND, "-DEXTRA=2", "-E", "-o", pre, dir + "/x.p2c" }), 0);
     std::string text = ReadFile(pre);
     EXPECT_NE(text.find("return 10 + 2;"), std::string::npos) << text;
-    EXPECT_EQ(text.find('#'), std::string::npos) << text;
+    EXPECT_NE(text.find("# 1 \""), std::string::npos) << text;
+    EXPECT_EQ(RunProcess({ B6CC_COMMAND, "-S", "-o", out, dir + "/y.p2c" }, log), 1);
+    text = ReadFile(log);
+    EXPECT_NE(text.find("bad.h:\n    2  int b = nothing;"), std::string::npos) << text;
 }
 
 } // namespace

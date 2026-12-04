@@ -2279,12 +2279,19 @@ L1:     addr = curVal.ii & 077777;
     goto L1;
 } /* fixup */
 
+/* The file the last line marker named, and the first file one named, which is
+   the source; an error in any other is shown under its file's name. */
+static char curName[60], srcName[60];
+static bool notSource;
+
 void endOfLine()
 {
     int64_t err, errPos, prevPos, lastErr;
 
     /* Only a line with errors is printed, with the marks under it. */
     if (errsInLine) {
+        if (notSource)
+            printf("%s:\n", curName);
         printf("%5ld  ", lineCnt);
         do
             linePos = linePos-1;
@@ -2310,6 +2317,51 @@ void endOfLine()
     linePos = 0;
     lineCnt = lineCnt + 1;
 } /* endOfLine */
+
+void nextCH();
+
+/* A line marker, `# n "file"' as cpp writes it or `#line n "file"': the next
+   line is line n of that file.  CH is on the '#' that begins the line, and is
+   left at its end. */
+void lineMark()
+{
+    int64_t n = 0, i;
+    bool digits = false;
+
+    nextCH();
+    while (CH == ' ' and not atEOL)
+        nextCH();
+    while ('a' <= CH and CH <= 'z')
+        nextCH();
+    while (CH == ' ' and not atEOL)
+        nextCH();
+    while ('0' <= CH and CH <= '9') {
+        n = 10 * n + CH - '0';
+        digits = true;
+        nextCH();
+    }
+    while (CH == ' ' and not atEOL)
+        nextCH();
+    if (not digits)
+        error(errBadSymbol);
+    else if (CH == '"') {
+        nextCH();
+        i = 0;
+        while (CH != '"' and not atEOL) {
+            if (i < 59)
+                curName[i++] = CH;
+            nextCH();
+        }
+        curName[i] = 0;
+        if (srcName[0] == 0)
+            memcpy(srcName, curName, sizeof srcName);
+        notSource = strcmp(curName, srcName) != 0;
+    }
+    while (not atEOL)
+        nextCH();
+    if (digits)
+        lineCnt = n - 1;
+} /* lineMark */
 
 void requiredSymErr(Symbol sym)
 {
@@ -2460,6 +2512,10 @@ inSymbol::inSymbol()
 {
 L1473:
         while (skipSp()) ;
+        if (CH == '#' and linePos == 1) {
+            lineMark();
+            goto L1473;
+        }
         hashTravPtr = NULL;
         SY = charSymTabBase[CH];
         charClass = chrClassTabBase[CH];

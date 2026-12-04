@@ -30,6 +30,10 @@ static int lexSaveEOL;
 word curToken;
 int jb9999[8];
 static char lineBuf[132];
+/* The file the last line marker named, and the first file one named, which is
+   the source; an error in any other is shown under its file's name. */
+static __packed char curName[60], srcName[60];
+static int notSource;
        // from 1
 static int errMap[10];
 static kword *kwordHash[128] = NULL:128;
@@ -141,6 +145,11 @@ void endOfLine() {
 int err, errPos, prevPos, lastErr;
     /* Only a line with errors is printed, with the marks under it. */
     if (errsInLine) {
+        if (notSource) {
+            for (err = 0; curName[err] != 0; ++err)
+                putchar(curName[err]);
+            printf(":\n");
+        }
         printf("%5d  ", lineCnt);
         do
             --linePos;
@@ -165,6 +174,57 @@ int err, errPos, prevPos, lastErr;
     linePos  =  0;
     ++lineCnt;
 } /* endOfLine */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+void nextCH();
+//
+/* A line marker, `# n "file"' as cpp writes it or `#line n "file"': the next
+   line is line n of that file.  CH is on the '#' that begins the line, and is
+   left at its end. */
+void lineMark() {
+int n, i, digits;
+    nextCH();
+    while (CH == ' ' && !atEOL)
+        nextCH();
+    while ('a' <= CH && CH <= 'z')
+        nextCH();
+    while (CH == ' ' && !atEOL)
+        nextCH();
+    n  =  0;
+    digits  =  false;
+    while ('0' <= CH && CH <= '9') {
+        n  =  10 * n + CH - '0';
+        digits  =  true;
+        nextCH();
+    }
+    while (CH == ' ' && !atEOL)
+        nextCH();
+    if (!digits)
+        error(errBadSymbol);
+    else if (CH == '"') {
+        nextCH();
+        i  =  0;
+        while (CH != '"' && !atEOL) {
+            if (i < 59) {
+                curName[i]  =  CH;
+                ++i;
+            }
+            nextCH();
+        }
+        curName[i]  =  0;
+        if (srcName[0] == 0)
+            for (i = 0; i < 60; ++i)
+                srcName[i]  =  curName[i];
+        i  =  0;
+        while (curName[i] != 0 && curName[i] == srcName[i])
+            ++i;
+        notSource  =  curName[i] != srcName[i];
+    }
+    while (!atEOL)
+        nextCH();
+    if (digits)
+        lineCnt  =  n - 1;
+} /* lineMark */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 extern void requiredSymErr(symbol sym) {
@@ -703,6 +763,10 @@ L2290:
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
         if(setjmp(jb1473));
 L1473:  while(skipSp());
+        if (CH == '#' && linePos == 1) {
+            lineMark();
+            goto L1473;
+        }
         hashTravPtr  =  NULL;
         if (CH > '\177') {
             /* A byte of some longer encoding belongs in strings and comments. */

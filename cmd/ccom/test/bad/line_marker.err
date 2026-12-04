@@ -1,0 +1,11 @@
+Error 11: Unknown identifier 
+inc.h:
+    1  int b = nothing;
+^^^^^                0
+Error 11: Unknown identifier 
+   20  int c = nothing;
+^^^^^                0
+Error 12: Bad symbol 
+   30  #define X 1
+^^^^^         0
+ IN 31 LINES 3 ERRORS

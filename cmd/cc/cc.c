@@ -13,7 +13,7 @@
 //
 // and P2C through a compiler of one pass, which the machine has too:
 //
-//     b6cpp -P preprocess   .p2c-> .i
+//     b6cpp   preprocess    .p2c-> .i
 //     b6ccom  compile       .i  -> .s
 //
 // Input files are dispatched by suffix: .c runs the full pipeline, .p2c is
@@ -480,12 +480,11 @@ static int run(const char *tool, char *const argv[])
 }
 
 //
-// Run the preprocessor: b6cpp [-P] [cppflags] -I<besm6-include> in out.
-// Line markers are kept unless `lines' is false: b6parse understands them and
-// maps diagnostics back to the original source, and ccom does not yet, so a
-// .p2c is preprocessed with -P.  Returns 0 on success.
+// Run the preprocessor: b6cpp [cppflags] -I<besm6-include> in out.
+// Line markers are kept: b6parse and ccom understand them and map diagnostics
+// back to the original source.  Returns 0 on success.
 //
-static int run_cpp(const char *in, const char *out, bool lines)
+static int run_cpp(const char *in, const char *out)
 {
     char *tool = find_tool("B6CPP", TOOL("cpp"));
     if (!tool) {
@@ -497,8 +496,6 @@ static int run_cpp(const char *in, const char *out, bool lines)
 
     struct vec av = { 0 };
     vec_push(&av, tool);
-    if (!lines)
-        vec_push(&av, (char *)"-P");
     for (size_t i = 0; i < cppflags.len; i++)
         vec_push(&av, cppflags.data[i]);
     // b6cpp wants the search directory glued to the flag: -Ipath, not -I path.
@@ -615,7 +612,7 @@ static int compile_one(const char *src)
             return 1;
         }
 
-        if (run_cpp(src, sfile, true) != 0)
+        if (run_cpp(src, sfile) != 0)
             return 1;
         if (opt_E || opt_S)
             return 0;
@@ -627,8 +624,7 @@ static int compile_one(const char *src)
         return rc;
     }
 
-    // P2C: cpp -P -> ccom -> as.  Without line markers, which ccom cannot read
-    // yet, so its messages count the lines of the preprocessed text.
+    // P2C: cpp -> ccom -> as.
     if (is_p2c(src)) {
         if (codegen_dialect && !opt_E) {
             error("%s: P2C compiles to .s only", src);
@@ -636,7 +632,7 @@ static int compile_one(const char *src)
         }
         const char *ifile =
             opt_E ? own(outfile ? strdup(outfile) : replace_suffix(src, "i")) : make_temp("i");
-        if (run_cpp(src, ifile, false) != 0)
+        if (run_cpp(src, ifile) != 0)
             return 1;
         if (opt_E)
             return 0;
@@ -681,7 +677,7 @@ static int compile_one(const char *src)
         ifile = own(outfile ? strdup(outfile) : replace_suffix(src, "i"));
     else
         ifile = make_temp("i");
-    if (run_cpp(src, ifile, true) != 0)
+    if (run_cpp(src, ifile) != 0)
         return 1;
     if (opt_E)
         return 0;

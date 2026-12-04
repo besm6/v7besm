@@ -122,6 +122,13 @@ is not mistaken for one in the code generator.
 There is no listing, as with any Unix C compiler: only the lines with errors are printed, each with
 its number and the marks under it. P2C's pseudo-comments, `/*=l1*/` and the like, are gone: such a
 comment is a comment.
+
+**Line markers.** A line beginning `# n "file"`, as `cpp` writes them, or `#line n "file"`, says the
+next line is line `n` of that file, so `cc`, which preprocesses every `.p2c`, gets messages about the
+source rather than about `cpp`'s output. The first file a marker names is the source; an error in
+any other is printed under a line with that file's name, the line itself keeping its usual shape so
+the marks still fall under it. Names are kept to 59 characters. Any other line beginning with `#` is
+an error, which is what an unpreprocessed `#define` meets.
 `-V` reports the arena peak. `work.p2c` is to lose its listing when it is ported.
 
 **The texts are on disk**, a line `n text` each in `ccom.err`, staged as `/usr/lib/ccom.err` on the

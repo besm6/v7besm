@@ -24,12 +24,12 @@ b6ld       link          .o   -> a.out
 P2C has a compiler of one pass, [ccom](../ccom/README.md), which the machine runs too:
 
 ```text
-b6cpp -P   preprocess    .p2c -> .i
+b6cpp      preprocess    .p2c -> .i
 b6ccom     compile       .i   -> .s
 ```
 
-`ccom` does not read `cpp`'s line markers yet, so `-P` leaves them out, and its messages count
-the lines of the preprocessed text: past an `#include`, those are not the source's.
+`ccom` reads `cpp`'s line markers, so a message gives the line of the source, and of a header
+under that header's name.
 
 `b6parse`, `b6lower`, and `b6codegen` are the three passes of the external
 [c-compiler](https://github.com/besm6/c-compiler/); the rest are tools from this repo. Each
@@ -47,7 +47,7 @@ Inputs are dispatched by suffix:
 | Suffix | Handling                                        |
 |--------|-------------------------------------------------|
 | `.c`   | full pipeline (preprocess → … → assemble/link)  |
-| `.p2c` | P2C (`b6cpp -P` → `b6ccom` → `b6as`); `-E` stops after `cpp`; no `-Sbemsh`/`-Smadlen` |
+| `.p2c` | P2C (`b6cpp` → `b6ccom` → `b6as`); `-E` stops after `cpp`; no `-Sbemsh`/`-Smadlen` |
 | `.S`   | preprocessed assembly (`b6cpp` → `b6as`)        |
 | `.s`   | assembly (`b6as` only)                          |
 | `.o`   | object, passed straight to the linker           |
@@ -222,7 +222,7 @@ What *does* work is the rest of the chain, which is the reason to have the drive
 $ cc -E foo.c              # /usr/bin/cpp, with /usr/include on the search path
 $ cc -c foo.S              # cpp, then as
 $ cc -c foo.s              # as
-$ cc foo.p2c               # cpp -P, ccom, as, then ld with -lccom
+$ cc foo.p2c               # cpp, ccom, as, then ld with -lccom
 $ cc -o hello hello.s      # as, then ld: /lib/crt0.o, the objects, -lc -lruntime
 $ ./hello
 ```
