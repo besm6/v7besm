@@ -158,7 +158,7 @@ typedef enum {
 /*10B*/ RPAREN,     RBRACK,     COMMA,      SEMICOLON,
         PERIOD,     ARROW,      COLON,      BECOMES,
 /*20B*/ BEGINSY,    ENDSY,      TYPESY,     CONSTSY,
-        TYPEDEFSY,  ENUMSY,     PACKEDSY,   STRUCTSY,
+        TYPEDEFSY,  ENUMSY,     LSBSY,   STRUCTSY,
 /*30B*/ IFSY,       SWITCHSY,   WHILESY,    FORSY,
         GOTOSY,     ELSESY,     DOSY,       EXTERNSY,
 /*40B*/ BREAKSY,    CONTSY,     CASESY,     DEFAULTSY,

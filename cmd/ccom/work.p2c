@@ -597,7 +597,7 @@ insnltyp *saved;
 // patches in place, so a declarator '*' applied directly to it must
 // reuse it as-is instead of wrapping it in another pointer.
 int isPacked;
-int lsbOrder;                   // '__packed __lsb': fields fill the word from bit 0
+int lsbOrder;                   // '__lsb': fields fill the word from bit 0
 int isForwardRef;
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -2396,7 +2396,7 @@ int nameOptional;
 // Written last thing before the return, so a nested signature's value cannot
 // outlive the one that encloses it.
 int sigVarFlag;
-// Scratch for the unified TYPESY/PACKEDSY/STRUCTSY/ENUMSY declaration-
+// Scratch for the unified TYPESY/LSBSY/STRUCTSY/ENUMSY declaration-
 // dispatch loop in programme's own body: same reasoning as above.
 int declIsRoutine;
 
@@ -2801,7 +2801,7 @@ int recIsLsb, fieldIsInt, fieldIsNarrow, declWidth;
     // nested record uses a typedef'd type name.
     cases1  =  cases;
     cases2  =  cases;
-    while (has([IDENT, TYPESY, ENUMSY, STRUCTSY, UNIONSY, PACKEDSY], SY)) {
+    while (has([IDENT, TYPESY, ENUMSY, STRUCTSY, UNIONSY, LSBSY], SY)) {
         if (has([STRUCTSY, UNIONSY], SY)) {
             nestedIsUnion  =  SY == UNIONSY;
             if (isUnion)
@@ -3083,15 +3083,11 @@ L12366:             error(errNotAType);
             }
         }
     } else {
-        if (SY == PACKEDSY) {
+        if (SY == LSBSY) {
             /* '__lsb' packs the bit fields of a struct from the low end of
-               the word, the first at bit 0, instead of from the high end.
-               '__packed' shares its symbol and does nothing. */
-            while (SY == PACKEDSY) {
-                if (curIdent == t'__lsb')
-                    lsbOrder  =  true;
-                inSymbol();
-            }
+               the word, the first at bit 0, instead of from the high end. */
+            lsbOrder  =  true;
+            inSymbol();
             goto L12247;
         }
         if (has([STRUCTSY, UNIONSY], SY)) {
@@ -5687,7 +5683,7 @@ void exitScope(int a) {
         lookup2  =  lookupMode  =  lookUse;
         inSymbol();
         markTypeSym();
-        if (! has([TYPESY, PACKEDSY, STRUCTSY, ENUMSY], SY)) {
+        if (! has([TYPESY, LSBSY, STRUCTSY, ENUMSY], SY)) {
             error(errNotAType);
             skip(skipToSet | [SEMICOLON]);
             if (SY == SEMICOLON)
@@ -5846,13 +5842,13 @@ void exitScope(int a) {
     // field-group loop condition), so those must be recognized as a
     // declaration start too, or a leading '__packed int x;' would never
     // be seen as one.
-    while (has([TYPESY, PACKEDSY, STRUCTSY, ENUMSY, EXTERNSY,
+    while (has([TYPESY, LSBSY, STRUCTSY, ENUMSY, EXTERNSY,
                 STATICSY], SY)) {
         staticDecl  =  SY == STATICSY;
         if (staticDecl) {
             inSymbol();
             markTypeSym();
-            if (! has([TYPESY, PACKEDSY, STRUCTSY, ENUMSY], SY)) {
+            if (! has([TYPESY, LSBSY, STRUCTSY, ENUMSY], SY)) {
                 error(errBadSymbol);
                 skip(skipToSet | [SEMICOLON]);
                 if (SY == SEMICOLON)
@@ -5865,7 +5861,7 @@ void exitScope(int a) {
         if (externDecl) {
             inSymbol();
             markTypeSym();
-            if (! has([TYPESY, PACKEDSY, STRUCTSY, ENUMSY], SY)) {
+            if (! has([TYPESY, LSBSY, STRUCTSY, ENUMSY], SY)) {
                 error(errBadSymbol);
                 skip(skipToSet | [SEMICOLON]);
                 if (SY == SEMICOLON)
@@ -6194,18 +6190,18 @@ L23301:     ;
     }
     if (bodyBlock) {
         if (! has(bodyStatSys | blockBegSys, SY) &&
-            ! has([TYPESY,PACKEDSY,STRUCTSY,ENUMSY,STATICSY,ENDSY], SY))
+            ! has([TYPESY,LSBSY,STRUCTSY,ENUMSY,STATICSY,ENDSY], SY))
             errAndSkip(84 /* errErrorInDeclarations */,
                        skipToSet | bodyStatSys | blockBegSys | [ENDSY]);
     } else if (CH != '\0' && (SY != BEGINSY) &&
-       ! has([TYPESY,PACKEDSY,STRUCTSY,ENUMSY,STATICSY], SY) &&
+       ! has([TYPESY,LSBSY,STRUCTSY,ENUMSY,STATICSY], SY) &&
        ! has(blockBegSys, SY))
         errAndSkip(84 /* errErrorInDeclarations */, skipToSet);
     } while (! ((bodyBlock && (has(bodyStatSys, SY) ||
-                               has([TYPESY,PACKEDSY,STRUCTSY,ENUMSY,
+                               has([TYPESY,LSBSY,STRUCTSY,ENUMSY,
                                     STATICSY,ENDSY], SY))) ||
                 (! bodyBlock && ((CH == '\0') || has(statBegSys, SY) ||
-                                 has([TYPESY,PACKEDSY,STRUCTSY,ENUMSY,
+                                 has([TYPESY,LSBSY,STRUCTSY,ENUMSY,
                                       STATICSY], SY)))));
     // Checked once per programme() call (guarded by curProcNesting==1, so
     // effectively once for the whole compile), not once per do-while
@@ -6290,7 +6286,7 @@ static int resWordName[20] = {
         t'const',
         t'typedef',
         t'enum',
-        t'__packed',
+        t'__lsb',
         t'struct',
         t'if',
         t'switch',
@@ -6318,8 +6314,6 @@ static int resWordName[20] = {
         regResWord(resWordName[idx]);
         ++SY;
     }
-    SY  =  PACKEDSY;
-    regResWord(t'__lsb');
 } /* regKeywords */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%

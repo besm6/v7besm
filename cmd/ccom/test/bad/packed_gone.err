@@ -1,0 +1,5 @@
+Error 3: Missing identifier 
+IDENT  __packed IN LINE 3
+Error 79: Unknown identifier in type definition     3  typedef __packed struct { int a:6; } old;
+^^^^^                        0
+ IN 4 LINES 2 ERRORS

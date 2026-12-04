@@ -1,0 +1,4 @@
+// __packed is gone: a width on a member is what packs it, and an array packs
+// when its element has a width.  What is left of it is an unknown name.
+typedef __packed struct { int a:6; } old;
+void main(int argc, char **argv) {}

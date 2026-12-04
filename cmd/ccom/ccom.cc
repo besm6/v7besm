@@ -217,7 +217,7 @@ enum Symbol {
 /*10B*/ RPAREN,     RBRACK,     COMMA,      SEMICOLON,
         PERIOD,     ARROW,      COLON,      BECOMES,
 /*20B*/ BEGINSY,    ENDSY,      TYPESY,     CONSTSY,
-        TYPEDEFSY,  ENUMSY,     PACKEDSY,   STRUCTSY,
+        TYPEDEFSY,  ENUMSY,     LSBSY,   STRUCTSY,
 /*30B*/ IFSY,       SWITCHSY,   WHILESY,    FORSY,
         GOTOSY,     ELSESY,     DOSY,       EXTERNSY,
 /*40B*/ BREAKSY,    CONTSY,     CASESY,     DEFAULTSY,
@@ -6563,7 +6563,7 @@ parseRecordDecl::parseRecordDecl(TPtr & rectype, bool isOuterDecl_, bool isUnion
     // nested record uses a typedef'd type name.
     cases1 = cases;                     // union base: offset + packing state
     cases2 = cases;                     // running max extent (union only)
-    while (has(Bits(IDENT, TYPESY, ENUMSY, STRUCTSY) | Bits(UNIONSY, PACKEDSY), SY)) {
+    while (has(Bits(IDENT, TYPESY, ENUMSY, STRUCTSY) | Bits(UNIONSY, LSBSY), SY)) {
         if (SY == STRUCTSY or SY == UNIONSY) {
             bool nestedIsUnion = (SY == UNIONSY);
             if (isUnion)
@@ -6797,15 +6797,11 @@ L12366:             error(errNotAType);
             }
         }
     } else {
-        if (SY == PACKEDSY) {
+        if (SY == LSBSY) {
             // '__lsb' packs the bit fields of a struct from the low end of
             // the word, the first at bit 0, instead of from the high end.
-            // '__packed' shares its symbol and does nothing.
-            while (SY == PACKEDSY) {
-                if (curIdent == toText("__lsb"))
-                    lsbOrder = true;
-                inSymbol();
-            }
+            lsbOrder = true;
+            inSymbol();
             goto L12247;
         }
         if (SY == STRUCTSY or SY == UNIONSY) {
@@ -9857,7 +9853,7 @@ programme::programme(int64_t & l2arg1z, IdentRecPtr const l2idr2z_, bool bodyBlo
     // be seen as one. Declared here (above the do-while, not inside it)
     // so it's visible both in the loop body and in the do-while's own
     // trailing condition below, whose scope excludes the body's locals.
-    int64_t declStartSys = Bits(TYPESY, PACKEDSY, STRUCTSY) |
+    int64_t declStartSys = Bits(TYPESY, LSBSY, STRUCTSY) |
                            Bits(ENUMSY, EXTERNSY, STATICSY);
     do {
         if (SY == CONSTSY) {
@@ -9868,7 +9864,7 @@ programme::programme(int64_t & l2arg1z, IdentRecPtr const l2idr2z_, bool bodyBlo
             lookup2 = lookupMode = lookUse;
             inSymbol();
             markTypeSym();
-            if (not has(Bits(TYPESY, PACKEDSY, STRUCTSY, ENUMSY), SY)) {
+            if (not has(Bits(TYPESY, LSBSY, STRUCTSY, ENUMSY), SY)) {
                 error(errNotAType);
                 skip(skipToSet | Bits(SEMICOLON));
                 if (SY == SEMICOLON)
@@ -10024,7 +10020,7 @@ programme::programme(int64_t & l2arg1z, IdentRecPtr const l2idr2z_, bool bodyBlo
         if (staticDecl) {
             inSymbol();
             markTypeSym();
-            if (not has(Bits(TYPESY, PACKEDSY, STRUCTSY) | Bits(ENUMSY), SY)) {
+            if (not has(Bits(TYPESY, LSBSY, STRUCTSY) | Bits(ENUMSY), SY)) {
                 error(errBadSymbol);
                 skip(skipToSet | Bits(SEMICOLON));
                 if (SY == SEMICOLON)
@@ -10037,7 +10033,7 @@ programme::programme(int64_t & l2arg1z, IdentRecPtr const l2idr2z_, bool bodyBlo
         if (externDecl) {
             inSymbol();
             markTypeSym();
-            if (not has(Bits(TYPESY, PACKEDSY, STRUCTSY) | Bits(ENUMSY), SY)) {
+            if (not has(Bits(TYPESY, LSBSY, STRUCTSY) | Bits(ENUMSY), SY)) {
                 error(errBadSymbol);
                 skip(skipToSet | Bits(SEMICOLON));
                 if (SY == SEMICOLON)
@@ -10457,7 +10453,7 @@ struct initTables {
                 toText("const"),
                 toText("typedef"),
                 toText("enum"),
-                toText("__packed"),
+                toText("__lsb"),
                 toText("struct"),
                 toText("if"),
                 toText("switch"),
@@ -10483,8 +10479,6 @@ struct initTables {
             regResWord(resWordNameBase[idx]);
             succ(SY);
         }
-        SY = PACKEDSY;
-        regResWord(toText("__lsb"));
     } /* regKeyWords */
 
     void initArrays() {
