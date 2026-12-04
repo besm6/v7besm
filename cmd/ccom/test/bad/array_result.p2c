@@ -1,0 +1,4 @@
+// A routine may return a struct of any width, but not an array.
+typedef int row[3];
+row r();
+void main(int argc, char **argv) {}

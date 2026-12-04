@@ -2,14 +2,15 @@
 // The headers of /usr/include, as they are: const in the prototypes, tags,
 // _Noreturn, prototypes that are external without saying so, and printf
 // declared by <stdio.h> rather than built in.  <ctype.h> reads libc's own
-// _ctype_ through an extern array of no stated size, and a prototype of abs
-// replaces the built-in with libc's routine.
+// _ctype_ through an extern array of no stated size, and <stdlib.h>'s abs
+// replaces the built-in with libc's routine.  Its div returns a struct, which
+// it declares; libc does not have it yet.
 //
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
 #include <ctype.h>
-int abs(int j);
+#include <stdlib.h>
 
 void main(int argc, char **argv) {
     char buf[32];

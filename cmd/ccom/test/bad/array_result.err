@@ -1,0 +1,4 @@
+Error 9: A routine may not return an array 
+    3  row r();
+^^^^^         0
+ IN 4 LINES 1 ERRORS

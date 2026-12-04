@@ -7,7 +7,7 @@
 6 Missing constant
 7 Constant of other type required
 8 Missing index type
-9 Type must not be a file type
+9 A routine may not return an array
 10 Argument of an outer variadic routine
 11 Unknown identifier
 12 Bad symbol

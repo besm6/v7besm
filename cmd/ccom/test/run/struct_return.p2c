@@ -1,0 +1,35 @@
+//
+// A struct wider than a word comes back through a pointer the caller passes
+// ahead of the arguments, to a temporary of its statement, as b6cc does it:
+// assigned, a member taken, passed on by value, returned again, from a
+// routine with no parameters, a variadic one, one reached through a pointer,
+// recursively, and two such calls in one expression.
+//
+int printf(char *, ...);
+typedef struct { int a, b; } two;
+typedef struct { int v[5]; } five;
+two mk(int a, int b) { two t; t.a = a; t.b = b; return t; }
+two swap(two t) { return mk(t.b, t.a); }
+two none() { return mk(7, 8); }
+five fill(int base) { five f; int i; for (i = 0; i < 5; i++) f.v[i] = base + i; return f; }
+int sum5(five f) { return f.v[0] + f.v[1] + f.v[2] + f.v[3] + f.v[4]; }
+two vmk(int n, ...) { int *ap; ap = (int *)&n + 1; return mk(ap[0], ap[n - 1]); }
+two fib(int n) { two p; if (n == 0) return mk(0, 1); p = fib(n - 1); return mk(p.b, p.a + p.b); }
+two (*fp)(int, int);
+void main(int argc, char **argv) {
+    two x; five f;
+    x = mk(1, 2);
+    printf("%d %d\n", x.a, x.b);
+    printf("%d %d\n", mk(3, 4).b, swap(mk(5, 6)).a);
+    x = none();
+    printf("%d %d\n", x.a, x.b);
+    f = fill(10);
+    printf("%d %d %d\n", f.v[4], sum5(fill(1)), fill(100).v[2]);
+    x = vmk(3, 11, 22, 33);
+    printf("%d %d\n", x.a, x.b);
+    printf("%d\n", fib(10).a);
+    fp = mk;
+    x = fp(9, 10);
+    printf("%d %d\n", x.a, x.b);
+    printf("%d\n", mk(1, 2).a + mk(30, 40).b);
+}

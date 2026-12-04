@@ -44,6 +44,7 @@ int lookup2;
 int lookupMode;
 static int condLabCnt;
 int isDefined;
+irptr sretRec;                  // the wide result pointer of the routine last given formals
 static int readNext;
 int bailOut;
 int errors;
@@ -550,6 +551,7 @@ static int allocGlobalObject(irptr arg) {
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 extern void programme(int *retSizePtr, irptr procName, int bodyBlock) { /* programme */
 irptr preDefHead, typelist, scopeBound, l2var4z, curIdRec, workidr;
+irptr retRec;                   /* where a wide result goes, or NULL */
 int isPredefined, l2bool8z, retSeen, inTypeDef, hadParens, externDecl,
     staticDecl, undefSeen;
 int bodyStatSys;
@@ -1060,7 +1062,8 @@ irptr l5idr5z;
    on the stack" for the indirect call's tail macro. */
 int isProc, needPush, isIndir;
 int calleeFl, nWords, tailMacro, slot;
-int isVarArg;
+int isVarArg, tmpOff;
+irptr tmp;
 insnltyp *l5inl20z;
 tptr routTyp, resTyp;
 sigptr curSig;
@@ -1101,6 +1104,30 @@ sigptr curSig;
        down from zero.  A tail actual is one word like any other. */
     needPush  =  false;
     nWords  =  0;
+    /* A result wider than a word is written by the callee into a frame
+       temporary of this statement, whose address is passed ahead of the
+       arguments; the call's value is then that temporary. */
+    tmpOff  =  -1;
+    if (! isProc && typeSize(resTyp) > 1) {
+        tmp = malloc(offsetof(identrec, szIdent));
+        tmpOff  =  localSize;
+        localSize += typeSize(resTyp);
+        if (sizeCount < localSize)
+            sizeCount  =  localSize;
+        { register identrec *ir = tmp;
+            ir->pck.p.offset  =  curFrameRegTemplate;
+            ir->pck.p.cl  =  VARID;
+            ir->typ  =  resTyp;
+            ir->value  =  tmpOff;
+        }
+        l5inl20z  =  insnList;
+        genFullExpr(mkExpr(GETVAR, resTyp, (eptr)tmp, NULL));
+        setAddrTo(14);
+        addToInsnList(KITA+14);
+        nWords  =  1;
+        needPush  =  true;
+        insnList->regsused  =  insnList->regsused | l5inl20z->regsused;
+    }
     while (l5exp1z) {
         l5exp2z  =  l5exp1z->expr2;
         l5exp1z  =  l5exp1z->expr1;
@@ -1237,6 +1264,14 @@ sigptr curSig;
         insnList->regsused  =  insnList->regsused | E48;
         insnList->ilm  =  ilRVAL;
         liveRegs &= ~(calleeFl & ~calleeSaved);
+        if (tmpOff >= 0) {
+            /* The value is the temporary, read as a local struct is. */
+            insnList->ilm  =  ilLVAL;
+            insnList->st  =  stWORD;
+            insnList->payload  =  curFrameRegTemplate;
+            insnList->disp  =  tmpOff;
+            insnList->addrmd  =  18;
+        }
     }
 } /* genEntry */
 //
@@ -3269,7 +3304,7 @@ void parseDecls(int l3arg1z) {
             symTab[l3arg1z - 074000]  =
                 041000000 + (moduleOffset - 040000 & halfWord);
         procName->r1.pos  =  moduleOffset;
-        l3arg1z  =  argWords(procName->r1.sig);
+        l3arg1z  =  argWords(procName->r1.sig) + (typeSize(procName->typ) > 1);
         if (has(procName->flags, 22)) {
             fprintf(asmOut, "    .globl ");
             putName(procName->id);
@@ -4211,6 +4246,7 @@ eptr boundary;
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 void statement() { /* statement */
 eptr boundary;
+int stmtLocalSize;
 strLabel *strLabPtr;
 int flag;
 idclass l3var6z;
@@ -4826,6 +4862,7 @@ int braced, count, v, scratch, start;
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 void returnOp() {
+eptr retPtr;
     if (SY != SEMICOLON) {
         /* return expr: load expr to ACC, then jump */
         if (procName->typ == voidType)
@@ -4843,6 +4880,16 @@ void returnOp() {
             } else
                 error(33); /* errIllegalTypesForAssignment */
             convPtr(procName->typ, &curExpr);
+            /* A wide result is stored where the caller's pointer says, and
+               the pointer is what comes back, as b6cc has it. */
+            if (retRec) {
+                retPtr  =  mkExpr(GETVAR, retRec->typ, (eptr)retRec, NULL);
+                curExpr  =  mkExpr(ASSIGNOP, procName->typ,
+                                   mkExpr(DEREF, procName->typ, retPtr, NULL),
+                                   curExpr);
+                formOperator(DOIT);
+                curExpr  =  retPtr;
+            }
             formOperator(LOAD);
         }
     } else if (procName->typ != voidType)
@@ -4904,6 +4951,7 @@ int besmOpcode;
         return;
     }
     boundary = (eptr)setup();
+    stmtLocalSize  =  localSize;
     bailOut  =  false;
     startLine  =  lineCnt;
     if (freeRegs == initRegs) {
@@ -5164,6 +5212,9 @@ L8888:      skip(skipToSet | statEndSys);
         bailOut  =  false;
         goto L8888;
     }
+    /* The frame words a statement takes for the results of its calls are
+       given back when it ends. */
+    localSize  =  stmtLocalSize;
 } /* statement */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -5610,7 +5661,7 @@ int noComma, matching, ii, sawEllips;
         /* The arguments stand just below the seven words the entry saves, at
            fixed offsets from the locals -- unless they vary in number: then
            they are where r6 points, the first at 0, as in C. */
-        ii  =  argWords(curIdRec->r1.sig);
+        ii  =  argWords(curIdRec->r1.sig) + (typeSize(typedRetType) > 1);
         l2int18z  =  0;
         if (! has(curIdRec->flags, 23)) {
             ii  =  -7 - (isMain(curIdRec) ? 3 : ii);
@@ -5715,6 +5766,19 @@ int ii;
         curSig  =  curSig->next;
         ++ii;
     }
+    /* The pointer to a wide result: the first word passed, ahead of the
+       formals, and named by nothing but returnOp, through retRec. */
+    sretRec  =  NULL;
+    if (typeSize(curIdRec->typ) > 1) {
+        sretRec = malloc(offsetof(identrec, szIdent));
+        { register identrec *ir = sretRec;
+            ir->pck.p.offset  =  curFrameRegTemplate;
+            ir->pck.p.cl  =  VARID;
+            ir->typ  =  getPtrType(curIdRec->typ);
+            ir->value  =  has(curIdRec->flags, 23) ? VARFORMAL :
+                          -8 - argWords(curIdRec->r1.sig);
+        }
+    }
 } /* makeFormals */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -5733,6 +5797,7 @@ void exitScope(int a) {
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 //
     localSize  =  *retSizePtr;
+    retRec  =  sretRec;
     initRegs  =  halfWord | (E48 >> 22);
     if (curProcNesting == 1 && localSize == 0) {
         mainProgram();          // reads the first token itself
@@ -6139,7 +6204,9 @@ void exitScope(int a) {
                     ir->flags  =  [0:15];
                     ir->r1.pos  =  0;
                     curFrameRegTemplate += frameRegTemplate;
-                    l2int18z  =  0;
+                    /* A result wider than a word comes back through a pointer
+                       passed ahead of the arguments: the first word is its. */
+                    l2int18z  =  typeSize(typedRetType) > 1;
                 }
                 ++curProcNesting;
                 /* The display takes one index register per level, and
@@ -6154,8 +6221,8 @@ void exitScope(int a) {
                    name; there is no ':TYPE' suffix. */
                 if (! l2bool8z) {
                     curIdRec->typ = typedRetType;
-                    if (typeSize(curIdRec->typ) != 1)
-                        error(errTypeMustNotBeFile);
+                    if (curIdRec->typ.p.pk == kindArray)
+                        error(errArrayResult);
                 }
             } else {
                 { register identrec *ir = hashTravPtr;

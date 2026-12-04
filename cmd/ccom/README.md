@@ -47,6 +47,18 @@ arguments in r6, so it cannot reach the outer one's: error 10. P2C put the addre
 slot past the last named argument instead, read as `*(&last + 1)`; that is gone. `main` is laid out for the three words `crt0.o` passes, whatever it
 declares, and a `void` one exits with 0.
 
+**A struct wider than a word is returned through a pointer**, as b6cc does it
+(`doc/Besm6_Calling_Conventions.md`): the caller passes the address of the result's storage ahead of
+the arguments, and the callee stores the struct there and returns the address. One word or less
+comes back in the accumulator like any value. The callee's named formals keep their offsets, the
+pointer being one word further out (`r6 + 0` in a variadic routine, whose formals then start at
+`r6 + 1`); it is an unnamed formal record that `returnOp` reaches through `programme`'s `retRec`, and
+`return e;` becomes `*sret = e` and a load of the pointer. The caller's storage is a frame
+temporary that `genEntry` takes the way a register spill does, so the call's value is an lvalue
+there, assigned, selected from or passed on like a local struct; a statement gives its temporaries
+back when it ends. `s = f()` copies from the temporary rather than passing `&s`. A routine may not
+return an array (error 9).
+
 ## The text printer
 
 **Text is formatted when a routine is flushed, from finished binary halves.** `baseasm.cc`, which
@@ -302,8 +314,8 @@ of image.
 
 ## Does the compiler fit?
 
-`/usr/bin/ccom` is 20,620 words of 28,672, and its arena takes what is left: 6,912 words, of which
-compiling `work` needs 6,350, and that is the tightest thing about it. The two big files use the buffers
+`/usr/bin/ccom` is 20,731 words of 28,672, and its arena takes what is left: 6,848 words, of which
+compiling `work` needs 6,425, and that is the tightest thing about it. The two big files use the buffers
 stdio keeps for stdin and stdout (`lib/iobufs.c`), since nothing is left for malloc; a first version let
 it fail, and made a system call per character. A program of one's own starts with 6,733 of them free.
 Before the port I had estimated 28,297 in all, arena included.

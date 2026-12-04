@@ -48,6 +48,13 @@ void cback(void)
     printf("c: keep %d cnt %d\n", keep, cnt);
 }
 
+/* A struct of three words comes back through the caller's pointer, both
+   ways: ctrio's to the other compiler, and p2trio's from it. */
+typedef struct { int a, b, c; } trio;
+extern trio p2trio(int x);
+trio ctrio(int x) { trio t; t.a = x; t.b = 2 * x; t.c = 3 * x; return t; }
+int ctriob(int x) { trio t = p2trio(x); return t.a * 100 + t.b * 10 + t.c; }
+
 int capply(int (*f)(int, int), int a, int b)
 {
     return (*f)(a, b);

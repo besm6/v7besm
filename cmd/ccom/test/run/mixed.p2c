@@ -8,6 +8,10 @@ void cback();
 int capply(int (*f)(int, int), int, int);
 void qsort(void *, int, int, int (*cmp)(int *, int *));
 extern int cnt;
+typedef struct { int a, b, c; } trio;
+trio ctrio(int);
+int ctriob(int);
+trio p2trio(int x) { trio t; t.a = x + 1; t.b = x + 2; t.c = x + 3; return t; }
 int cCase();
 int CCase();
 int ccases();
@@ -49,4 +53,5 @@ void main() {
     printf("%d %d\n", calls > 6, keep);
     printf("p: %d%d %d %d%d%d%d%d%d%d\n", cCase(), CCase(), ccases(),
            vx, vx0, vx00, abcd, Abcd, abcde, end_);
+    printf("p: %d %d %d %d\n", ctrio(4).a, ctrio(4).b, ctrio(4).c, ctriob(1));
 }
