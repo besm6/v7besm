@@ -4573,10 +4573,29 @@ inititem *item;
 // '[index]=' designator moves the destination; bare items and 'value:count'
 // fills follow one another.  An unbraced initializer is a single scalar (','
 // separates declarators, not items).
+/* A record whose chars are packed, or an array of them: an initializer, a word
+   an item, cannot say yet where in a word a char goes. */
+int packsChars(tptr t) {
+irptr f;
+    while (t.p.pk == kindArray)
+        t  =  t.rep->base;
+    if (t.p.pk != kindStruct)
+        return false;
+    f  =  t.rep->fields;
+    while (f) {
+        if ((f->typ == charType) && f->fpk.p.pckfield || packsChars(f->typ))
+            return true;
+        f  =  f->list;
+    }
+    return false;
+} /* packsChars */
+//
 void parseInitializer(irptr var) {
 eptr boundary;
 tptr dest;
 int braced, count, v, scratch, start;
+    if (packsChars(var->typ))
+        error(54); /* errInitPackedChars */
     inSymbol();                       /* consume '=' */
     braced  =  SY == BEGINSY;
     if (braced)

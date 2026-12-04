@@ -224,11 +224,13 @@ the word the `char`s just before it began, and any other member starts a word of
 a `char` is the top byte. `sizeof` still counts words, and an array still starts on a word: the next
 steps.
 
-Two things do not follow `b6cc` yet. An initializer is still a stream of words, one an item, which
-is wrong for two `char` members sharing a word; no test or source of the compiler has one. And bit
-fields keep P2C's packing, first fit into as few words as will hold them, which a run of `char`s
-before the first one does not join; `b6cc` gives every bit field a word of its own, value in the low
-bits, so `{ unsigned a:6, b:18, c:16; char tail; }` is 24 bytes there.
+Two things do not follow `b6cc`. An initializer is still a stream of words, one an item, which cannot
+say where in a shared word a `char` goes; until initializers learn the members, with the rest of C's
+(step 6.4), an initializer of a structure with packed `char`s is error 54 rather than a wrong value.
+And bit fields keep P2C's packing, first fit into as few words as will hold them, which a run of
+`char`s before the first one does not join. That is a choice, not a gap: `b6cc` gives every bit field
+a word of its own, value in the low bits, so `{ unsigned a:6, b:18, c:16; char tail; }` is 24 bytes
+there, and a structure with bit fields is not one to share with `b6cc`'s code.
 `test/layout.p2c` checks the lot against `b6cc` (`test/layout.sh`) and joins the suite when it passes.
 
 ## Does the compiler fit?

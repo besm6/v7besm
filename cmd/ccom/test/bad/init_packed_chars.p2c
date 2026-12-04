@@ -1,0 +1,5 @@
+// Two char members share a word, and an initializer is still a word an item,
+// so it cannot say where the second goes: an error until it can.
+typedef struct { char a, b; int i; } cc;
+cc s = { 'x', 'y', 5 };
+void main(int argc, char **argv) { printf("%c\n", s.a); }

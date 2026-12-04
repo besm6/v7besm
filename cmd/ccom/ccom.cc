@@ -8477,10 +8477,26 @@ void emitInitOf(IdentRecPtr var, int64_t start)
 
 // Parse one global's '= initializer' into initList and write it out.  A '[index]=' designator opens a new segment; bare items and
 // 'value:count' fills accumulate into the current segment.
+/* A record whose chars are packed, or an array of them: an initializer, a word
+   an item, cannot say yet where in a word a char goes. */
+bool packsChars(TPtr t)
+{
+    while (t.p.pk == kindArray)
+        t = t.rep()->base;
+    if (t.p.pk != kindStruct)
+        return false;
+    for (IdentRecPtr f = t.rep()->fields; f; f = f->list())
+        if ((f->typ == CharType and f->fpk.pckfield) or packsChars(f->typ))
+            return true;
+    return false;
+} /* packsChars */
+
 void parseInitializer(IdentRecPtr var) {
     ExprPtr boundary, scratch;
     TPtr dest;
     int64_t start;
+    if (packsChars(var->typ))
+        error(54); /* errInitPackedChars */
     inSymbol();                       /* consume '=' -> SY at first init token */
     bool braced = SY == BEGINSY;
     if (braced)

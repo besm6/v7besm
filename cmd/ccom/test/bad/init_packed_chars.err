@@ -1,0 +1,4 @@
+Error 54: Initializer of a structure with packed chars 
+    4  cc s = { 'x', 'y', 5 };
+^^^^^       0
+ IN 5 LINES 1 ERRORS
