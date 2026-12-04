@@ -1,0 +1,7 @@
+Error 54: Initializer of chars that share words 
+    7  char g[2][5] = { "abcd", "efgh" };
+^^^^^               0
+Error 27: Variable needed before expression 
+    8  void main(int argc, char **argv) { q = &v.s; }
+^^^^^                                             0
+ IN 8 LINES 2 ERRORS

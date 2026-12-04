@@ -1658,6 +1658,15 @@ int64_t typeSize(TPtr typtr)
     return typtr.p.psize;
 } /* typeSize */
 
+/* A type made of chars all the way down: a char, or an array of them, or of
+   rows of them. */
+bool isCharBased(TPtr t)
+{
+    while (t.p.pk == kindArray)
+        t = t.rep()->base;
+    return t == CharType;
+} /* isCharBased */
+
 /* What sizeof says: bytes, as b6cc counts them.  A char is one, an array of
    chars, rows of them included, its length, and anything else its words, six
    bytes each. */
@@ -1788,6 +1797,36 @@ ExprPtr mkByteAdd(ExprPtr ptr, ExprPtr cnt)
         return ptr;
     return mkExpr(INTPLUS, charPtrType, ptr, cnt);
 } /* mkByteAdd */
+
+ExprPtr scaleIdx(ExprPtr n, int64_t step);
+
+/* Whether an lvalue that is an array of chars begins a word: a whole object
+   does, a member does where it is the first thing in its word, and a row does
+   where it is whole words long and the array it is a row of begins one.  An
+   array member's first byte is kept in its shift, which nothing else of an
+   unpacked member uses. */
+bool charAligned(ExprPtr e)
+{
+    if (e->op == GETFIELD)
+        return e->id2->fpk.pckfield or e->id2->fpk.shift == 0;
+    if (e->op == GETELT and e->expr1->vt.typ.p.pk == kindArray)
+        return byteSize(e->vt.typ) % 6 == 0 and charAligned(e->expr1);
+    return true;
+} /* charAligned */
+
+/* The char pointer to the first byte of an array of chars, which need not be
+   the first of its word: a member's own first byte, or a row's offset from
+   the start of the array it is a row of. */
+ExprPtr charArrFat(ExprPtr e)
+{
+    if (e->op == GETFIELD and not charAligned(e))
+        return mkByteAdd(mkFat(mkRef(e, IntegerType), charPtrType, false),
+                         mkIntLit(e->id2->fpk.shift));
+    if (e->op == GETELT and not charAligned(e))
+        return mkByteAdd(charArrFat(e->expr1),
+                         scaleIdx(e->expr2, byteSize(e->vt.typ)));
+    return mkFat(mkRef(e, IntegerType), charPtrType, false);
+} /* charArrFat */
 
 /* An implicit or explicit conversion between a thin pointer and a fat one.
    A constant is null, and malloc's value is a word address whatever its type
@@ -4570,6 +4609,11 @@ void genGetElt()
         insnList->regsused = insnList->regsused | Bits(0, 11, 12, 13) | Bits(14);
         return;
     }
+    /* An array of chars that need not begin a word is reached through a char
+       pointer; one that gets here was missed. */
+    if (exprToGen->vt.typ.p.pk == kindArray and isCharBased(exprToGen->vt.typ) and
+        not charAligned(exprToGen))
+        error(206);
     l5var29z = exprToGen;
     while (l5var29z->op == GETELT) {
         idxExpr = stripIdx(l5var29z->expr2, idxOffsets[dimCnt]);
@@ -5943,6 +5987,10 @@ TPtr makeArrayType(int64_t asize, TPtr elem, bool makePacked)
         sizeVal = l3int22z / 48 + numBits;
         if (sizeVal == 1)
             bitsVal = l3int22z;
+    } else if (byteSize(elem) % 6 != 0 and isCharBased(elem)) {
+        /* Rows of chars whose length is not whole words follow one another
+           byte by byte, as b6cc lays them. */
+        sizeVal = (asize * byteSize(elem) + 5) / 6;
     } else {
         sizeVal = asize * typeSize(elem);
     }
@@ -6436,6 +6484,26 @@ L11523:         curSlot = &cases.pairs[pairIdx];
         fld->fpk.shift = cases.pairs[0].first - 8;
         fld->pck.offset = cases.pairs[0].second;
         cases.pairs[0].first = cases.pairs[0].first - 8;
+        goto L11622;
+    } else if (fldType.p.pk == kindArray and isCharBased(fldType)) {
+        /* An array of chars goes on from the last char's byte, and what
+           follows it from its own last; its first byte is kept in shift. */
+        int64_t bias = 0;
+        if (cases.count == 1 and cases.pairs[0].first >= 8 and
+            cases.pairs[0].second == cases.size - 1) {
+            bias = (48 - cases.pairs[0].first) / 8;
+            fld->pck.offset = cases.pairs[0].second;
+        } else
+            fld->pck.offset = cases.size;
+        fld->fpk.pckfield = false;
+        fld->fpk.shift = bias;
+        int64_t endByte = bias + byteSize(fldType);
+        cases.size = fld->pck.offset + (endByte + 5) / 6;
+        cases.count = 0;
+        if (endByte % 6 != 0) {
+            cases.count = 1;
+            cases.pairs[0] = std::make_pair(48 - 8 * (endByte % 6), cases.size - 1);
+        }
         goto L11622;
     }
     fld->fpk.pckfield = false;
@@ -6973,6 +7041,8 @@ ExprPtr decayArray(ExprPtr e)
         return e;
     if (not isCharArray(e->vt.typ))
         return mkRef(e, getPtrType(e->vt.typ.rep()->base));
+    if (not charAligned(e))
+        return charArrFat(e);
     return mkFat(mkRef(e, IntegerType), charPtrType, e->vt.typ.p.pad == 0);
 } /* decayArray */
 
@@ -7065,6 +7135,13 @@ L55:        lookupMode = lookField;
                                     scaleIdx(curExpr, l4step6z)), NULL);
         } else if (l4typ3z.p.pk != kindArray) {
             error(errWrongVarTypeBefore);
+        } else if (l4typ3z.rep()->base == CharType and not charAligned(l4exp1z)) {
+            /* A char of an array that need not begin a word: through a char
+               pointer to its first byte, with the bound checked here. */
+            if (curExpr->op == GETENUM and
+                (curExpr->num1 < 0 or l4typ3z.rep()->asize <= curExpr->num1))
+                error(29); /* errIndexOutOfBounds */
+            curExpr = flatMemAt(mkByteAdd(charArrFat(l4exp1z), curExpr));
         } else {
             l4exp1z = mkExpr(GETELT, l4typ3z.rep()->base,
                              l4exp1z, curExpr);
@@ -7534,6 +7611,9 @@ void Factor::stdCall()
                         if (hashTravPtr->fpk.pckfield and
                             hashTravPtr->typ == CharType)
                             resultValue += (40 - hashTravPtr->fpk.shift) / 8;
+                        else if (not hashTravPtr->fpk.pckfield and
+                                 isCharBased(hashTravPtr->typ))
+                            resultValue += hashTravPtr->fpk.shift;
                     }
                 }
                 inSymbol();
@@ -7855,7 +7935,11 @@ void parseUnaryExpression()
                 /* A char with a word to itself sits in its last byte. */
                 curExpr = mkFat(mkRef(curExpr, IntegerType), charPtrType, true);
             else {
-                /* The address of an lvalue is a pointer to its type. */
+                /* The address of an lvalue is a pointer to its type, which
+                   an array of chars that need not begin a word has none of. */
+                if (arg1Type.p.pk == kindArray and isCharBased(arg1Type) and
+                    not charAligned(curExpr))
+                    error(27); /* errExpressionWhereVariableExpected */
                 curExpr = mkRef(curExpr, getPtrType(arg1Type));
             }
         } break;
@@ -8514,17 +8598,25 @@ void emitInitOf(IdentRecPtr var, int64_t start)
 
 // Parse one global's '= initializer' into initList and write it out.  A '[index]=' designator opens a new segment; bare items and
 // 'value:count' fills accumulate into the current segment.
-/* A record whose chars are packed, or an array of them: an initializer, a word
-   an item, cannot say yet where in a word a char goes. */
+/* Chars that share words: a record's packed char members or an array member
+   that does not begin a word, rows of chars that do not, and arrays of any of
+   them.  An initializer, a word an item, cannot say yet where they go. */
 bool packsChars(TPtr t)
 {
-    while (t.p.pk == kindArray)
+    while (t.p.pk == kindArray) {
+        if (isCharBased(t.rep()->base) and byteSize(t.rep()->base) % 6 != 0 and
+            t.rep()->base.p.pk == kindArray)
+            return true;
         t = t.rep()->base;
+    }
     if (t.p.pk != kindStruct)
         return false;
-    for (IdentRecPtr f = t.rep()->fields; f; f = f->list())
+    for (IdentRecPtr f = t.rep()->fields; f; f = f->list()) {
         if ((f->typ == CharType and f->fpk.pckfield) or packsChars(f->typ))
             return true;
+        if (not f->fpk.pckfield and isCharBased(f->typ) and f->fpk.shift)
+            return true;
+    }
     return false;
 } /* packsChars */
 

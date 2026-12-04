@@ -41,7 +41,7 @@
 50 Symbol table overflow
 51 Long symbol overflow
 52 EOF encountered
-54 Initializer of a structure with packed chars
+54 Initializer of chars that share words
 55 More than 16 digits in a number
 56 No mantissa after the dot
 57 No exponent after E

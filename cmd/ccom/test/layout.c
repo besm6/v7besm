@@ -29,3 +29,21 @@ void lprint(struct lay *p)
            p->m.a, p->m.b, p->m.i, p->m.c, p->m.e,
            p->d.a[0][9], p->d.a[1][0], p->d.a[2][9], p->d.z);
 }
+
+/* A member that begins mid-word and a row, passed as char pointers: copied
+   into, handed back, and shown. */
+void lcopy(char *dst, char *src)
+{
+    while ((*dst++ = *src++) != 0)
+        ;
+}
+
+char *lrow(struct lay *p)
+{
+    return p->d.a[2];
+}
+
+void lshow(struct lay *p)
+{
+    printf("c: %s %s %s\n", p->t.l, p->d.a[1], p->d.a[2]);
+}

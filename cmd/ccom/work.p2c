@@ -879,6 +879,11 @@ int idxOffsets[10];
         }
         return;
     }
+    /* An array of chars that need not begin a word is reached through a char
+       pointer; one that gets here was missed. */
+    if ((exprToGen->typ.p.pk == kindArray) && isCharBased(exprToGen->typ) &&
+        ! charAligned(exprToGen))
+        error(206);
     l5var29z  =  exprToGen;
     while (l5var29z->op == GETELT) {
         idxExpr = stripIdx(l5var29z->expr2, &idxOffsets[dimCnt]);
@@ -2669,7 +2674,7 @@ void definePtrType(tptr toType) {
 // promoted.
 void packOneField(int recIsLsb) {
 int fieldWidth, pairIdx, minFirst, scanIdx, curFirst;
-int placed, wholeWord;
+int placed, wholeWord, bias, endByte;
 pair *curSlot;
     wholeWord  =  true;
     if (isPacked) {
@@ -2738,6 +2743,29 @@ pair *curSlot;
         curField->fpk.p.shift  =  curSlot->first - 8;
         curField->pck.p.offset  =  curSlot->second;
         curSlot->first  =  curSlot->first - 8;
+    } else if (curField->typ.p.pk == kindArray && isCharBased(curField->typ)) {
+        /* An array of chars goes on from the last char's byte, and what
+           follows it from its own last; its first byte is kept in shift. */
+        wholeWord  =  false;
+        curSlot  =  &cases.pairs[0];
+        if ((cases.count == 1) && (curSlot->first >= 8) &&
+            (curSlot->second == cases.size - 1)) {
+            bias  =  (48 - curSlot->first) / 8;
+            curField->pck.p.offset  =  curSlot->second;
+        } else {
+            bias  =  0;
+            curField->pck.p.offset  =  cases.size;
+        }
+        curField->fpk.p.pckfield  =  false;
+        curField->fpk.p.shift  =  bias;
+        endByte  =  bias + byteSize(curField->typ);
+        cases.size  =  curField->pck.p.offset + (endByte + 5) / 6;
+        cases.count  =  0;
+        if (endByte % 6 != 0) {
+            cases.count  =  1;
+            curSlot->first  =  48 - 8 * (endByte % 6);
+            curSlot->second  =  cases.size - 1;
+        }
     }
     if (wholeWord) {
         curField->fpk.p.pckfield  =  false;
@@ -3339,6 +3367,13 @@ L55:
                                     scaleIdx(curExpr, l4step6z)), NULL);
         } else if (l4typ3z.p.pk != kindArray) {
             error(errWrongVarTypeBefore);
+        } else if (l4typ3z.rep->base == charType && ! charAligned(l4exp1z)) {
+            /* A char of an array that need not begin a word: through a char
+               pointer to its first byte, with the bound checked here. */
+            if ((curExpr->op == GETENUM) &&
+                ((curExpr->num1 < 0) || (l4typ3z.rep->asize <= curExpr->num1)))
+                error(29); /* errIndexOutOfBounds */
+            curExpr = flatMemAt(mkByteAdd(charArrFat(l4exp1z), curExpr));
         } else {
             l4exp1z  =  mkExpr(GETELT, l4typ3z.rep->base,
                               l4exp1z, curExpr);
@@ -3560,6 +3595,9 @@ int hasFields;
                         if (hashTravPtr->fpk.p.pckfield &&
                             hashTravPtr->typ == charType)
                             resultValue += (40 - hashTravPtr->fpk.p.shift) / 8;
+                        else if (hashTravPtr->fpk.p.pckfield == 0 &&
+                                 isCharBased(hashTravPtr->typ))
+                            resultValue += hashTravPtr->fpk.p.shift;
                     }
                 }
                 inSymbol();
@@ -3871,7 +3909,11 @@ int bit;
                 /* A char with a word to itself sits in its last byte. */
                 curExpr = mkFat(mkRef(curExpr, intType), charPtrType, true);
             } else {
-                /* The address of an lvalue is a pointer to its type. */
+                /* The address of an lvalue is a pointer to its type, which
+                   an array of chars that need not begin a word has none of. */
+                if ((arg1Type.p.pk == kindArray) && isCharBased(arg1Type) &&
+                    ! charAligned(curExpr))
+                    error(27); /* errExpressionWhereVariableExpected */
                 curExpr = mkRef(curExpr, getPtrType(arg1Type));
             }
             break;
@@ -4596,17 +4638,24 @@ inititem *item;
 // '[index]=' designator moves the destination; bare items and 'value:count'
 // fills follow one another.  An unbraced initializer is a single scalar (','
 // separates declarators, not items).
-/* A record whose chars are packed, or an array of them: an initializer, a word
-   an item, cannot say yet where in a word a char goes. */
+/* Chars that share words: a record's packed char members or an array member
+   that does not begin a word, rows of chars that do not, and arrays of any of
+   them.  An initializer, a word an item, cannot say yet where they go. */
 int packsChars(tptr t) {
 irptr f;
-    while (t.p.pk == kindArray)
+    while (t.p.pk == kindArray) {
+        if (isCharBased(t.rep->base) && (byteSize(t.rep->base) % 6 != 0) &&
+            (t.rep->base.p.pk == kindArray))
+            return true;
         t  =  t.rep->base;
+    }
     if (t.p.pk != kindStruct)
         return false;
     f  =  t.rep->fields;
     while (f) {
         if ((f->typ == charType) && f->fpk.p.pckfield || packsChars(f->typ))
+            return true;
+        if (f->fpk.p.pckfield == 0 && isCharBased(f->typ) && f->fpk.p.shift)
             return true;
         f  =  f->list;
     }

@@ -1,6 +1,7 @@
 // Structures with char members and char arrays, laid out as b6cc lays them:
 // layout.c's lfill() fills one and this reads it, then this fills one and
-// lprint() reads it.  Not in the suite until ccom's layout is b6cc's.
+// lprint() reads it, and char pointers to the parts that begin mid-word go
+// across both ways.
 typedef struct { char a, b, c, d, e; } s5;
 typedef struct { char f[32]; char s[32]; } s66;
 typedef struct { char n[100]; char m[8]; char f; char l[100]; } tar;
@@ -11,6 +12,9 @@ typedef struct { char a[3][10]; char z; } d2;
 typedef struct { s5 a; s66 b; tar t; ci c; uc u; mix m; d2 d; } lay;
 void lfill(lay *) assembler;
 void lprint(lay *) assembler;
+void lcopy(char *, char *) assembler;
+char *lrow(lay *) assembler;
+void lshow(lay *) assembler;
 lay x, y;
 char *cp;
 
@@ -33,4 +37,13 @@ void main(int argc, char **argv) {
     *cp = *cp + 5;
     y.d.a[0][9] = 48; y.d.a[1][0] = 49; y.d.a[2][9] = 50; y.d.z = 51;
     lprint(&y);
+    // A member that begins mid-word and a row, as char pointers both ways.
+    lcopy(y.t.l, "tail");
+    lcopy(y.d.a[1], "row1");
+    cp = lrow(&y);
+    cp[0] = 'r';
+    cp[1] = '2';
+    cp[2] = 0;
+    printf("p: %s %s %s\n", y.t.l, y.d.a[1], y.d.a[2]);
+    lshow(&y);
 }

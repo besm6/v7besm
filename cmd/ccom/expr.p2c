@@ -38,6 +38,15 @@ extern unsigned typeSize(tptr typtr) {
 } /* typeSize */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* A type made of chars all the way down: a char, or an array of them, or of
+   rows of them. */
+extern int isCharBased(tptr t) {
+    while (t.p.pk == kindArray)
+        t  =  t.rep->base;
+    return t == charType;
+} /* isCharBased */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 /* What sizeof says: bytes, as b6cc counts them.  A char is one, an array of
    chars, rows of them included, its length, and anything else its words, six
    bytes each. */
@@ -181,6 +190,10 @@ inptr icand;
         sizeVal  =  l3int22z / 48U + numBits;
         if (sizeVal == 1)
             bitsVal  =  l3int22z;
+    } else if (byteSize(elementType) % 6 != 0 && isCharBased(elementType)) {
+        /* Rows of chars whose length is not whole words follow one another
+           byte by byte, as b6cc lays them. */
+        sizeVal  =  (asize * byteSize(elementType) + 5) / 6;
     } else {
         sizeVal  =  asize * typeSize(elementType);
     }
@@ -607,6 +620,37 @@ extern eptr mkByteAdd(eptr ptr, eptr cnt) {
 } /* mkByteAdd */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+eptr mkRef(eptr lval, tptr typ);
+eptr scaleIdx(eptr n, int step);
+//
+/* Whether an lvalue that is an array of chars begins a word: a whole object
+   does, a member does where it is the first thing in its word, and a row does
+   where it is whole words long and the array it is a row of begins one.  An
+   array member's first byte is kept in its shift, which nothing else of an
+   unpacked member uses. */
+extern int charAligned(eptr e) {
+    if (e->op == GETFIELD)
+        return e->id2->fpk.p.pckfield || e->id2->fpk.p.shift == 0;
+    if (e->op == GETELT && e->expr1->typ.p.pk == kindArray)
+        return byteSize(e->typ) % 6 == 0 && charAligned(e->expr1);
+    return true;
+} /* charAligned */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* The char pointer to the first byte of an array of chars, which need not be
+   the first of its word: a member's own first byte, or a row's offset from
+   the start of the array it is a row of. */
+extern eptr charArrFat(eptr e) {
+    if (e->op == GETFIELD && ! charAligned(e))
+        return mkByteAdd(mkFat(mkRef(e, intType), charPtrType, false),
+                         mkIntLit(e->id2->fpk.p.shift));
+    if (e->op == GETELT && ! charAligned(e))
+        return mkByteAdd(charArrFat(e->expr1),
+                         scaleIdx(e->expr2, byteSize(e->typ)));
+    return mkFat(mkRef(e, intType), charPtrType, false);
+} /* charArrFat */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 /* The address in a pointer, without its byte. */
 eptr thinPtr(eptr e, tptr typ) {
     return mkExpr(SETAND, typ, e, mkIntLit(077777));
@@ -693,6 +737,8 @@ extern eptr decayArray(eptr e) {
         return e;
     if (! isCharArray(e->typ))
         return mkRef(e, getPtrType(e->typ.rep->base));
+    if (! charAligned(e))
+        return charArrFat(e);
     return mkFat(mkRef(e, intType), charPtrType, e->typ.p.pad == 0);
 } /* decayArray */
 //

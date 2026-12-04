@@ -1,0 +1,8 @@
+// An array of chars that begins mid-word has no address of its own type, only
+// a char pointer to its first byte; and rows of five share words, which an
+// initializer, a word an item, cannot say yet.
+typedef struct { char c; char s[7]; } r;
+r v;
+char (*q)[7];
+char g[2][5] = { "abcd", "efgh" };
+void main(int argc, char **argv) { q = &v.s; }

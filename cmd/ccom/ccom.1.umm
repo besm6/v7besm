@@ -24,7 +24,7 @@ called by it. The language is not C:
 | names are eight characters, capital and small letters being different; a *$* may stand anywhere but first
 | *printf* and its fellows are built in, and any other routine of the library is declared with *assembler* after its parameters; the headers of /usr/include are C, which ccom does not yet read
 | *sizeof* counts bytes, as C does, but a one-character literal is a *char* to it
-| a structure may not have a tag
+| a structure may not have a tag; structures and *char* arrays are laid out as the C compiler lays them, except that bit fields are packed, and an initializer may not give chars that share a word
 
 ## FILES
 

@@ -94,8 +94,8 @@ reaches it off r1; the others pay a `utc`, in some 400 places.
 |---|--:|--:|
 | `lex` | 1,093 | 4,421 |
 | `out` | 1,129 | 4,012 |
-| `expr` | 1,489 | 4,960 |
-| `work` | 7,134 | 6,290 |
+| `expr` | 1,580 | 4,993 |
+| `work` | 7,291 | 6,323 |
 
 `work` is still the largest by far: what is nested in `programme` shares its locals, and would have to
 be hoisted to file scope before it could move. Two names had to change on becoming shared, `strLen` and
@@ -215,34 +215,49 @@ Left out:
 
 ## Structure layout
 
-Toward `b6cc`'s layout (`doc/Besm6_Data_Representation.md` §4), in steps. **A `char` array is packed**,
-six to a word, whether it says `__packed` or not: there are no arrays of a character a word any more,
-and an `int` array is what takes their place. The lexer's line buffer went from 132 words to 22, and
-reading it costs a helper call where it cost a load. **`char` members of an ordinary structure share
-words**, in order and from the top byte down, as `b6cc` lays them: a `char` takes the next byte of
-the word the `char`s just before it began, and any other member starts a word of its own. In a union
-a `char` is the top byte. **`sizeof` and `offsetof` count bytes**: a `char` is one, an array of
-`char`s its length, rows included, and anything else six to a word; a packed `char` member's offset
-is its byte. The built-in `malloc` takes bytes too, as C's does, rounding up to the arena's words, so
-the compiler's own `malloc(offsetof(identrec, szBase))` came through unchanged; its one `talloc`,
-which takes words, divides by six. A one-character literal is still a `char` to `sizeof`, where C
-says `int`. An array still starts on a word: the last step.
+`b6cc`'s layout (`doc/Besm6_Data_Representation.md` §4), byte for byte; `test/run/layout.p2c` and
+`layout.c` check it across the boundary, C filling what P2C reads and back, char pointers to the
+parts that begin mid-word included.
 
-Two things do not follow `b6cc`. An initializer is still a stream of words, one an item, which cannot
-say where in a shared word a `char` goes; until initializers learn the members, with the rest of C's
-(step 6.4), an initializer of a structure with packed `char`s is error 54 rather than a wrong value.
-And bit fields keep P2C's packing, first fit into as few words as will hold them, which a run of
-`char`s before the first one does not join. That is a choice, not a gap: `b6cc` gives every bit field
-a word of its own, value in the low bits, so `{ unsigned a:6, b:18, c:16; char tail; }` is 24 bytes
-there, and a structure with bit fields is not one to share with `b6cc`'s code.
-`test/layout.p2c` checks the lot against `b6cc` (`test/layout.sh`) and joins the suite when it passes.
+- **A `char` array is packed**, six to a word, whether it says `__packed` or not; an `int` array is
+  what takes the place of a character a word. The lexer's line buffer went from 132 words to 22.
+- **`char` members share words**, in order and from the top byte down: a `char` takes the next byte
+  of the word the `char`s just before it began, and **an array of `char`s goes on from there**, so
+  the tar-like `{ char n[100]; char m[8]; char f; char l[100]; }` has `m` at byte 100 and `l` at
+  109. Any other member starts a word of its own. In a union a `char` is the top byte. **Rows of
+  `char`s follow one another byte by byte**: `char a[3][10]` is 30 bytes, five words.
+- **`sizeof` and `offsetof` count bytes**: a `char` is one, an array of `char`s its length, rows
+  included, and anything else six to a word; a packed `char` member's offset is its byte. The
+  built-in `malloc` takes bytes too, rounding up to the arena's words, so the compiler's own
+  `malloc(offsetof(identrec, szBase))` came through unchanged; its one `talloc`, which takes words,
+  divides by six.
+
+An array that begins a word, a whole object or a member or row that happens to, is indexed as it
+always was. One that need not is reached through a char pointer to its first byte: `charAligned()`
+works that out along the chain of members and rows, a member keeping its first byte in the `shift`
+an unpacked member does not otherwise use, and `charArrFat()` builds the pointer, so indexing,
+storing, `&` of an element and decaying to `char *` are the char pointer's own. Such an array has no
+address of its own type (`char (*)[7]`), and is error 27 where one is asked for. Codegen that meets
+one anyway says internal error 206 rather than stepping by words. The address of a packed `char`
+member is a pointer to its byte.
+
+What does not follow `b6cc`: an initializer is still a stream of words, one an item, which cannot
+say where in a shared word a `char` goes; until initializers learn the members, with the rest of
+C's (step 6.4), one of chars that share words is error 54 rather than a wrong value. A one-character
+literal is still a `char` to `sizeof`, where C says `int`. And bit fields keep P2C's packing, first
+fit into as few words as will hold them, which a run of `char`s before the first one does not join.
+That is a choice: `b6cc` gives every bit field a word of its own, value in the low bits, so
+`{ unsigned a:6, b:18, c:16; char tail; }` is 24 bytes there, and a structure with bit fields is not
+one to share with `b6cc`'s code.
+
+The whole of it cost 325 words of image (20,111 to 20,436) and 320 of arena.
 
 ## Does the compiler fit?
 
-`/usr/bin/ccom` is 20,188 words of 28,672, and its arena takes what is left: 7,424 words, of which
-compiling `work` needs 6,290, and that is the tightest thing about it. The two big files use the buffers
+`/usr/bin/ccom` is 20,436 words of 28,672, and its arena takes what is left: 7,168 words, of which
+compiling `work` needs 6,323, and that is the tightest thing about it. The two big files use the buffers
 stdio keeps for stdin and stdout (`lib/iobufs.c`), since nothing is left for malloc; a first version let
-it fail, and made a system call per character. A program of one's own starts with 7,117 of them free.
+it fail, and made a system call per character. A program of one's own starts with 6,861 of them free.
 Before the port I had estimated 28,297 in all, arena included.
 
 **What a header costs** (`test/hdrcost.sh`). A routine declared takes 8 words of arena and each parameter
@@ -250,7 +265,7 @@ Before the port I had estimated 28,297 in all, arena included.
 routines with 113 parameters and the `FILE` typedef, takes 885 words; `<string.h>` 352; `<math.h>` 449.
 `<stdlib.h>`, `<ctype.h>` and `<unistd.h>` do not get through yet, and by the count of their
 prototypes come to about 1,300 together, so the usual five take some 2,500 and leave a program about
-4,700. `<curses.h>`, 112 routines, would take 1,500 on its own. Every word stage 6 adds to the image
+4,400. `<curses.h>`, 112 routines, would take 1,500 on its own. Every word stage 6 adds to the image
 comes off the same arena. These are the headers as `b6cc` has them; the native compiler gets its own
 `<stdio.h>`, which can leave out what few programs call. Leaving parameters unnamed saves nothing,
 since an unnamed one still gets a record; keeping only their types would save about a third.
