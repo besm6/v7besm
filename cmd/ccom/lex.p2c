@@ -351,6 +351,7 @@ int charBits, charMask, charsPerWord, fillByte;
 int val;
 int jb1473[8];
 int textLit;
+symbol prevSY;                  /* a struct, union or enum keyword: a tag follows */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 /* What a letter after a backslash stands for, or 0. */
@@ -461,7 +462,7 @@ void lexer() {
         SY  =  IDENT;
         /* A tag lives in the mirror bucket: no ordinary name can meet it
            there, nor it one. */
-        if (tagNext) {
+        if (has([STRUCTSY, UNIONSY, ENUMSY], prevSY)) {
             bucket  =  bucket ^ 0100;
             lookupMode  =  lookUse;
         }
@@ -767,6 +768,7 @@ L2290:
 } /* lexer */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+        prevSY  =  SY;
         if(setjmp(jb1473));
 L1473:  while(skipSp());
         if (CH == '#' && linePos == 1) {

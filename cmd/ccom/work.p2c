@@ -44,7 +44,6 @@ int lookup2;
 int lookupMode;
 static int condLabCnt;
 int isDefined;
-int tagNext;                    // the next name is a struct, union or enum tag
 static int readNext;
 int bailOut;
 int errors;
@@ -2627,6 +2626,23 @@ int noComma, flags;
 } /* parseSignature */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* A type name entered in the current scope: a typedef, or a tag in the
+   mirror bucket. */
+irptr enterType(int name, int bkt, tptr typ) {
+irptr np;
+    np = malloc(offsetof(identrec, szBase));
+    { register identrec *ir = np;
+        ir->id  =  name;
+        ir->typ  =  typ;
+        ir->pck.next  =  symHash[bkt];
+        ir->pck.p.offset  =  curFrameRegTemplate;
+        ir->pck.p.cl  =  TYPEID;
+    }
+    symHash[bkt]  =  np;
+    return np;
+} /* enterType */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 tptr parseTypeRef(int skipTarget) {
 typedef struct {
             int first, second;
@@ -2652,41 +2668,57 @@ int tagName, tagBucket;
 tptr outer121z;
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-/* A tag, in the mirror bucket of the current scope, naming typ. */
-irptr newTag(tptr typ) {
-irptr np;
-    np = malloc(offsetof(identrec, szBase));
-    { register identrec *ir = np;
-        ir->id  =  tagName;
-        ir->pck.p.offset  =  curFrameRegTemplate;
-        ir->pck.p.cl  =  TYPEID;
-        ir->pck.p.next  =  symHash[tagBucket];
-        ir->typ  =  typ;
-    }
-    symHash[tagBucket]  =  np;
-    return np;
-} /* newTag */
-//
-/* What a tag names before its body: a pointer whose base the body sets. */
-tptr standIn() {
+/* What a tag names before its body, and a typedef name before its
+   definition: a pointer, whose base the body or the definition sets. */
+tptr mkStandIn(tptr toType) {
 tptr p;
     p.rep = malloc(offsetof(types, szPtr));
-    p.rep->base = intType;
+    p.rep->base = toType;
     p.p.psize = 1;
     p.p.bits = 15;
     p.p.pk = kindPtr;
     return p;
-} /* standIn */
+} /* mkStandIn */
+//
+/* The keyword and the tag after it, if any.  A tag without a body: the type
+   it names is curType, and the answer true.  Otherwise tag is the entry the
+   body completes, entered first so that the body can point to itself. */
+int readTag() {
+irptr found;
+int isEnum, useOnly;
+    isEnum  =  SY == ENUMSY;
+    inSymbol();
+    if (! has([IDENT,TYPESY], SY))
+        return false;
+    tagName  =  curIdent;
+    tagBucket  =  bucket;
+    found  =  hashTravPtr;
+    inSymbol();
+    useOnly  =  SY != BEGINSY;
+    if (found == NULL ||
+        ! useOnly && found->pck.p.offset != curFrameRegTemplate) {
+        if (useOnly && isEnum) {
+            error(errNotAType);
+            curType  =  intType;
+            return true;
+        }
+        found  =  enterType(tagName, tagBucket, mkStandIn(intType));
+    } else if (! useOnly && found->typ.p.pk != kindPtr) {
+        error(errIdentAlreadyDefined);
+        return false;
+    }
+    if (useOnly) {
+        curType  =  found->typ;
+        isForwardRef  =  curType.p.pk == kindPtr;
+        return true;
+    }
+    tag  =  found;
+    return false;
+} /* readTag */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 void definePtrType(tptr toType) {
-    /* Heap-allocated pointer descriptor (forward-placeholder, patched in
-       place when the real pointee type is later defined). */
-    curType.rep = malloc(offsetof(types, szPtr));
-    curType.rep->base = toType;
-    curType.p.psize = 1;
-    curType.p.bits = 15;
-    curType.p.pk = kindPtr;
+    curType  =  mkStandIn(toType);
     curEnum = malloc(offsetof(identrec, szBase));
     { register identrec *ir = curEnum;
         ir->pck.next  =  typelist;
@@ -2978,32 +3010,13 @@ int recIsLsb, fieldIsInt, fieldIsNarrow, declWidth, anonymous;
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
     lsbOrder  =  false;
     isForwardRef  =  false;
+    tag  =  NULL;
 L12247:
     if (SY == IDENT)
         markTypeSym();
     if (SY == ENUMSY) {
-        tag  =  NULL;
-        tagName  =  0;
-        tagNext  =  true;
-        inSymbol();
-        tagNext  =  false;
-        if (has([IDENT,TYPESY], SY)) {
-            tag  =  hashTravPtr;
-            tagName  =  curIdent;
-            tagBucket  =  bucket;
-            inSymbol();
-        }
-        if (tagName != 0 && SY != BEGINSY) {
-            /* enum E: the type its body made. */
-            if (tag == NULL) {
-                error(errNotAType);
-                curType  =  intType;
-            } else
-                curType  =  tag->typ;
+        if (readTag())
             goto L12460;
-        }
-        if (tag != NULL && tag->pck.p.offset == curFrameRegTemplate)
-            error(errIdentAlreadyDefined);
         checkSymAndRead(BEGINSY);
         span  =  0;
         nextEnum  =  0;
@@ -3083,8 +3096,6 @@ L12247:
                 curEnum  =  curEnum->list;
             }
         }
-        if (tagName != 0)
-            newTag(curType);
     } else if (charClass == MUL) {
         inSymbol();
         if (! has([IDENT,TYPESY], SY)) {
@@ -3160,32 +3171,8 @@ L12366:             error(errNotAType);
             // size = max member); the only difference from a struct is the
             // layout mode passed to parseRecordDecl.
             typeIsUnion  =  SY == UNIONSY;
-            tag  =  NULL;
-            tagNext  =  true;
-            inSymbol();
-            tagNext  =  false;
-            if (has([IDENT,TYPESY], SY)) {
-                /* A tag: without a body, the type it names, or a stand-in
-                   pointer until the body comes; with one, it is entered
-                   first, so that the body can point to itself. */
-                tagName  =  curIdent;
-                tagBucket  =  bucket;
-                tag  =  hashTravPtr;
-                inSymbol();
-                if (SY != BEGINSY) {
-                    if (tag == NULL)
-                        tag  =  newTag(standIn());
-                    curType  =  tag->typ;
-                    isForwardRef  =  curType.p.pk == kindPtr;
-                    goto L12460;
-                }
-                if (tag == NULL || tag->pck.p.offset != curFrameRegTemplate)
-                    tag  =  newTag(standIn());
-                else if (tag->typ.p.pk != kindPtr) {
-                    error(errIdentAlreadyDefined);
-                    tag  =  NULL;
-                }
-            }
+            if (readTag())
+                goto L12460;
             curType.rep = malloc(offsetof(types, szStruct));
             { register types *ty = (curType.rep);
                 ty->variants.rep  =  NULL;
@@ -3208,13 +3195,13 @@ L12366:             error(errNotAType);
             cases.runFree  =  0;
             parseRecordDecl(&curType, true, typeIsUnion);
             typ121z  =  outer121z;
-            if (tag != NULL) {
-                tag->typ.rep->base  =  curType;
-                tag->typ  =  curType;
-            }
         } else {
             error(errNotAType);
         }
+    }
+    if (tag != NULL) {
+        tag->typ.rep->base  =  curType;
+        tag->typ  =  curType;
     }
 L12460:
     tempType  =  curType;
@@ -5860,24 +5847,18 @@ void exitScope(int a) {
                         curIdRec->typ  =  curDeclarator.typ;
                     }
                     typelist = hash(typelist, curIdRec);
-                } else {
-                    curIdRec = malloc(offsetof(identrec, szBase));
-                    { register identrec *ir = curIdRec;
-                        ir->id  =  curDeclarator.name;
-                        ir->pck.p.offset  =  curFrameRegTemplate;
-                        ir->typ  =  curDeclarator.typ;
-                        ir->pck.p.cl  =  TYPEID;
-                    }
-                }
-                /* definePtrType parks lineCnt in offset so error 79 can
-                   name the line of an unresolved forward reference.  The
-                   record is a real symbol now, and lookDef stops its walk at
-                   the first entry whose offset is not the frame template, so
-                   anything hashing behind a leftover line number would be
-                   invisible to it. */
-                curIdRec->pck.p.offset  =  curFrameRegTemplate;
-                curIdRec->pck.p.next  =  symHash[curDeclarator.bucket];
-                symHash[curDeclarator.bucket]  =  curIdRec;
+                    /* definePtrType parks lineCnt in offset so error 79 can
+                       name the line of an unresolved forward reference.  The
+                       record is a real symbol now, and lookDef stops its walk
+                       at the first entry whose offset is not the frame
+                       template, so anything hashing behind a leftover line
+                       number would be invisible to it. */
+                    curIdRec->pck.p.offset  =  curFrameRegTemplate;
+                    curIdRec->pck.p.next  =  symHash[curDeclarator.bucket];
+                    symHash[curDeclarator.bucket]  =  curIdRec;
+                } else
+                    enterType(curDeclarator.name, curDeclarator.bucket,
+                              curDeclarator.typ);
             }
             moreDecls  =  SY == COMMA;
             if (moreDecls)

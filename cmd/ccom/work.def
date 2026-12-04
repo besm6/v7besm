@@ -17,7 +17,6 @@ extern int objHalfIdx;
 extern int lookup2;
 extern int lookupMode;
 extern int isDefined;
-extern int tagNext;
 extern int bailOut;
 extern int errors;
 extern irptr hashTravPtr;

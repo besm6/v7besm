@@ -1173,7 +1173,6 @@ int64_t objHalfIdx,
 bool atEOL,
     checkTypes,
     isDefined, readNext,
-    tagNext,        // the next name is a struct, union or enum tag
     errors,
     bool110z;
 bool lexSaveEOL;
@@ -2574,6 +2573,7 @@ inSymbol::inSymbol()
     unsigned char prevCH;
     unsigned char litQuote = 0;
     bool textLit = false;
+    Symbol prevSY = SY;     // a struct, union or enum keyword: a tag follows
 {
 L1473:
         while (skipSp()) ;
@@ -2622,7 +2622,7 @@ L1473:
                 SY = IDENT;
                 /* A tag lives in the mirror bucket: no ordinary name can
                    meet it there, nor it one. */
-                if (tagNext) {
+                if (has(Bits(STRUCTSY, UNIONSY, ENUMSY), prevSY)) {
                     bucket = bucket ^ 0100;
                     lookupMode = lookUse;
                 }
@@ -6037,6 +6037,20 @@ TPtr makeArrayType(int64_t asize, TPtr elem)
     return arrayType;
 } /* makeArrayType */
 
+// A type name entered in the current scope: a typedef, or a tag in the
+// mirror bucket.
+IdentRecPtr enterType(int64_t name, int64_t bkt, TPtr typ)
+{
+    IdentRecPtr np = besm6_alloc_record<IdentRec>(offsetof(IdentRec, szBase));
+    np->id = name;
+    np->typ = typ;
+    np->pck.nidx = ord(symHash[bkt]);
+    np->pck.offset = curFrameRegTemplate;
+    np->pck.cl = TYPEID;
+    symHash[bkt] = np;
+    return np;
+} /* enterType */
+
 struct parseTypeRef {
     static std::vector<parseTypeRef*> super;
     parseTypeRef(TPtr & newtype, int64_t skipTarget_);
@@ -6063,6 +6077,9 @@ struct parseTypeRef {
     // declarator '*' directly to such a curType must reuse it as-is
     // instead of wrapping it in another getPtrType -- see parseOneDeclarator.
     bool isForwardRef;
+    // The tag the record or enum being parsed completes, and its name.
+    IdentRecPtr tag;
+    int64_t tagName, tagBucket;
     bool cond;
     caserec cases;
     int64_t numBits, l3int22z, span, rangeCnt, curDim;
@@ -6074,38 +6091,56 @@ struct parseTypeRef {
     rangeRec curRange;
     IdentRecPtr l3idr31z;
 
-    // A tag, in the mirror bucket of the current scope, naming typ.
-    static IdentRecPtr newTag(int64_t name, int64_t tagBucket, TPtr typ) {
-        IdentRecPtr tag = besm6_alloc_record<IdentRec>(offsetof(IdentRec, szBase));
-        tag->id = name;
-        tag->pck.offset = curFrameRegTemplate;
-        tag->pck.cl = TYPEID;
-        tag->typ = typ;
-        tag->pck.nidx = ord(symHash[tagBucket]);
-        symHash[tagBucket] = tag;
-        return tag;
-    } /* newTag */
-
-    // What a tag names before its body: a pointer whose base the body sets.
-    static TPtr standIn() {
+    // What a tag names before its body, and a typedef name before its
+    // definition: a pointer, whose base the body or the definition sets.
+    static TPtr mkStandIn(TPtr toType) {
         TPtr p{};
         p.setRep(besm6_alloc_record<Types>(offsetof(Types, szPtr)));
-        p.rep()->base = IntegerType;
+        p.rep()->base = toType;
         p.p.psize = 1;
         p.p.bits = 15;
         p.p.pk = kindPtr;
         return p;
-    } /* standIn */
+    } /* mkStandIn */
+
+    // The keyword and the tag after it, if any.  A tag without a body: the
+    // type it names is curType, and the answer true.  Otherwise tag is the
+    // entry the body completes, entered first so that the body can point to
+    // itself.
+    bool readTag() {
+        bool isEnum = SY == ENUMSY;
+        inSymbol();
+        if (SY != IDENT and SY != TYPESY)
+            return false;
+        tagName = curIdent;
+        tagBucket = bucket;
+        IdentRecPtr found = hashTravPtr;
+        inSymbol();
+        bool useOnly = SY != BEGINSY;
+        if (found == NULL or
+            (not useOnly and found->pck.offset != curFrameRegTemplate)) {
+            if (useOnly and isEnum) {
+                error(errNotAType);
+                curType = IntegerType;
+                return true;
+            }
+            found = enterType(tagName, tagBucket, mkStandIn(IntegerType));
+        } else if (not useOnly and found->typ.p.pk != kindPtr) {
+            error(errIdentAlreadyDefined);
+            return false;
+        }
+        if (useOnly) {
+            curType = found->typ;
+            isForwardRef = curType.p.pk == kindPtr;
+            return true;
+        }
+        tag = found;
+        return false;
+    } /* readTag */
 
     void definePtrType(TPtr toType) {
         IdentRecPtr & typelist = programme::super.back()->typelist;
-        /* Heap-allocated pointer descriptor (forward-placeholder, patched in
-           place when the real pointee type is later defined). */
-        curType.setRep(besm6_alloc_record<Types>(offsetof(Types, szPtr)));
-        curType.rep()->base = toType;
-        curType.p.psize = 1;
-        curType.p.bits = 15;
-        curType.p.pk = kindPtr;
+        curType = mkStandIn(toType);
         curEnum = besm6_alloc_record<IdentRec>(offsetof(IdentRec, szBase));
         curEnum->pck.nidx = ord(typelist);
         curEnum->id = curIdent;
@@ -6684,32 +6719,13 @@ parseTypeRef::parseTypeRef(TPtr & newtype, int64_t skipTarget_)
     super.push_back(this);
     lsbOrder = false;
     isForwardRef = false;
+    tag = NULL;
 L12247:
     if (SY == IDENT)
         markTypeSym();
     if (SY == ENUMSY) {
-        IdentRecPtr tag = NULL;
-        int64_t tagName = 0, tagBucket = 0;
-        tagNext = true;
-        inSymbol();
-        tagNext = false;
-        if (SY == IDENT or SY == TYPESY) {
-            tag = hashTravPtr;
-            tagName = curIdent;
-            tagBucket = bucket;
-            inSymbol();
-        }
-        if (tagName != 0 and SY != BEGINSY) {
-            /* enum E: the type its body made. */
-            if (tag == NULL) {
-                error(errNotAType);
-                curType = IntegerType;
-            } else
-                curType = tag->typ;
+        if (readTag())
             goto L12460;
-        }
-        if (tag != NULL and tag->pck.offset == curFrameRegTemplate)
-            error(errIdentAlreadyDefined);
         checkSymAndRead(BEGINSY);
         span = 0;
         nextEnum = 0;
@@ -6794,8 +6810,6 @@ L12247:
                 curEnum = curEnum->list();
             }
         }
-        if (tagName != 0)
-            newTag(tagName, tagBucket, curType);
     } else
     if (charClass == MUL) {
         inSymbol();
@@ -6871,31 +6885,8 @@ L12366:             error(errNotAType);
             // size = max member); the only difference from a struct is the
             // layout mode passed to parseRecordDecl.
             bool typeIsUnion = (SY == UNIONSY);
-            IdentRecPtr tag = NULL;
-            tagNext = true;
-            inSymbol();
-            tagNext = false;
-            if (SY == IDENT or SY == TYPESY) {
-                /* A tag: without a body, the type it names, or a stand-in
-                   pointer until the body comes; with one, it is entered
-                   first, so that the body can point to itself. */
-                int64_t tagName = curIdent, tagBucket = bucket;
-                tag = hashTravPtr;
-                inSymbol();
-                if (SY != BEGINSY) {
-                    if (tag == NULL)
-                        tag = newTag(tagName, tagBucket, standIn());
-                    curType = tag->typ;
-                    isForwardRef = curType.p.pk == kindPtr;
-                    goto L12460;
-                }
-                if (tag == NULL or tag->pck.offset != curFrameRegTemplate)
-                    tag = newTag(tagName, tagBucket, standIn());
-                else if (tag->typ.p.pk != kindPtr) {
-                    error(errIdentAlreadyDefined);
-                    tag = NULL;
-                }
-            }
+            if (readTag())
+                goto L12460;
             curType.setRep(
                 besm6_alloc_record<Types>(offsetof(Types, szStruct)));
             curType.rep()->variants.setRep(NULL);
@@ -6918,13 +6909,13 @@ L12366:             error(errNotAType);
             cases.runFree = 0;
             parseRecordDecl(curType, true, typeIsUnion);
             typ121z = outer121z;
-            if (tag != NULL) {
-                tag->typ.rep()->base = curType;
-                tag->typ = curType;
-            }
         } else {
             error(errNotAType);
         }
+    }
+    if (tag != NULL) {
+        tag->typ.rep()->base = curType;
+        tag->typ = curType;
     }
 L12460:
     tempType = curType;
@@ -10042,23 +10033,18 @@ programme::programme(int64_t & l2arg1z, IdentRecPtr const l2idr2z_, bool bodyBlo
                         pending->typ = d.type;
                         hash(typelist, pending);
                         curIdRec = pending;
-                    } else {
-                        curIdRec = besm6_alloc_record<IdentRec>(
-                            offsetof(IdentRec, szBase));
-                        curIdRec->id = d.name;
+                        // definePtrType parks lineCnt in offset so error 79
+                        // can name the line of an unresolved forward
+                        // reference.  The record is a real symbol now, and
+                        // lookDef stops its walk at the first entry whose
+                        // offset is not the frame template, so anything
+                        // hashing behind a leftover line number would be
+                        // invisible to it.
                         curIdRec->pck.offset = curFrameRegTemplate;
-                        curIdRec->typ = d.type;
-                        curIdRec->pck.cl = TYPEID;
-                    }
-                    // definePtrType parks lineCnt in offset so error 79 can
-                    // name the line of an unresolved forward reference.  The
-                    // record is a real symbol now, and lookDef stops its walk
-                    // at the first entry whose offset is not the frame
-                    // template, so anything hashing behind a leftover line
-                    // number would be invisible to it.
-                    curIdRec->pck.offset = curFrameRegTemplate;
-                    curIdRec->pck.nidx = ord(symHash[d.bucket]);
-                    symHash[d.bucket] = curIdRec;
+                        curIdRec->pck.nidx = ord(symHash[d.bucket]);
+                        symHash[d.bucket] = curIdRec;
+                    } else
+                        curIdRec = enterType(d.name, d.bucket, d.type);
                 });
             lookup2 = lookUse;
             inTypeDef = false;
