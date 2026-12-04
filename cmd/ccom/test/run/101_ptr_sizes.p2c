@@ -17,7 +17,7 @@ typedef struct { int a, b; } w2;
 typedef struct { int a, b, c; } w3;
 typedef struct { int a, b, c, d, e; } w5;
 typedef struct { int x[30]; } w30;
-typedef __packed struct { int:8 lo, mid, hi; } pk1;
+typedef struct { int:8 lo, mid, hi; } pk1;
 typedef struct { int val; node *next; } node;
 //
 w1 s1, d1;      w1 *p1, *q1;

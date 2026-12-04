@@ -3,14 +3,15 @@
 // eight-to-a-word slots at dst, and unpackt puts them back.  Six bits is two
 // octal digits, so a packed word of ascending values reads straight off.  A
 // call passes its last argument in the accumulator and pushes the two before
-// it, which is exactly the two words the routine pops.
+// it, which is exactly the two words the routine pops.  An array of textchar
+// is packed, eight to a word; the characters a word each are an int array.
 //
 typedef int:6 textchar;
 void packt(void *, void *, int) assembler;
 void unpackt(void *, void *, int) assembler;
 //
-typedef union { __packed textchar c[16]; int w[2]; } pk16;
-textchar plain[16], back[16];
+typedef union { textchar c[16]; int w[2]; } pk16;
+int plain[16], back[16];
 int cback[8];
 pk16 u;
 int i, j, same;

@@ -17,12 +17,12 @@
 int strlen(char *) assembler;
 void putstr(char *) assembler;
 //
-__packed char part[6]  = "ABC";
-__packed char hole[14] = "ABCDEF\0HIJKLM";
-__packed char full[12] = "ABCDEFGHIJKL";
+char part[6]  = "ABC";
+char hole[14] = "ABCDEF\0HIJKLM";
+char full[12] = "ABCDEFGHIJKL";
 // Exactly its string: the terminator does not fit and is dropped, and the
 // scalar behind it must not be touched by the word that would have held one.
-__packed char snug[6]  = "ABCDEF";
+char snug[6]  = "ABCDEF";
 int guard = 4242;
 int i;
 //

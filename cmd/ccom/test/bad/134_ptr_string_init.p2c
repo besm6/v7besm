@@ -12,7 +12,7 @@
 // constant check stands down once 'errors' is set, so the rest of that family
 // go quiet, while the destination check does not consult it.
 //
-typedef __packed char six[6];
+typedef char six[6];
 int x;
 int arr[3];
 six s;

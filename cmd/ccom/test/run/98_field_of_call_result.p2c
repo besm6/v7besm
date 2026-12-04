@@ -8,12 +8,12 @@
 // from the call: the two must agree.  A returned struct is always one word
 // (a multi-word result is rejected), so the non-packed cases read the word.
 //
-typedef __packed __lsb struct { int:6 a; int:15 b; int:8 c; } lsbf;
+typedef __lsb struct { int:6 a; int:15 b; int:8 c; } lsbf;
 typedef union { int w; lsbf f; } lsbu;
 //
 // Without __lsb the fields are laid out from the high end, which drives
 // genSliceExtract's other branch.
-typedef __packed struct { int:6 p; int:15 q; int:8 r; } msbf;
+typedef struct { int:6 p; int:15 q; int:8 r; } msbf;
 typedef union { int w; msbf f; } msbu;
 //
 typedef struct { int only; } plain;

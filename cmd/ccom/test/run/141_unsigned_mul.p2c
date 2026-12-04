@@ -19,7 +19,7 @@ unsigned int  d;
 unsigned long long int e;
 int           s;
 //
-typedef __packed struct { unsigned:6 lo; int:40 hi; } bits;
+typedef struct { unsigned:6 lo; int:40 hi; } bits;
 bits w;
 //
 unsigned twice(unsigned v) { return v * 2; }

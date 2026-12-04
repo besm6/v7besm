@@ -1,11 +1,11 @@
 //
-// A width after a field name is the C spelling of a bit field.  The first
-// such field makes an otherwise unmarked record packed; widths in a comma
-// group belong to their individual declarators.
+// A width after a field name is the C spelling of a bit field, and all it
+// takes to pack the field; widths in a comma group belong to their individual
+// declarators.  A char given a width packs with the bit fields.
 //
 typedef struct {
     unsigned a:6, b:18, c:16;
-    char tail;
+    char tail:8;
 } msbrec;
 typedef union { msbrec r; int w; } msbview;
 
@@ -13,28 +13,27 @@ typedef union { msbrec r; int w; } msbview;
 typedef union { int bits:6; int w; } bitunion;
 
 // Explicit low-bit-first order applies to the postfix spelling too.
-typedef __packed __lsb struct {
+typedef __lsb struct {
     int a:6, b:18, c:24;
 } lsbrec;
 typedef union { lsbrec r; int w; } lsbview;
 
-// A field preceding the first bit field has already taken a whole word.
-// Once packing is triggered, a following ordinary narrow field joins the
-// bit field in packed storage.
+// A char without a width is a byte of a word of chars, and bit fields have
+// words of their own: the two never share one.
 typedef struct {
     char before;
     int bits:6;
     char after;
 } mixed;
 
-// Anonymous members promote their fields and their packing state.
+// Anonymous members promote their fields.
 typedef struct {
     struct { int inner:6; };
     char next;
 } promoted;
 
 // The existing prefix spelling remains usable beside the C spelling.
-typedef __packed struct {
+typedef struct {
     int:6 old;
     int fresh:18;
     int:24 last;

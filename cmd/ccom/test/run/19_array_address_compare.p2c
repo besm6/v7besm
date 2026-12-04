@@ -5,8 +5,8 @@
 // contents of a one-word array is a cast away, which is what `uword` names.
 //
 typedef void *uword;
-__packed char s1[6] = "HELLO ";
-__packed char s2[6] = "HELLO ";
+char s1[6] = "HELLO ";
+char s2[6] = "HELLO ";
 char *cp;
 //
 void main(int argc, char **argv) {

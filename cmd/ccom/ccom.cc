@@ -1658,6 +1658,14 @@ int64_t typeSize(TPtr typtr)
     return typtr.p.psize;
 } /* typeSize */
 
+/* An integer with a width, int:N or a typedef of one: what packs, in a record
+   and in an array, without being told.  bool has the shape and is not one. */
+bool isNarrowInt(TPtr t)
+{
+    return t.p.pk == kindScalar and t.p.bits < 48 and t != BooleanType and
+           t != CharType and t.rep()->enums == NULL;
+} /* isNarrowInt */
+
 /* A type made of chars all the way down: a char, or an array of them, or of
    rows of them. */
 bool isCharBased(TPtr t)
@@ -5950,13 +5958,11 @@ TPtr makeArrayType(int64_t asize, TPtr elem, bool makePacked)
     TPtr arrayType{};
 
     l3int22z = typeBits(elem);
-    /* Nothing wider than half a word packs, so the request is refused here
-       and the type records what it was given.  A char array is packed
-       always, six to a word, as b6cc packs it. */
-    if (24 < l3int22z)
-        makePacked = false;
-    if (elem == CharType)
-        makePacked = true;
+    /* An array of chars packs, six to a word as b6cc packs it, and so does
+       one of narrow integers or of records narrower than a word; nothing
+       wider than half a word does. */
+    makePacked = (elem == CharType or isNarrowInt(elem) or
+                  elem.p.pk == kindStruct) and l3int22z <= 24;
     InternRec * icand = internHead;
     while (icand) {
         arrayType = icand->ityp;
@@ -6018,6 +6024,7 @@ struct parseTypeRef {
     typedef struct {
             int64_t size, count;
             pair7 pairs;
+            int64_t runWord, runFree;   // the byte run of chars: its word, bits left
     } caserec;
 
     int64_t skipTarget;
@@ -6084,6 +6091,9 @@ void constExpr();
 struct Declarator {
     int64_t name = 0;
     int64_t bucket = 0;
+    // A record member's width, where it is a pointer's, an enum's or a
+    // record's: those keep their type, and packOneField takes it from fpk.
+    int64_t width = 0;
     // wasDefined mirrors isDefined, meaningful only under lookDef, which is
     // the typedef and parameter namespaces: inSymbol's case 0 sets isDefined
     // when an entry already exists at the current scope. The plain variable
@@ -6366,14 +6376,14 @@ void parseGroupedDecls(int64_t skipTarget,
         // C spelling: a record bit width follows this declarator, so each
         // member in a comma group may choose its own.  The field keeps the
         // narrow integer type used by the existing prefix spelling.
+        // An integer takes the narrow type; a pointer, a record or another
+        // scalar -- a char, an enum -- keeps its own and the width, not less
+        // than it needs.
         if (fieldWidths and SY == COLON) {
-            /* The run of chars before the first bit field is closed: bit
-               fields keep the packed rules and start a word of their own. */
-            if (not parseTypeRef::super.back()->isPacked)
-                parseTypeRef::super.back()->cases.count = 0;
-            parseTypeRef::super.back()->isPacked = true;
             bool fieldIsInt = isIntTyp(d.type);
-            if (not fieldIsInt)
+            bool fieldIsNarrow = d.type.p.pk == kindPtr or
+                d.type.p.pk == kindStruct or d.type.p.pk == kindScalar;
+            if (not fieldIsInt and not fieldIsNarrow)
                 error(62); /* errIntegerNeeded */
             inSymbol();
             if (SY != INTCONST) {
@@ -6383,6 +6393,13 @@ void parseGroupedDecls(int64_t skipTarget,
                 inSymbol();
                 if (fieldIsInt)
                     d.type = mkIntScl(fieldWidth);
+                else if (not fieldIsNarrow)
+                    ;
+                else if (fieldWidth < typeBits(d.type) or 48 < fieldWidth or
+                         (isFatPtr(d.type) and fieldWidth != 48))
+                    error(errNumberTooLarge);
+                else
+                    d.width = fieldWidth;
             }
         }
         if (d.name)
@@ -6410,10 +6427,10 @@ std::vector<parseRecordDecl*> parseRecordDecl::super;
 // Bigger by word size, or (for a single packed word) using more bits --
 // preserving the exact overlap rule of the former variant-tail loop.
 static bool unionMemberBigger(const parseTypeRef::caserec & mx,
-                              const parseTypeRef::caserec & c, bool packed)
+                              const parseTypeRef::caserec & c)
 {
     return (mx.size < c.size) or
-           (packed and (c.size == 1) and (mx.size == 1) and
+           ((c.size == 1) and (mx.size == 1) and
             (c.count == 1) and (mx.count == 1) and
             (c.pairs[0].first < mx.pairs[0].first));
 }
@@ -6429,87 +6446,86 @@ void packOneField(IdentRecPtr fld, TPtr fldType)
     parseTypeRef::pair * curSlot;
 
     parseTypeRef::caserec &cases = parseTypeRef::super.back()->cases;
-    bool &isPacked = parseTypeRef::super.back()->isPacked;
     bool &lsbOrder = parseTypeRef::super.back()->lsbOrder;
 
     fld->typ = fldType;
-    if (isPacked) {
+    /* A member with a width packs, first fit into the words of bit fields:
+       one given as name:N (kept in fpk.width, for a pointer or an enum), or
+       a narrow integer.  A char and an array of chars take the byte run,
+       which never shares a word with bit fields; anything else a word. */
+    fieldWidth = fld->fpk.width;
+    if (fieldWidth == 0 and isNarrowInt(fldType))
         fieldWidth = typeBits(fldType);
+    if (fieldWidth != 0 and fieldWidth != 48) {
+        fld->fpk.pckfield = true;
         fld->fpk.width = fieldWidth;
-        if (fieldWidth != 48) {
-            for (pairIdx = 0; pairIdx < cases.count; ++pairIdx) {
-L11523:         curSlot = &cases.pairs[pairIdx];
-                if (curSlot->first >= fieldWidth) {
-                    fld->fpk.shift = 48 - curSlot->first;
-                    fld->pck.offset = curSlot->second;
-                    if (not lsbOrder)
-                        fld->fpk.shift = 48 - fld->fpk.width - fld->fpk.shift;
-                    curSlot->first = curSlot->first - fieldWidth;
-                    if (curSlot->first == 0) {
-                        cases.count = cases.count - 1;
-                        cases.pairs[pairIdx] = cases.pairs[cases.count];
-                    }
-                    goto L11622;
+        for (pairIdx = 0; pairIdx < cases.count; ++pairIdx) {
+L11523:     curSlot = &cases.pairs[pairIdx];
+            if (curSlot->first >= fieldWidth) {
+                fld->fpk.shift = 48 - curSlot->first;
+                fld->pck.offset = curSlot->second;
+                if (not lsbOrder)
+                    fld->fpk.shift = 48 - fld->fpk.width - fld->fpk.shift;
+                curSlot->first = curSlot->first - fieldWidth;
+                if (curSlot->first == 0) {
+                    cases.count = cases.count - 1;
+                    cases.pairs[pairIdx] = cases.pairs[cases.count];
                 }
+                return;
             }
-            if (cases.count != 7) {
-                pairIdx = cases.count;
-                cases.count = cases.count + 1;
-            } else {
-                minFirst = 48;
-                for (scanIdx = 0; scanIdx < 7; ++scanIdx) {
-                    curFirst = cases.pairs[scanIdx].first;
-                    if (curFirst < minFirst) {
-                        minFirst = curFirst;
-                        pairIdx = scanIdx;
-                    }
-                } /* for */
-            }
-            cases.pairs[pairIdx] = std::make_pair(48, cases.size);
-            cases.size = cases.size + 1;
-            goto L11523;
         }
+        if (cases.count != 7) {
+            pairIdx = cases.count;
+            cases.count = cases.count + 1;
+        } else {
+            minFirst = 48;
+            for (scanIdx = 0; scanIdx < 7; ++scanIdx) {
+                curFirst = cases.pairs[scanIdx].first;
+                if (curFirst < minFirst) {
+                    minFirst = curFirst;
+                    pairIdx = scanIdx;
+                }
+            } /* for */
+        }
+        cases.pairs[pairIdx] = std::make_pair(48, cases.size);
+        cases.size = cases.size + 1;
+        goto L11523;
     } else if (fldType == CharType) {
-        /* A char of an ordinary record takes the next byte of the word the
-           chars just before it began, from the top down, as b6cc lays them.
-           pairs[0] is that word; anything else placed since has moved on. */
-        if (cases.count != 1 or cases.pairs[0].first < 8 or
-            cases.pairs[0].second != cases.size - 1) {
-            cases.pairs[0] = std::make_pair(48, cases.size);
-            cases.count = 1;
+        /* The next byte of the word the chars just before it began, from
+           the top down, as b6cc lays them. */
+        if (cases.runFree < 8 or cases.runWord != cases.size - 1) {
+            cases.runWord = cases.size;
+            cases.runFree = 48;
             cases.size = cases.size + 1;
         }
         fld->fpk.pckfield = true;
         fld->fpk.width = 8;
-        fld->fpk.shift = cases.pairs[0].first - 8;
-        fld->pck.offset = cases.pairs[0].second;
-        cases.pairs[0].first = cases.pairs[0].first - 8;
-        goto L11622;
+        fld->fpk.shift = cases.runFree - 8;
+        fld->pck.offset = cases.runWord;
+        cases.runFree = cases.runFree - 8;
     } else if (fldType.p.pk == kindArray and isCharBased(fldType)) {
         /* An array of chars goes on from the last char's byte, and what
            follows it from its own last; its first byte is kept in shift. */
         int64_t bias = 0;
-        if (cases.count == 1 and cases.pairs[0].first >= 8 and
-            cases.pairs[0].second == cases.size - 1) {
-            bias = (48 - cases.pairs[0].first) / 8;
-            fld->pck.offset = cases.pairs[0].second;
+        if (cases.runFree >= 8 and cases.runWord == cases.size - 1) {
+            bias = (48 - cases.runFree) / 8;
+            fld->pck.offset = cases.runWord;
         } else
             fld->pck.offset = cases.size;
         fld->fpk.pckfield = false;
         fld->fpk.shift = bias;
         int64_t endByte = bias + byteSize(fldType);
         cases.size = fld->pck.offset + (endByte + 5) / 6;
-        cases.count = 0;
+        cases.runFree = 0;
         if (endByte % 6 != 0) {
-            cases.count = 1;
-            cases.pairs[0] = std::make_pair(48 - 8 * (endByte % 6), cases.size - 1);
+            cases.runWord = cases.size - 1;
+            cases.runFree = 48 - 8 * (endByte % 6);
         }
-        goto L11622;
+    } else {
+        fld->fpk.pckfield = false;
+        fld->pck.offset = cases.size;
+        cases.size = cases.size + typeSize(fldType);
     }
-    fld->fpk.pckfield = false;
-    fld->pck.offset = cases.size;
-    cases.size = cases.size + typeSize(fldType);
-L11622: ;
 } /* packOneField */
 
 parseRecordDecl::parseRecordDecl(TPtr & rectype, bool isOuterDecl_, bool isUnion_)
@@ -6518,7 +6534,6 @@ parseRecordDecl::parseRecordDecl(TPtr & rectype, bool isOuterDecl_, bool isUnion
     TPtr &curType = parseTypeRef::super.back()->curType;
     IdentRecPtr &curEnum = parseTypeRef::super.back()->curEnum;
     IdentRecPtr &l3idr31z = parseTypeRef::super.back()->l3idr31z;
-    bool &isPacked = parseTypeRef::super.back()->isPacked;
     int64_t &skipTarget = parseTypeRef::super.back()->skipTarget;
     parseTypeRef::caserec &cases = parseTypeRef::super.back()->cases;
     int64_t savedLookup2 = lookup2;
@@ -6556,7 +6571,7 @@ parseRecordDecl::parseRecordDecl(TPtr & rectype, bool isOuterDecl_, bool isUnion
             lookupMode = lookField;
             inSymbol();                 // consume 'struct'/'union'
             parseRecordDecl(curType, false, nestedIsUnion);   // consumes { ... }
-            if (isUnion and unionMemberBigger(cases2, cases, isPacked))
+            if (isUnion and unionMemberBigger(cases2, cases))
                 cases2 = cases;
             if (SY == SEMICOLON) {
                 lookupMode = lookField;
@@ -6580,7 +6595,9 @@ parseRecordDecl::parseRecordDecl(TPtr & rectype, bool isOuterDecl_, bool isUnion
                     curEnum->pck.nidx = ord(fieldHash[d.bucket]);
                     curEnum->pck.cl = FIELDID;
                     curEnum->uptype() = curType;
-                    curEnum->fpk.pckfield = isPacked;
+                    curEnum->fpk.pckfield = false;
+                    curEnum->fpk.shift = 0;
+                    curEnum->fpk.width = d.width;
                     fieldHash[d.bucket] = curEnum;
                     if (curType.rep()->fields == NULL)
                         curType.rep()->fields = curEnum;
@@ -6588,7 +6605,7 @@ parseRecordDecl::parseRecordDecl(TPtr & rectype, bool isOuterDecl_, bool isUnion
                         l3idr31z->list() = curEnum;
                     l3idr31z = curEnum;
                     packOneField(curEnum, d.type);
-                    if (isUnion and unionMemberBigger(cases2, cases, isPacked))
+                    if (isUnion and unionMemberBigger(cases2, cases))
                         cases2 = cases;
                 }, true);
         }
@@ -6602,7 +6619,7 @@ parseRecordDecl::parseRecordDecl(TPtr & rectype, bool isOuterDecl_, bool isUnion
     // already reflected in the shared `cases` that its caller reads.
     if (isOuterDecl_) {
         rectype.p.psize = cases.size;
-        if (isPacked and (cases.size == 1) and (cases.count == 1))
+        if ((cases.size == 1) and (cases.count == 1))
             rectype.p.bits = 48 - cases.pairs[0].first;
         else
             rectype.p.bits = 48;
@@ -6781,15 +6798,12 @@ L12366:             error(errNotAType);
         }
     } else {
         if (SY == PACKEDSY) {
-            isPacked = true;
-            inSymbol();
-            // '__lsb' after '__packed' packs the fields of a struct from the
-            // low end of the word (the first one starts at bit 0) instead of
-            // from the high end.  Recognized by its spelling, like FORTRAN and
-            // ASSEMBLER, so it stays an ordinary identifier elsewhere; the
-            // test must precede the markTypeSym at L12247.
-            if (SY == IDENT and curIdent == toText("__lsb")) { // '__lsb'
-                lsbOrder = true;
+            // '__lsb' packs the bit fields of a struct from the low end of
+            // the word, the first at bit 0, instead of from the high end.
+            // '__packed' shares its symbol and does nothing.
+            while (SY == PACKEDSY) {
+                if (curIdent == toText("__lsb"))
+                    lsbOrder = true;
                 inSymbol();
             }
             goto L12247;
@@ -6817,6 +6831,7 @@ L12366:             error(errNotAType);
             typ121z = curType;
             cases.size = 0;
             cases.count = 0;
+            cases.runFree = 0;
             inSymbol();
             parseRecordDecl(curType, true, typeIsUnion);
         } else {
@@ -10468,6 +10483,8 @@ struct initTables {
             regResWord(resWordNameBase[idx]);
             succ(SY);
         }
+        SY = PACKEDSY;
+        regResWord(toText("__lsb"));
     } /* regKeyWords */
 
     void initArrays() {

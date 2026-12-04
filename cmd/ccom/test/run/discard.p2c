@@ -2,7 +2,7 @@
 // store answers.
 int i, j, *ip;
 int tab[4] = { 10, 20, 30, 40 };
-typedef __packed char line[12];
+typedef char line[12];
 line buf = "abcdefghijkl";
 char *p;
 void main() {

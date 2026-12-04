@@ -2,7 +2,7 @@
 // bound during code generation.  Pointer indexing keeps its existing path.
 typedef struct { int x, y, z; } triple;
 int neg[8], pos[8], leftc[8], nested[8], rev[8];
-__packed int:8 packed[12];
+int:8 packed[12];
 triple wide[5];
 int matrix[4][5];
 int backing[8];

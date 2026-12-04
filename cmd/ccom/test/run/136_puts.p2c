@@ -6,9 +6,9 @@
 //
 void putstr(char *) assembler;
 //
-typedef __packed char twelve[12];
+typedef char twelve[12];
 twelve src = "ABCDEFGHIJKL";
-__packed char buf[42];
+char buf[42];
 int i;
 int start;
 //

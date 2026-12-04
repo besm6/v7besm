@@ -9,7 +9,7 @@
 // packed char array orders the same way once cast.
 //
 typedef void *uword;
-typedef __packed char alfa[6];
+typedef char alfa[6];
 //
 int w[4];
 alfa a = "AAAAAA", b = "ZZZZZZ";

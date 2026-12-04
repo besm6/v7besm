@@ -20,11 +20,11 @@ unsigned long long h;
 unsigned long long int i;
 //
 unsigned char      ch;
-__packed unsigned char pk[6] = "ABCDEF";
+unsigned char pk[6] = "ABCDEF";
 unsigned          *p;
 long               tbl[3];
 //
-typedef __packed struct { unsigned:6 lo; unsigned:18 mid; int:24 hi; } bits;
+typedef struct { unsigned:6 lo; unsigned:18 mid; int:24 hi; } bits;
 bits w;
 //
 int n;

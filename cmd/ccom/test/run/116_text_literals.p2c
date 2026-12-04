@@ -1,7 +1,7 @@
-typedef __packed int:6 pair[2];
+typedef int:6 pair[2];
 
 pair s = t"AB";
-typedef __packed int:6 trip[3];
+typedef int:6 trip[3];
 trip u = t"AB";
 int t;
 

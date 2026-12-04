@@ -3,13 +3,13 @@
 // The decay happens at the point of use, so a context that wants the array
 // itself -- sizeof, a cast to an array type -- still gets it.  A char array
 // decays to a 'char *', a byte index into flat memory: six bytes to a word,
-// so its elements are one byte apart, whether it says __packed or not.
+// so its elements are one byte apart.
 //
 int a[10];
 int m[2][3];
 int *p, *q;
 int (*pr)[3];
-__packed char ps[6] = "ABCDEF";
+char ps[6] = "ABCDEF";
 char un[6];
 char *cp;
 int i;
@@ -42,10 +42,9 @@ void main(int argc, char **argv) {
     p  =  m[0];
     pr  =  m;
     printf(" ROW   %3d%3d%3d%3d\n", (*p), p[1], (*pr)[1], (*(pr + 1))[0]);
-    // A packed char array: elements one byte apart.
+    // A char array: elements one byte apart, initialized or not.
     cp  =  ps;
     printf(" PCK   %c%c\n", *cp, cp[2]);
-    // One that does not say __packed: packed all the same.
     cp  =  un;
     printf(" PLAIN %c%c\n", *cp, cp[1]);
     // sizeof keeps the array: it is not a value context.

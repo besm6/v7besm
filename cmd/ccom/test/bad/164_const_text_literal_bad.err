@@ -1,4 +1,4 @@
 Error 33: Illegal types for assignment 
-    3  const __packed char bad[2] = t"AB";
-^^^^^                                   0
+    3  const char bad[2] = t"AB";
+^^^^^                          0
  IN 5 LINES 1 ERRORS

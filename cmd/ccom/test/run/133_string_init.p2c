@@ -11,9 +11,9 @@
 // and a shorter last word is padded with NUL.  A 't' prefix picks TEXT coding
 // for the characters, and the type follows that too.
 //
-typedef __packed char line[18];
-typedef __packed char dozen[12];
-typedef __packed int:6 doztext[12];
+typedef char line[18];
+typedef char dozen[12];
+typedef int:6 doztext[12];
 //
 int before = 5;
 line one = "HELLO WORLD, HERE!";
@@ -30,7 +30,7 @@ int i;
 // The other consumer of the same buffered words is an expression, where they
 // do go to the pool, an address being what a load needs: a const of string
 // type is the one route to that which is not a plain literal.
-const __packed char BANNER[] = "A WIDE CONST STRING";
+const char BANNER[] = "A WIDE CONST STRING";
 //
 void putln() assembler;
 //

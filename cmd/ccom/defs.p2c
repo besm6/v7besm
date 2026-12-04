@@ -225,12 +225,12 @@ typedef enum {
 //
 typedef expr *eptr;
 typedef types *typptr;
-typedef __packed __lsb struct {
-    typptr rep;
+typedef __lsb struct {
+    typptr rep:15;
     int bits:6;
     int psize:15;
     int pad:8;             /* packed-array element width, or pointer metadata */
-    kind pk;
+    kind pk:3;
 } pckrep;
 typedef union {
     /* The whole-word arm initializes/clears all descriptor metadata at once.
@@ -247,8 +247,8 @@ typedef sigrec *sigptr;
    the type, and the frame slot the formal occupies.  pclass is three bits
    and poffset a frame offset, so the two share a word and the record stays
    three. */
-typedef __packed __lsb struct {
-    idclass pclass;
+typedef __lsb struct {
+    idclass pclass:3;
     int poffset:24;
 } sigpckp;
 typedef union {
@@ -261,10 +261,10 @@ typedef struct {
     sigptr next;
 } sigrec;
 //
-typedef __packed __lsb struct {
+typedef __lsb struct {
         int k:6;
         int hhh:18;
-        types *ppp;
+        types *ppp:15;
         int pad:6;
 } strhash;
 
@@ -272,7 +272,7 @@ typedef int:6 textchar;
 typedef union {
     int i;
     float r;
-    __packed textchar t[8];
+    textchar t[8];
     idclass cl;
     tptr tp;
     strhash s;
@@ -281,7 +281,7 @@ typedef union {
     /* Word 0 is unused.  For zero-based code word w, halves[2*w+2] is its
        left instruction and halves[2*w+3] its right instruction. */
     int words[1025];
-    __packed int:24 halves[2050];
+    int:24 halves[2050];
 } objbuf;
 //
 typedef oneinsn *oiptr;
@@ -389,10 +389,10 @@ typedef struct {
     int offset;
     int defined;
 } numLabel;
-typedef __packed __lsb struct {
-    irptr   next;
+typedef __lsb struct {
+    irptr   next:15;
     int offset:24;
-    idclass cl;
+    idclass cl:3;
 } idpckp;
 typedef union {
     /* One word: the whole-word arm reads/writes next as a plain pointer
@@ -409,7 +409,7 @@ typedef union {
    0..48, so six bits each.  Only read when pckfield is set, and a fresh
    record is zero, which is what a 48-bit packed member (whose shift is never
    assigned) relies on. */
-typedef __packed __lsb struct {
+typedef __lsb struct {
     int pckfield:1;
     int shift:6;
     int width:6;
@@ -423,12 +423,12 @@ typedef union {
    extra (see genDeref's shift == 0 case).  pos is a symbol-table position,
    level the frame size the definition inherits from the declaration -- 8 or
    9 -- and both are dead space at full width. */
-typedef __packed __lsb struct {
-    sigptr  sig;
+typedef __lsb struct {
+    sigptr  sig:15;
     int pos:24;
 } rtnpck1;
-typedef __packed __lsb struct {
-    irptr   preDefLink;
+typedef __lsb struct {
+    irptr   preDefLink:15;
     int level:9;
 } rtnpck2;
 typedef struct {

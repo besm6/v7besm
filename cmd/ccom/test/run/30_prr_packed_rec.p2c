@@ -3,7 +3,7 @@ typedef struct {
     int lo:6, hi:6;
 } pair;
 
-__packed pair tab[4];
+pair tab[4];
 int i;
 pair p;
 

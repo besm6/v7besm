@@ -3,7 +3,7 @@
 // from zero -- but they are not the same type.  A literal carries a NUL
 // terminator that its type counts, so "ABCDEF" is seven characters and needs
 // two words where the declared alfa holds its six in one.
-typedef __packed char alfa[6];
+typedef char alfa[6];
 alfa a = "ABCDEF";
 char s[6];
 int i;

@@ -32,7 +32,7 @@ int jb9999[8];
 static int lineBuf[132];
 /* The file the last line marker named, and the first file one named, which is
    the source; an error in any other is shown under its file's name. */
-static __packed char curName[60], srcName[60];
+static char curName[60], srcName[60];
 static int notSource;
        // from 1
 static int errMap[10];

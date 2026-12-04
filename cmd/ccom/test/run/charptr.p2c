@@ -1,5 +1,5 @@
 // Fat char pointers: every operation, at every byte of a word.
-typedef __packed char line[26];
+typedef char line[26];
 line buf = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 char wide[4];
 char *gp;

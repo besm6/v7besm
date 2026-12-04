@@ -9,6 +9,7 @@ extern int isCharArray(tptr arg);
 extern int typeBits(tptr typtr);
 extern unsigned typeSize(tptr typtr);
 extern int byteSize(tptr t);
+extern int isNarrowInt(tptr t);
 extern int isCharBased(tptr t);
 extern int charAligned(eptr e);
 extern eptr charArrFat(eptr e);

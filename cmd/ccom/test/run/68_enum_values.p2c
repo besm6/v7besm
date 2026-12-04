@@ -5,7 +5,7 @@
 // printing is suppressed -- the value is written as an integer.
 // A word of eight six-bit characters: the shape an identifier is stored in,
 // and what %s writes.
-typedef __packed int:6 name8[8];
+typedef int:6 name8[8];
 char *textstr(int) assembler;
 enum { A = 1, B, C = 10, D } e1;
 enum { X = 5, Y = X + 3 } e2;

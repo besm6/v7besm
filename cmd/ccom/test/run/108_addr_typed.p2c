@@ -6,8 +6,8 @@
 // from an address as it does from a pointer variable.
 //
 // A char lvalue keeps its own rule, a 'char *' being a byte index into flat
-// memory: an element of a char array, six bytes to a word whether the array
-// says __packed or not, is the array's word address times six plus the index.
+// memory: an element of a char array, six bytes to a word, is the array's word
+// address times six plus the index.
 //
 typedef struct { int a, b, c; } w3;
 //
@@ -19,10 +19,10 @@ w3 *p3;
 w3 *ptab[4];
 w3 **pp;
 int *p, *q;
-typedef __packed char alfa[6];
+typedef char alfa[6];
 alfa al = "ABCDEF";
-__packed char s[12];
-__packed char t[6];
+char s[12];
+char t[6];
 char un[6];
 char *cp;
 int i;

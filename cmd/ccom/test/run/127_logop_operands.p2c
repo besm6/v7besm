@@ -9,7 +9,7 @@
 //
 typedef void *anyptr;
 const anyptr NULL = (anyptr)0;
-typedef __packed __lsb struct { int:1 f; int:6 n; } bits;
+typedef __lsb struct { int:1 f; int:6 n; } bits;
 typedef struct { rec *nxt; int v; } rec;
 bits b;
 rec r1, r2;

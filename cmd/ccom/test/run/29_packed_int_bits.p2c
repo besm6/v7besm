@@ -21,32 +21,32 @@ int chkWords(int tag, int got, int exp) {
 }
 
 int tsz08() {
-    __packed int:8 a[12];
+    int:8 a[12];
     return chkWords(8, sizeof(a) / 6, wrdsExp(8));
 }
 
 int tsz16() {
-    __packed int:16 b[12];
+    int:16 b[12];
     return chkWords(16, sizeof(b) / 6, wrdsExp(16));
 }
 
 int tsz24() {
-    __packed int:24 c[12];
+    int:24 c[12];
     return chkWords(24, sizeof(c) / 6, wrdsExp(24));
 }
 
 int tsz32() {
-    __packed int:32 d[12];
+    int:32 d[12];
     return chkWords(32, sizeof(d) / 6, wrdsExp(32));
 }
 
 int tsz40() {
-    __packed int:40 e[12];
+    int:40 e[12];
     return chkWords(40, sizeof(e) / 6, wrdsExp(40));
 }
 
 int trw08() {
-    __packed int:8 buf[14];
+    int:8 buf[14];
     int i;
     int lo;
     int hi;
@@ -100,7 +100,7 @@ int trw08() {
 }
 
 int trw16() {
-    __packed int:16 buf[14];
+    int:16 buf[14];
     int i;
     int lo;
     int fail;
@@ -145,7 +145,7 @@ int trw16() {
 }
 
 int trw24() {
-    __packed int:24 buf[14];
+    int:24 buf[14];
     int i;
     int lo;
     int fail;
@@ -182,7 +182,7 @@ int trw24() {
 }
 
 int tdense() {
-    __packed int:1 a[48];
+    int:1 a[48];
     int i;
     int fail;
     int:1 one;

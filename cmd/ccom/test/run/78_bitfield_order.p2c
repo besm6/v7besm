@@ -1,13 +1,13 @@
 // Bit-field packing order is a property of the struct, marked at the
-// declaration: unmarked packs from the high end of the word, '__packed __lsb'
-// packs from bit 0 up.  '__lsb' is recognized only after '__packed', so it
-// stays an ordinary identifier everywhere else.
-typedef __packed struct {
+// declaration: unmarked packs from the high end of the word, '__lsb' packs
+// from bit 0 up.  A record of bit fields narrower than a word packs into
+// another's with a width, as inner:12 does below.
+typedef struct {
     int:6 a;
     int:18 b;
     int:24 c;
 } msbrec;
-typedef __packed __lsb struct {
+typedef __lsb struct {
     int:6 a;
     int:18 b;
     int:24 c;
@@ -17,13 +17,13 @@ typedef union { lsbrec r; int w; } lsbview;
 //
 // A __lsb member inside an unmarked container: the member's own order must
 // not leak into the container.
-typedef __packed __lsb struct {
+typedef __lsb struct {
     int:6 x;
     int:6 y;
 } pairrec;
-typedef __packed struct {
+typedef struct {
     int:12 head;
-    pairrec inner;
+    pairrec inner:12;
     int:24 tail;
 } outerrec;
 typedef union { outerrec r; int w; } outerview;
@@ -31,7 +31,7 @@ typedef union { outerrec r; int w; } outerview;
 msbview m;
 lsbview l;
 outerview o;
-int lsb;                        // still a perfectly good identifier
+int lsb;                        // a perfectly good identifier
 //
 void main(int argc, char **argv) {
     lsb = 5;

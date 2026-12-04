@@ -3,7 +3,7 @@ const int A = 1 + 2 * 3,
           B = A + 5,
           C = -(B - 20),
           D = (1 << 4) | 3;
-const __packed char S[] = "HELLO ";
+const char S[] = "HELLO ";
 int x;
 void main(int argc, char **argv) {
     x = B;

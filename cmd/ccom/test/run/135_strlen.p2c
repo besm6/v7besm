@@ -1,6 +1,6 @@
 int strlen(char *) assembler;
 
-__packed char bytes[30];
+char bytes[30];
 int ok;
 int start;
 int nul;

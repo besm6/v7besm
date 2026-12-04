@@ -1,6 +1,8 @@
-// Postfix widths retain the existing integer-field and 1..40 restrictions.
+// A postfix width is for an integer, 1..40, or for a pointer or an enum, at
+// least as wide as it needs: a word pointer 15, a char pointer the whole word.
 typedef struct { float wrong:6; } badtype;
-typedef struct { int *pointer:15; } badpointer;
+typedef struct { int *pointer:12; } badpointer;
+typedef struct { char *fat:15; } badfat;
 typedef struct { int missing:; } badmissing;
 typedef struct { int zero:0; } badzero;
 typedef struct { int wide:41; } badwide;

@@ -38,6 +38,14 @@ extern unsigned typeSize(tptr typtr) {
 } /* typeSize */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* An integer with a width, int:N or a typedef of one: what packs, in a record
+   and in an array, without being told.  bool has the shape and is not one. */
+extern int isNarrowInt(tptr t) {
+    return t.p.pk == kindScalar && t.p.bits < 48 && t != boolType &&
+           t != charType && t.rep->enums == NULL;
+} /* isNarrowInt */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 /* A type made of chars all the way down: a char, or an array of them, or of
    rows of them. */
 extern int isCharBased(tptr t) {
@@ -156,13 +164,11 @@ int sizeVal, bitsVal, perwordVal, pcksizeVal;
 tptr arrayType;
 inptr icand;
     l3int22z  =  typeBits(elementType);
-    /* Nothing wider than half a word packs, so the request is refused here
-       and the type records what it was given.  A char array is packed
-       always, six to a word, as b6cc packs it. */
-    if (24 < l3int22z)
-        makePacked  =  false;
-    if (elementType == charType)
-        makePacked  =  true;
+    /* An array of chars packs, six to a word as b6cc packs it, and so does
+       one of narrow integers or of records narrower than a word; nothing
+       wider than half a word does. */
+    makePacked  =  ((elementType == charType) || isNarrowInt(elementType) ||
+                    (elementType.p.pk == kindStruct)) && (l3int22z <= 24);
     icand  =  internHead;
     while (icand) {
         arrayType  =  icand->ityp;
