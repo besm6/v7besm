@@ -218,16 +218,25 @@ Left out:
 Toward `b6cc`'s layout (`doc/Besm6_Data_Representation.md` §4), in steps. **A `char` array is packed**,
 six to a word, whether it says `__packed` or not: there are no arrays of a character a word any more,
 and an `int` array is what takes their place. The lexer's line buffer went from 132 words to 22, and
-reading it costs a helper call where it cost a load. `char` members of a structure still take a word
-each, `sizeof` still counts words, and an array still starts on a word: the next steps.
+reading it costs a helper call where it cost a load. **`char` members of an ordinary structure share
+words**, in order and from the top byte down, as `b6cc` lays them: a `char` takes the next byte of
+the word the `char`s just before it began, and any other member starts a word of its own. In a union
+a `char` is the top byte. `sizeof` still counts words, and an array still starts on a word: the next
+steps.
+
+Two things do not follow `b6cc` yet. An initializer is still a stream of words, one an item, which
+is wrong for two `char` members sharing a word; no test or source of the compiler has one. And bit
+fields keep P2C's packing, first fit into as few words as will hold them, which a run of `char`s
+before the first one does not join; `b6cc` gives every bit field a word of its own, value in the low
+bits, so `{ unsigned a:6, b:18, c:16; char tail; }` is 24 bytes there.
 `test/layout.p2c` checks the lot against `b6cc` (`test/layout.sh`) and joins the suite when it passes.
 
 ## Does the compiler fit?
 
-`/usr/bin/ccom` is 20,067 words of 28,672, and its arena takes what is left: 7,552 words, of which
+`/usr/bin/ccom` is 20,111 words of 28,672, and its arena takes what is left: 7,488 words, of which
 compiling `work` needs 6,259, and that is the tightest thing about it. The two big files use the buffers
 stdio keeps for stdin and stdout (`lib/iobufs.c`), since nothing is left for malloc; a first version let
-it fail, and made a system call per character. A program of one's own starts with 7,245 of them free.
+it fail, and made a system call per character. A program of one's own starts with 7,181 of them free.
 Before the port I had estimated 28,297 in all, arena included.
 
 **What a header costs** (`test/hdrcost.sh`). A routine declared takes 8 words of arena and each parameter

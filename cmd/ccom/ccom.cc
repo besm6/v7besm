@@ -6302,6 +6302,10 @@ void parseGroupedDecls(int64_t skipTarget,
         // member in a comma group may choose its own.  The field keeps the
         // narrow integer type used by the existing prefix spelling.
         if (fieldWidths and SY == COLON) {
+            /* The run of chars before the first bit field is closed: bit
+               fields keep the packed rules and start a word of their own. */
+            if (not parseTypeRef::super.back()->isPacked)
+                parseTypeRef::super.back()->cases.count = 0;
             parseTypeRef::super.back()->isPacked = true;
             bool fieldIsInt = isIntTyp(d.type);
             if (not fieldIsInt)
@@ -6400,6 +6404,22 @@ L11523:         curSlot = &cases.pairs[pairIdx];
             cases.size = cases.size + 1;
             goto L11523;
         }
+    } else if (fldType == CharType) {
+        /* A char of an ordinary record takes the next byte of the word the
+           chars just before it began, from the top down, as b6cc lays them.
+           pairs[0] is that word; anything else placed since has moved on. */
+        if (cases.count != 1 or cases.pairs[0].first < 8 or
+            cases.pairs[0].second != cases.size - 1) {
+            cases.pairs[0] = std::make_pair(48, cases.size);
+            cases.count = 1;
+            cases.size = cases.size + 1;
+        }
+        fld->fpk.pckfield = true;
+        fld->fpk.width = 8;
+        fld->fpk.shift = cases.pairs[0].first - 8;
+        fld->pck.offset = cases.pairs[0].second;
+        cases.pairs[0].first = cases.pairs[0].first - 8;
+        goto L11622;
     }
     fld->fpk.pckfield = false;
     fld->pck.offset = cases.size;

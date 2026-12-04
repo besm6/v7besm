@@ -2718,6 +2718,24 @@ pair *curSlot;
                 }
             }
         }
+    } else if (curField->typ == charType) {
+        /* A char of an ordinary record takes the next byte of the word the
+           chars just before it began, from the top down, as b6cc lays them.
+           pairs[0] is that word; anything else placed since has moved on. */
+        wholeWord  =  false;
+        curSlot  =  &cases.pairs[0];
+        if ((cases.count != 1) || (curSlot->first < 8) ||
+            (curSlot->second != cases.size - 1)) {
+            curSlot->first  =  48;
+            curSlot->second  =  cases.size;
+            cases.count  =  1;
+            ++cases.size;
+        }
+        curField->fpk.p.pckfield  =  true;
+        curField->fpk.p.width  =  8;
+        curField->fpk.p.shift  =  curSlot->first - 8;
+        curField->pck.p.offset  =  curSlot->second;
+        curSlot->first  =  curSlot->first - 8;
     }
     if (wholeWord) {
         curField->fpk.p.pckfield  =  false;
@@ -2807,6 +2825,11 @@ int recIsPacked, recIsLsb, fieldPackedFlag, fieldIsInt, declWidth;
                    choose their own.  Seeing one switches the enclosing
                    record to packed layout before this field is installed. */
                 if (SY == COLON) {
+                    /* The run of chars before the first bit field is closed:
+                       bit fields keep the packed rules and start a word of
+                       their own. */
+                    if (! recIsPacked)
+                        cases.count  =  0;
                     recIsPacked  =
                     isPacked  =  true;
                     fieldIsInt  =  isIntTyp(curDeclarator.typ);
