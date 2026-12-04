@@ -5526,6 +5526,10 @@ L10122:
                             insnList->shift = insnList->shift + typeBits(curIdRec->uptype()) - 48;
                     } break;
                     case stPACKED:
+                        /* TODO: a store to a field of a packed element under a variable
+                           index, tab[i].f = v, which arrays of records under half a
+                           word now reach unasked: read-modify-write at the element's
+                           run-time shift plus the field's, a helper in libccom.a. */
                         if (not rhsMode)
                             error(errUsingVarAfterIndexingPackedArray);
                         else {
