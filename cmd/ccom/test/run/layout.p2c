@@ -11,11 +11,11 @@ typedef union { int w; char c; } uc;
 typedef struct { char a, b; int i; char c, d, e; } mix;
 typedef struct { char a[3][10]; char z; } d2;
 typedef struct { s5 a; s66 b; tar t; ci c; uc u; mix m; d2 d; } lay;
-void lfill(lay *) assembler;
-void lprint(lay *) assembler;
-void lcopy(char *, char *) assembler;
-char *lrow(lay *) assembler;
-void lshow(lay *) assembler;
+void lfill(lay *);
+void lprint(lay *);
+void lcopy(char *, char *);
+char *lrow(lay *);
+void lshow(lay *);
 lay x, y;
 char *cp;
 

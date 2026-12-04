@@ -1,5 +1,5 @@
 int printf(char *, ...);
-int strlen(char *) assembler;
+int strlen(char *);
 
 char bytes[30];
 int ok;

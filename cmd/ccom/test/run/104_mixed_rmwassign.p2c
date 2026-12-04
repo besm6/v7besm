@@ -12,7 +12,7 @@ float f;
 int i, n;
 char c;
 int s;
-int has(int, int) assembler;
+int has(int, int);
 //
 void main(int argc, char **argv) {
     // Binary arithmetic, both operand orders.

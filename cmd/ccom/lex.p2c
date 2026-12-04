@@ -51,7 +51,7 @@ void error(int errno);
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 // The text of each error, and of each symbol 88 past the last, is a line of
 // /usr/lib/ccom.err: lib/errline.c reads it.
-char *errline(int n) assembler;
+char *errline(int n);
 //
 static char *errText(int errno) {
 char *p;

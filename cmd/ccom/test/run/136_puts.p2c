@@ -5,7 +5,7 @@
 // writes next -- which here is the program's own printf, into the same file.
 //
 int printf(char *, ...);
-void putstr(char *) assembler;
+void putstr(char *);
 //
 typedef char twelve[12];
 twelve src = "ABCDEFGHIJKL";

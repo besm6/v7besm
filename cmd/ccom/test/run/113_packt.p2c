@@ -8,8 +8,8 @@
 //
 int printf(char *, ...);
 typedef int:6 textchar;
-void packt(void *, void *, int) assembler;
-void unpackt(void *, void *, int) assembler;
+void packt(void *, void *, int);
+void unpackt(void *, void *, int);
 //
 typedef union { textchar c[16]; int w[2]; } pk16;
 int plain[16], back[16];

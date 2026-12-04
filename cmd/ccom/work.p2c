@@ -551,7 +551,7 @@ static int allocGlobalObject(irptr arg) {
 extern void programme(int *retSizePtr, irptr procName, int bodyBlock) { /* programme */
 irptr preDefHead, typelist, scopeBound, l2var4z, curIdRec, workidr;
 int isPredefined, l2bool8z, retSeen, inTypeDef, hadParens, externDecl,
-    staticDecl, isFortranEntry, undefSeen;
+    staticDecl, undefSeen;
 int bodyStatSys;
 int l2var12z;
 tptr l2typ13z, l2typ14z, typedRetType, ceTyp;
@@ -6175,42 +6175,13 @@ void exitScope(int a) {
                 if (hadParens)
                     parseParameters(curIdRec->r1.sig);
             }
-            isFortranEntry  =  false;
-            // Declaring an entry routine's body FORTRAN is temporarily
-            // disabled -- see AGENTS.md.  Uncomment to restore.
-            // if (externDecl && SY == IDENT && curIdent == t'fortran') {
-            //     inSymbol();
-            //     if (checkFortran) {
-            //         curVal.i  =  [21,24];
-            //         checkFortran  =  false;
-            //     } else {
-            //         curVal.i  =  [21];
-            //     }
-            //     if (SY == BEGINSY) {
-            //         isFortranEntry  =  true;
-            //     } else {
-            //         // No body: the bodyless external-Fortran declaration,
-            //         // with FORTRAN already consumed by the lookahead
-            //         // above.
-            //         curIdRec->flags  =  curIdRec->flags | curVal.i;
-            //         checkSymAndRead(SEMICOLON);
-            //         goto L23301;
-            //     }
-            // }
             if (SY == BEGINSY) {
                 /* A routine of the file's own is exported, as in C, unless
                    it is static. */
                 if (curProcNesting == 2 && ! staticDecl)
                     curIdRec->flags  =  curIdRec->flags | [22];
-                if (externDecl) {
-                    if (curProcNesting != 2)
-                        error(errBadSymbol);
-                    else {
-                        curIdRec->flags  =  curIdRec->flags | [22];
-                        // if (isFortranEntry)
-                        //     curIdRec->flags  =  curIdRec->flags | curVal.i;
-                    }
-                }
+                if (externDecl && curProcNesting != 2)
+                    error(errBadSymbol);
                 if (! hadParens)
                     error(42); /* errNoParamList */
                 scopeBound = (irptr)setup();
@@ -6224,34 +6195,17 @@ void exitScope(int a) {
                 myrollup((int)scopeBound);
                 goto L23301;
             }
-            if ((externDecl && SY == SEMICOLON) ||
-                ((SY == IDENT) &&
-                 ((curIdent == t'fortran') || (curIdent == t'assemble')))) {
-                if (externDecl && SY == SEMICOLON) {
-                    curVal.i  =  [20];
-                } else if (curIdent == t'assemble') {
-                    curVal.i  =  [20,26];
-                } else {
-                    curVal.i  =  [20];
-                }
-                curIdRec->flags  =  curIdRec->flags | curVal.i;
-                if (SY != SEMICOLON)
-                    inSymbol();
-                checkSymAndRead(SEMICOLON);
-            } else {
-                checkSymAndRead(SEMICOLON);
-                { register identrec *ir = curIdRec;
-                    if (isPredefined)
-                        error(83); /* errRepeatedPredefinition */
-                    /* At file scope a declaration without a body is an
-                       external routine, as in C, unless it is static or the
-                       file defines it after all. */
-                    if (curProcNesting == 2 && ! staticDecl)
-                        ir->flags  =  ir->flags | [20];
-                    ir->r2.level  =  l2int18z;
-                    ir->r2.preDefLink  =  preDefHead;
-                    preDefHead  =  curIdRec;
-                }
+            checkSymAndRead(SEMICOLON);
+            /* At file scope, or said extern, a declaration without a body is
+               an external routine, as in C, unless it is static or the file
+               defines it after all.  A prototype may be restated: its header
+               took it off the pending list, and here it goes back on. */
+            { register identrec *ir = curIdRec;
+                if ((curProcNesting == 2 || externDecl) && ! staticDecl)
+                    ir->flags  =  ir->flags | [20];
+                ir->r2.level  =  l2int18z;
+                ir->r2.preDefLink  =  preDefHead;
+                preDefHead  =  curIdRec;
             }
             /* Nothing to unhash: a formal is entered in the symbol table
                only by makeFormals, above the scope mark, and exitScope has

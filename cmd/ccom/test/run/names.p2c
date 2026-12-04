@@ -1,7 +1,7 @@
 // '_' and '$' are characters like any other in a name, and different ones.
 int printf(char *, ...);
 int a_b, a$b, ab, _x, x$;
-int b$div(int, int) assembler;
+int b$div(int, int);
 extern int my_$1(int x) { return x + 1; }
 void main() {
     a_b = 1; a$b = 2; ab = 3; _x = 4; x$ = 5;

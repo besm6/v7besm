@@ -1518,7 +1518,7 @@ struct programme {
     IdentRecPtr procName;
     IdentRecPtr preDefHead, typelist, scopeBound, l2var4z, curIdRec, workidr;
     bool isPredefined, l2bool8z, inTypeDef, externDecl;
-    bool done, retSeen, hadParens, typedefPending, isFortranEntry;
+    bool done, retSeen, hadParens, typedefPending;
     int64_t l2var12z;
     TPtr l2typ13z, l2typ14z, typedRetType, ceTyp;
     Word ceVal;
@@ -3317,12 +3317,11 @@ bool typeCheck(TPtr type1, TPtr type2);
 bool sameRoutineType(TPtr type1, TPtr type2)
 {
     SigPtr p1, p2;
-    // Only the flags that shape a call are part of the type: 21 fortran,
-    // 23 variadic, 24 all-by-reference, 26 assembler.  Bit 20 (extern) is
-    // linkage, and including it would keep every declared function pointer
-    // type (flags 0) from ever accepting an extern routine.
-    if ((Bits(21,23,24,26) & type1.rep()->rflags) !=
-        (Bits(21,23,24,26) & type2.rep()->rflags)) {
+    // Of the flags only 23, variadic, shapes a call, so only it is part of
+    // the type.  Bit 20 (extern) is linkage, and including it would keep
+    // every declared function pointer type (flags 0) from ever accepting an
+    // extern routine.
+    if ((Bits(23) & type1.rep()->rflags) != (Bits(23) & type2.rep()->rflags)) {
         return false;
     }
     if ((type1.rep()->rresult != type2.rep()->rresult) and
@@ -10315,41 +10314,13 @@ programme::programme(int64_t & l2arg1z, IdentRecPtr const l2idr2z_, bool bodyBlo
                 if (hadParens)
                     parseParameters(curIdRec->sig());
             } /* 23224 */
-            isFortranEntry = false;
-            // Declaring an entry routine's body FORTRAN is temporarily
-            // disabled -- see AGENTS.md.  Uncomment to restore.
-            // if (externDecl and SY == IDENT and curIdent == toText("fortran")) {
-            //     inSymbol();
-            //     if (checkFortran) {
-            //         curVal.ii = Bits(21,24);
-            //         checkFortran = false;
-            //     } else {
-            //         curVal.ii = Bits(21);
-            //     }
-            //     if (SY == BEGINSY) {
-            //         isFortranEntry = true;
-            //     } else {
-            //         // No body: the bodyless external-Fortran declaration,
-            //         // with FORTRAN already consumed by the lookahead above.
-            //         curIdRec->flags() = curIdRec->flags() | curVal.ii;
-            //         checkSymAndRead(SEMICOLON);
-            //         goto L23301;
-            //     }
-            // }
             if (SY == BEGINSY) {
                 /* A routine of the file's own is exported, as in C, unless
                    it is static. */
                 if (curProcNesting == 2 and not staticDecl)
                     curIdRec->flags() = curIdRec->flags() | Bits(22);
-                if (externDecl) {
-                    if (curProcNesting != 2)
-                        error(errBadSymbol);
-                    else {
-                        curIdRec->flags() = curIdRec->flags() | Bits(22);
-                        // if (isFortranEntry)
-                        //     curIdRec->flags() = curIdRec->flags() | curVal.ii;
-                    }
-                }
+                if (externDecl and curProcNesting != 2)
+                    error(errBadSymbol);
                 if (not hadParens)
                     error(42); /* errNoParamList */
                 setup(scopeBound);
@@ -10363,33 +10334,16 @@ programme::programme(int64_t & l2arg1z, IdentRecPtr const l2idr2z_, bool bodyBlo
                 myrollup(scopeBound);
                 goto L23301;
             }
-            if ((externDecl and SY == SEMICOLON) or
-                (SY == IDENT and
-                 (curIdent == toText("fortran") or curIdent == toText("assemble")))) {
-                if (externDecl and SY == SEMICOLON) {
-                    curVal.ii = Bits(20);
-                } else if (curIdent == toText("assemble")) {
-                    curVal.ii = Bits(20,26);
-                } else {
-                    curVal.ii = Bits(20);
-                }
-                curIdRec->flags() = curIdRec->flags() | curVal.ii;
-                if (SY != SEMICOLON)
-                    inSymbol();
-                checkSymAndRead(SEMICOLON);
-            } else {
-                checkSymAndRead(SEMICOLON);
-                if (isPredefined)
-                    error(83); /* errRepeatedPredefinition */
-                /* At file scope a declaration without a body is an external
-                   routine, as in C, unless it is static or the file defines
-                   it after all. */
-                if (curProcNesting == 2 and not staticDecl)
-                    curIdRec->flags() = curIdRec->flags() | Bits(20);
-                curIdRec->r2.level = l2int18z;
-                curIdRec->setPreDef(preDefHead);
-                preDefHead = curIdRec;
-            }
+            checkSymAndRead(SEMICOLON);
+            /* At file scope, or said extern, a declaration without a body is
+               an external routine, as in C, unless it is static or the file
+               defines it after all.  A prototype may be restated: its header
+               took it off the pending list, and here it goes back on. */
+            if ((curProcNesting == 2 or externDecl) and not staticDecl)
+                curIdRec->flags() = curIdRec->flags() | Bits(20);
+            curIdRec->r2.level = l2int18z;
+            curIdRec->setPreDef(preDefHead);
+            preDefHead = curIdRec;
 L23301:
             /* Nothing to unhash: a formal is entered in the symbol table
                only by makeFormals, above the scope mark, and exitScope has

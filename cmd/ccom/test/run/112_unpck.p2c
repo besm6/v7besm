@@ -6,9 +6,9 @@
 // both of them in one instruction.
 //
 int printf(char *, ...);
-int pck(int *) assembler;
-char *isostr(int) assembler;
-void unpck(int, int *) assembler;
+int pck(int *);
+char *isostr(int);
+void unpck(int, int *);
 //
 int buf[6], lib[6];
 int u, v;

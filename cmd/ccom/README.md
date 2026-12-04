@@ -302,7 +302,7 @@ of image.
 
 ## Does the compiler fit?
 
-`/usr/bin/ccom` is 20,654 words of 28,672, and its arena takes what is left: 6,912 words, of which
+`/usr/bin/ccom` is 20,617 words of 28,672, and its arena takes what is left: 6,912 words, of which
 compiling `work` needs 6,350, and that is the tightest thing about it. The two big files use the buffers
 stdio keeps for stdin and stdout (`lib/iobufs.c`), since nothing is left for malloc; a first version let
 it fail, and made a system call per character. A program of one's own starts with 6,733 of them free.
@@ -345,6 +345,11 @@ before the source, and that is gone with the machinery for it, so `<stdio.h>` de
 prototype does (`defs.p2c` has one). `_Noreturn` is a keyword the lexer drops. With `const` and tags
 this is what `<stdio.h>`, `<string.h>` and `<unistd.h>` needed (`test/run/headers.p2c`).
 `<stdlib.h>` still trips on the built-in `abs`, and `<ctype.h>` on `extern char _ctype_[];`.
+
+P2C's `assembler` and `fortran` after a parameter list are gone: once a prototype was external by
+itself, `assembler` only set a flag that made the routine's type differ from an ordinary one's, and
+`fortran` was a relic of the Dubna library. A call compiles to the same code either way. A
+prototype may be repeated, as in C, and `extern` on one changes nothing at file scope.
 
 ## `const`
 

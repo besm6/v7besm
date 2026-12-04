@@ -15,7 +15,7 @@ typedef enum { stWORD, stSLICE, stPACKED } state;
 state st;
 int i, k, calls;
 //
-void putln() assembler;
+void putln();
 // Three consecutive labels: short enough to compare.
 int small3(state s) {
     switch (s) {

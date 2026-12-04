@@ -18,7 +18,7 @@ alfa a = "ALFA!!";
 int i, k;
 char c;
 //
-void putln() assembler;
+void putln();
 void main(int argc, char **argv) {
     i  =  'AB';
     printf(" ASSIGN%2d%2d\n", (i == 'AB'), (i != 'BA'));

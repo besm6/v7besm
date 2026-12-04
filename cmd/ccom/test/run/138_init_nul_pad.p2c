@@ -15,8 +15,8 @@
 // terminates it.
 //
 int printf(char *, ...);
-int strlen(char *) assembler;
-void putstr(char *) assembler;
+int strlen(char *);
+void putstr(char *);
 //
 char part[6]  = "ABC";
 char hole[14] = "ABCDEF\0HIJKLM";
@@ -27,8 +27,8 @@ char snug[6]  = "ABCDEF";
 int guard = 4242;
 int i;
 //
-void putln() assembler;
-void putchar(char) assembler;
+void putln();
+void putchar(char);
 void main(int argc, char **argv) {
     // The padding is NUL, and it is inside the array.
     printf(" PART ");

@@ -5,8 +5,8 @@
 // consecutive words and their address is what the routine wants.
 //
 int printf(char *, ...);
-int pck(int *) assembler;
-char *isostr(int) assembler;
+int pck(int *);
+char *isostr(int);
 //
 int buf[6];
 int packed;

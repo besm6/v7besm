@@ -1,6 +1,6 @@
 int printf(char *, ...);
-void longjmp(int *jmpbuf, int val) assembler;
-int setjmp(int *jmpbuf) assembler;
+void longjmp(int *jmpbuf, int val);
+int setjmp(int *jmpbuf);
 //
 int jb[8];
 int n;

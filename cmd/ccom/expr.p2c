@@ -430,12 +430,11 @@ int top;
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 static int sameRoutineType(tptr type1, tptr type2) {
 sigptr p1, p2;
-    /* Only the flags that shape a call are part of the type: 21 fortran,
-       23 variadic, 24 all-by-reference, 26 assembler.  Bit 20 (extern) is
-       linkage, and including it would keep every declared function pointer
-       type (flags 0) from ever accepting an extern routine. */
-    if ((type1.rep->rflags & [21,23,24,26]) !=
-        (type2.rep->rflags & [21,23,24,26])) {
+    /* Of the flags only 23, variadic, shapes a call, so only it is part of
+       the type.  Bit 20 (extern) is linkage, and including it would keep
+       every declared function pointer type (flags 0) from ever accepting an
+       extern routine. */
+    if ((type1.rep->rflags & [23]) != (type2.rep->rflags & [23])) {
         return false;
     }
     if (type1.rep->rresult != type2.rep->rresult &&

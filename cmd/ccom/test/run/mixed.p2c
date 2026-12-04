@@ -1,16 +1,16 @@
 // Calls between this compiler's code and b6cc's: support.c is the other side,
 // with libc's qsort for good measure.
 int printf(char *, ...);
-int csum(int, ...) assembler;
-float chalf(float) assembler;
-int cstrlen(char *) assembler;
-void cback() assembler;
-int capply(int (*f)(int, int), int, int) assembler;
-void qsort(void *, int, int, int (*cmp)(int *, int *)) assembler;
+int csum(int, ...);
+float chalf(float);
+int cstrlen(char *);
+void cback();
+int capply(int (*f)(int, int), int, int);
+void qsort(void *, int, int, int (*cmp)(int *, int *));
 extern int cnt;
-int cCase() assembler;
-int CCase() assembler;
-int ccases() assembler;
+int cCase();
+int CCase();
+int ccases();
 extern int vx, vx0, vx00, abcd, Abcd, abcde, end_;
 
 int tab[7] = { 5, 3, 9, 1, 7, 2, 8 };

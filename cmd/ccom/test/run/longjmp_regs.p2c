@@ -1,8 +1,8 @@
 // longjmp gives back every register this compiler keeps things in: the module
 // base r1, the frame r2, and a pinned pointer in r5.
 int printf(char *, ...);
-int setjmp(int *) assembler;
-void longjmp(int *, int) assembler;
+int setjmp(int *);
+void longjmp(int *, int);
 int jb[8];
 int a, b;
 typedef struct { int x, y; } node;

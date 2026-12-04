@@ -1,6 +1,6 @@
 int printf(char *, ...);
-int setup() assembler;
-void rollup(int mark) assembler;
+int setup();
+void rollup(int mark);
 //
 typedef int *intptr;
 int mark;

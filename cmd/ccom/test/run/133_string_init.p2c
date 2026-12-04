@@ -33,7 +33,7 @@ int i;
 // type is the one route to that which is not a plain literal.
 const char BANNER[] = "A WIDE CONST STRING";
 //
-void putln() assembler;
+void putln();
 //
 // A run holds exactly the characters its type counts and nothing terminates
 // it, so it is printed the way C prints a counted array: an element at a time.

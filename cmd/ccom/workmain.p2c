@@ -21,17 +21,17 @@ extern int maxHeap;
 extern int jb9999[8];
 extern int *srcIn, *asmOut;
 //
-int setjmp(int *jmpbuf) assembler;
-int setup() assembler;
-int heaptop() assembler;
-int *fopen(char *, char *) assembler;
-int fclose(int *) assembler;
-int fprintf(int *, char *, ...) assembler;
-int strcmp(char *, char *) assembler;
-int unlink(char *) assembler;
-void perror(char *) assembler;
-void exit(int) assembler;
-void iobufs(int *, int *) assembler;
+int setjmp(int *jmpbuf);
+int setup();
+int heaptop();
+int *fopen(char *, char *);
+int fclose(int *);
+int fprintf(int *, char *, ...);
+int strcmp(char *, char *);
+int unlink(char *);
+void perror(char *);
+void exit(int);
+void iobufs(int *, int *);
 //
 /* The arena is all the memory there is: see lib/arena.c.  Nothing else may ask
    malloc for any, hence iobufs(). */

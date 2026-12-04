@@ -10,7 +10,7 @@
 int printf(char *, ...);
 int t;
 //
-void putln() assembler;
+void putln();
 //
 // A label inside a plain block.  Entering at 4 skips the t = 10 above it.
 int inBlock(int n) {

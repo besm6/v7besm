@@ -7,7 +7,7 @@
 // and what %s writes.
 int printf(char *, ...);
 typedef int:6 name8[8];
-char *textstr(int) assembler;
+char *textstr(int);
 enum { A = 1, B, C = 10, D } e1;
 enum { X = 5, Y = X + 3 } e2;
 enum { RED, GREEN, BLUE } color;

@@ -14,7 +14,7 @@ int printf(char *, ...);
 int src[24], dst[24];
 int i, k, bad;
 //
-void putln() assembler;
+void putln();
 //
 void copy(int *to, int *from, int count) {
     int n;

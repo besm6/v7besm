@@ -3,7 +3,7 @@
 // unterminated write, then halt.  The text must appear; nothing after halt.
 //
 int printf(char *, ...);
-void halt() assembler;
+void halt();
 
 void deep(int n) {
     if (n > 0) {

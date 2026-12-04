@@ -14,7 +14,7 @@
 int printf(char *, ...);
 int i, j;
 //
-void putln() assembler;
+void putln();
 //
 // Outer: three labels with a gap, compared.  Inner: ten consecutive labels,
 // indexed.  Both have a default and both use the label 1.

@@ -15,8 +15,8 @@ rec r1, r2;
 int b, i1, i2, k, t;
 recp p1, p2, p3, callee;
 //
-void putln() assembler;
-void putchar(char) assembler;
+void putln();
+void putchar(char);
 void probe() {
     // Arms that are comparisons, both spellings.
     if (b ? (p1 != p2) : (p1 != p3)) putchar('1'); else putchar('0');

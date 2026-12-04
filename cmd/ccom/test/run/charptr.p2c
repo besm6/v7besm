@@ -11,8 +11,8 @@ int word;
 typedef struct { int key; char *name; } node;
 node nd;
 
-int strlen(char *) assembler;
-char *strcpy(char *, char *) assembler;
+int strlen(char *);
+char *strcpy(char *, char *);
 
 char *skip(char *s, int n) { return s + n; }
 void setc(char *s, char c) { *s = c; }

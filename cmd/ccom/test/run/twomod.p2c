@@ -6,10 +6,10 @@ extern int shared;              // defined there
 extern int table[4];            // initialized there
 int mine = 5;                   // seen there
 static int hidden = 1000;
-int far2(int) assembler;
-int bump() assembler;
-int via(int (*f)(int), int) assembler;
-char *name2() assembler;
+int far2(int);
+int bump();
+int via(int (*f)(int), int);
+char *name2();
 
 static int helper(int x) { return x + hidden; }
 static int local(int x) { static int calls; calls++; return x * 2 + calls + hidden; }

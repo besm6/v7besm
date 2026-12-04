@@ -1,9 +1,9 @@
 //
 int printf(char *, ...);
 void later();
+void later();               // restated: the same declaration
 extern void extdecl();
-void fortdecl() fortran;
-void asmdecl() assembler;
+void plaindecl();
 int forward;
 //
 void later() {

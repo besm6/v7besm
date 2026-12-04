@@ -13,7 +13,7 @@
 int printf(char *, ...);
 int a, b, i, r, q, n;
 //
-void putln() assembler;
+void putln();
 // Counts its calls, so a skipped operand can be seen to have been skipped.
 int side(int v) { n = n + 1;  return v; }
 //
