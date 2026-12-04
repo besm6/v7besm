@@ -1,4 +1,5 @@
 // Module data on both sides of what a short offset can say: 2048, 4096.
+int printf(char *, ...);
 int lo;
 int pad1[2040];
 int a, b, c, d, e, f, g, h, i, j, k, l;

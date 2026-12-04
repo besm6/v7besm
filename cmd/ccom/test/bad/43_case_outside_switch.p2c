@@ -5,6 +5,7 @@
 // diagnostic into a hang.  A label written inside a switch is an ordinary
 // label of it however deep it sits -- tests 70 and 72 cover those.
 //
+int printf(char *, ...);
 int s;
 //
 void main(int argc, char **argv) {

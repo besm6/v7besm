@@ -8,6 +8,7 @@
 // A '[]' or a parenthesized group still makes it a variable -- an array, or
 // a pointer to a routine -- and that is asserted at the bottom.
 //
+int printf(char *, ...);
 typedef void *anyptr;
 const anyptr NULL = (anyptr)0;
 typedef struct { int v; } cell;

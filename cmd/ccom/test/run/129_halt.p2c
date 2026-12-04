@@ -1,4 +1,5 @@
 // HALT is an ordinary zero-argument libc routine.
+int printf(char *, ...);
 void halt() assembler;
 
 void main(int argc, char **argv) {

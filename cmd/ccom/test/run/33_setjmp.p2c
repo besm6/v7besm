@@ -1,3 +1,4 @@
+int printf(char *, ...);
 void longjmp(int *jmpbuf, int val) assembler;
 int setjmp(int *jmpbuf) assembler;
 //

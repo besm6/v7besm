@@ -9,6 +9,7 @@
 // a char.  The declarator after the run is untouched, so a pointer, an array
 // and a bit-field all read as they always did.
 //
+int printf(char *, ...);
 short              a;
 long               b;
 unsigned           c;

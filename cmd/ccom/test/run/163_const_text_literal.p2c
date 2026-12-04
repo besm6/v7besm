@@ -4,6 +4,7 @@
 // element back out of *any* const packed array -- ISO or TEXT, unrelated
 // to this fix -- hits a pre-existing "*NO INTEGER*" runtime guard that
 // this test does not exercise.
+int printf(char *, ...);
 const int:6 greeting[2] = t"AB";
 
 void main(int argc, char **argv) {

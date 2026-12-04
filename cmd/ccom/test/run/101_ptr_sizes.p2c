@@ -9,6 +9,7 @@
 // comparison, assignment, passing, returning, indirection through a pointer to
 // a pointer -- must be size-independent.
 //
+int printf(char *, ...);
 typedef void *anyptr;
 const anyptr NULL = (anyptr)0;
 //

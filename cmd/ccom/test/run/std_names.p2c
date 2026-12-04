@@ -1,5 +1,6 @@
 // stdin and stdout are names like any other: P2C's predeclared files are gone,
 // and C's are macros of <stdio.h>.
+int printf(char *, ...);
 typedef int stdout;
 enum { stdin = 4 } e;
 stdout twice(stdout n) { return n + n; }

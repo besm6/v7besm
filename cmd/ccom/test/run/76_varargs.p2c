@@ -4,6 +4,7 @@
 // <stdarg.h>'s va_start has it.  No count is passed, so a routine that needs
 // one takes it as a named parameter, the way these do.
 //
+int printf(char *, ...);
 int sum(int n, ...) {
     int *ap;
     int i, t;

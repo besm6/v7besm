@@ -13,6 +13,7 @@
 //
 // A U-suffixed literal is unsigned -- decimal, octal and hex alike -- and
 // serves as an array bound like any other integer.
+int printf(char *, ...);
 int           tbl[0xAU];
 unsigned      a, b, c;
 unsigned int  d;

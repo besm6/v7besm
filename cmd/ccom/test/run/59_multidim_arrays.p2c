@@ -1,4 +1,5 @@
 //
+int printf(char *, ...);
 int a[5][5];
 int i, j, sum;
 void main(int argc, char **argv) {

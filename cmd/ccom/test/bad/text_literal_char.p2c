@@ -1,5 +1,6 @@
 // A text literal is in the code names are, which has digits, letters, '_'
 // and '$' and nothing else.
+int printf(char *, ...);
 int w;
 void main(int argc, char **argv) {
     w = t'a b';

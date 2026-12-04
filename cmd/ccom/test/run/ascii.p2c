@@ -1,4 +1,5 @@
 // Every printable character is itself, in strings and in constants.
+int printf(char *, ...);
 void main() {
     printf("!#$&'()*+,-./0123456789:;=?@%%\n");
     printf("ABCXYZ[]^_`abcxyz{|}~<>\\ \"|\n");

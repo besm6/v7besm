@@ -1,4 +1,5 @@
 //
+int printf(char *, ...);
 int outer(int base) {
     const int bias = 3;
     typedef int *pint;

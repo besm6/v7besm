@@ -1,4 +1,5 @@
 
+int printf(char *, ...);
 int grdval;
 int arspan;
 

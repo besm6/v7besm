@@ -85,7 +85,7 @@ int i;
 } /* putName */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-void putOffset(int off) {
+static void putOffset(int off) {
     off &= 077777;
     if (off >= 040000)
         fprintf(asmOut, "-%d", 0100000 - off);
@@ -96,7 +96,7 @@ void putOffset(int off) {
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 // A code address as an offset from the routine being flushed.  Any other
 // routine will do for a reference as well, the layout being fixed.
-void putCode(int addr) {
+static void putCode(int addr) {
     fprintf(asmOut, " .L%o", asmRtnStart);
     putOffset(addr - asmRtnStart);
 } /* putCode */
@@ -104,7 +104,7 @@ void putCode(int addr) {
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 // An absolute address, as b6as takes it: decimal, and negative when it lies in
 // the top part, which is the only spelling a short instruction accepts there.
-void putAbs(int addr) {
+static void putAbs(int addr) {
     if (addr >= 040000)
         addr -= 0100000;
     if (addr)
@@ -125,7 +125,7 @@ int entry;
 // a code address, a symbol and an offset, or a number.  An entry still empty
 // belongs to a routine or a label yet to be defined: finalize() equates its
 // name.
-void putSymRef(int addr) {
+static void putSymRef(int addr) {
 int entry, kind;
     entry  =  symTab[addr - 074000];
     kind  =  (entry & halfWord) >> 18;
@@ -154,7 +154,7 @@ int entry, kind;
 // address is rendered.  In the Dubna object a short address from 04000 up, and
 // a long one from 074000 up, names a symbol-table entry -- there is no such
 // thing as a negative address.
-void prHalf(int insn) {
+static void prHalf(int insn) {
 int m, addr, op, name;
 /* What b6as calls the instructions: 000-047 the short ones, then the long ones,
    020-037.  The rest are written $NN, @NN. */
@@ -217,7 +217,7 @@ static int insnNames[56] = {
 } /* prHalf */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-void prWord(int wrd) {
+static void prWord(int wrd) {
 int left;
     left  =  wrd >> 24 & halfWord;
     prHalf(left);

@@ -1,6 +1,7 @@
 // True-C unions: standalone union type, individual (bare) variable members,
 // overlap semantics, and an anonymous union member inside a struct.
 //
+int printf(char *, ...);
 typedef union {
     int i;
     float r;

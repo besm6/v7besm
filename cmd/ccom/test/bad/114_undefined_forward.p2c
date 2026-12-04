@@ -1,10 +1,12 @@
-// A routine declared and never defined is reported at the end of the block,
-// by name.  The pending declarations form a list whose bottom is a marker
+// A static routine declared and never defined is reported at the end of the
+// block, by name; one that is not static is external.  The pending declarations form a list whose bottom is a marker
 // distinct from the link a defined routine keeps, so the first name declared
 // is still on the list when the block ends.
-int first(int a);
-int second(int b);
+int printf(char *, ...);
+static int first(int a);
+static int second(int b);
+int third(int c);
 //
-int second(int b) { return b + 1; }
+static int second(int b) { return b + 1; }
 //
 void main(int argc, char **argv) { printf("%d\n", second(1)); }

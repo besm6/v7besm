@@ -1,7 +1,7 @@
 Error 12: Bad symbol 
-   13      case 1: s  =  1;
+   14      case 1: s  =  1;
 ^^^^^         0
 Error 12: Bad symbol 
-   15      { case 2: s  =  2; }
+   16      { case 2: s  =  2; }
 ^^^^^           0
- IN 17 LINES 2 ERRORS
+ IN 18 LINES 2 ERRORS

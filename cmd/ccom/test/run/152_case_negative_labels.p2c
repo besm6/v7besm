@@ -16,6 +16,7 @@
 // so an arm selected wrongly shows up as a wrong value and not just as a
 // missing one.  999 is the answer for anything outside.
 //
+int printf(char *, ...);
 int i;
 //
 // 10 labels, -5 to 4: indexed.

@@ -5,6 +5,7 @@
 // gets pushed and the address arrives in the accumulator, so the callee takes
 // both of them in one instruction.
 //
+int printf(char *, ...);
 int pck(int *) assembler;
 char *isostr(int) assembler;
 void unpck(int, int *) assembler;

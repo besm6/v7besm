@@ -3,6 +3,7 @@
 // in integer mode, the do body ends in real mode before an integer condition,
 // and the for body ends in real mode before its integer increment.
 //
+int printf(char *, ...);
 int i, a, b, c;
 float f;
 

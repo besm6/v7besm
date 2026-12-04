@@ -1,5 +1,5 @@
 Error 64: Error in range type definition 
 Error 104:  Required token not found:  BEGIN 
-    2  int a[1..3];
+    3  int a[1..3];
 ^^^^^          01
- IN 5 LINES 2 ERRORS
+ IN 6 LINES 2 ERRORS

@@ -9,6 +9,7 @@
 // whole label set, plus one value below, one above and one in a gap, since a
 // dispatch that mis-selects an arm is the way this goes wrong.
 //
+int printf(char *, ...);
 typedef enum { stWORD, stSLICE, stPACKED } state;
 //
 state st;

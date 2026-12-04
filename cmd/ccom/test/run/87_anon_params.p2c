@@ -2,6 +2,7 @@
 // may be abstract ('int', 'int *', 'int [3]').  An unnamed parameter takes
 // its argument slot, so the named parameters keep their offsets, and the body
 // has no way to refer to it.
+int printf(char *, ...);
 typedef int triple[3];
 triple arr = { 11, 22, 33 };
 int cell;

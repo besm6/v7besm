@@ -1,5 +1,6 @@
 //
 // Test P/LDAR helper: char array with variable index
+int printf(char *, ...);
 char chars[5];
 int idx;
 char ch;

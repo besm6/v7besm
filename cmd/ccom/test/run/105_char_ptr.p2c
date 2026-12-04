@@ -7,6 +7,7 @@
 // its own branch in bldArithOp, ahead of the word-pointer scaling, and
 // indexes through flatMemAt.
 //
+int printf(char *, ...);
 char c, d;
 char *cp, *cq;
 char un[6];

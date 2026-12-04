@@ -479,6 +479,7 @@ void rollup(int addr) assembler;
 int heaptop() assembler;
 void settop(int top) assembler;
 int talloc(int words) assembler;
+int printf(char *, ...);
 int fprintf(int *, char *, ...) assembler;
 int fputc(int, int *) assembler;
 int fgetc(int *) assembler;

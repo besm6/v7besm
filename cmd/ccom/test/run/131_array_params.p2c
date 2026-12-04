@@ -6,6 +6,7 @@
 // array formal and a pointer formal are the same formal.  A struct
 // parameter is unaffected: C passes structs by value, and so does this.
 //
+int printf(char *, ...);
 typedef struct { int x, y, z; } tri;
 //
 int a[5];

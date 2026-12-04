@@ -2,6 +2,7 @@
 // BESM accepts one or more instructions and lays them into adjacent halfwords,
 // padding only after the entire list.  A colon keeps the register/address
 // field generated for an lvalue or constant operand and replaces its opcode.
+int printf(char *, ...);
 int source = 42;
 int copied;
 int literal;

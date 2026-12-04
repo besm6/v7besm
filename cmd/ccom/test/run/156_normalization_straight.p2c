@@ -4,6 +4,7 @@
 // must switch exactly once.  Keep every operand variable so the arithmetic is
 // emitted rather than folded at compile time.
 //
+int printf(char *, ...);
 int i, j, n;
 float f, g;
 

@@ -3,6 +3,7 @@
 // takes to pack the field; widths in a comma group belong to their individual
 // declarators.  A char given a width packs with the bit fields.
 //
+int printf(char *, ...);
 typedef struct {
     unsigned a:6, b:18, c:16;
     char tail:8;

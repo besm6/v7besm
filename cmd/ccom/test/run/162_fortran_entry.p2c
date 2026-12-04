@@ -11,6 +11,7 @@
 // prologue end to end; ./runsep.sh exercises the cross-module case the
 // mechanism actually exists for.
 //
+int printf(char *, ...);
 static int base = 100;
 extern int plainentry(int a, int b) {
     return base + a * b;

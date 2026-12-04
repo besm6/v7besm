@@ -1,2 +1,3 @@
+int printf(char *, ...);
 void unfinished() {
     printf("unfinished\n");

@@ -1,5 +1,6 @@
 // Every continue of a while goes to the loop head, not only the first: the
 // head is a known address, which the second one used to overwrite.
+int printf(char *, ...);
 int i;
 void main(int argc, char **argv) {
     i = 0;

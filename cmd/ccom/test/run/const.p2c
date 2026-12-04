@@ -3,6 +3,7 @@
 // prototype, a parameter, a member, a cast and sizeof.  A declaration opening
 // with const is P2C's named constant still, and needs its value.
 //
+int printf(char *, ...);
 const int K = 3;
 struct entry { const char *name; int v; };
 int length(const char *s);

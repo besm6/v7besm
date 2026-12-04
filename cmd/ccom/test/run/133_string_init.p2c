@@ -11,6 +11,7 @@
 // and a shorter last word is padded with NUL.  A 't' prefix picks TEXT coding
 // for the characters, and the type follows that too.
 //
+int printf(char *, ...);
 typedef char line[18];
 typedef char dozen[12];
 typedef int:6 doztext[12];

@@ -1,7 +1,7 @@
 Error 99:  Required token not found:  SEMICOLON 
-   18          1: k = 1;
+   19          1: k = 1;
 ^^^^^           0
 Error 74: Different types of case labels and expression 
-   21      printf(" UNREACHED\n");
+   22      printf(" UNREACHED\n");
 ^^^^^           0
- IN 22 LINES 2 ERRORS
+ IN 23 LINES 2 ERRORS

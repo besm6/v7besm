@@ -1,4 +1,5 @@
 //
+int printf(char *, ...);
 typedef enum { RED, GREEN, BLUE } color;
 color c;
 void main(int argc, char **argv) {

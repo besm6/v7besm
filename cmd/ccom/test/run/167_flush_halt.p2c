@@ -2,6 +2,7 @@
 // Same flush obligation through halt(): several recursive frames, then an
 // unterminated write, then halt.  The text must appear; nothing after halt.
 //
+int printf(char *, ...);
 void halt() assembler;
 
 void deep(int n) {

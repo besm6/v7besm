@@ -10,6 +10,7 @@
 // an argument list, a declarator list and an initializer are all built from
 // assignment-expressions, and this test pins both halves of that.
 //
+int printf(char *, ...);
 int i, j, n, x, seq;
 int c = 1, d = 2;
 //

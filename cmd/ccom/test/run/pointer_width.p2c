@@ -1,5 +1,6 @@
 // A word pointer packs with a width of 15 or more, keeping its type; an enum
 // and a char take a width as well.
+int printf(char *, ...);
 typedef enum { red, green, blue } colour;
 typedef struct { int *p:15; colour c:2; char ch:8; int n:23; } rec;
 typedef union { rec r; int w; } view;

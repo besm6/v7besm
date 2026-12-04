@@ -21,12 +21,9 @@ int strBuf[21];
 // parseConstDeclValue run, so this is what they read instead.
 int strIsText;
 char CH;
-char *lexMemPtr;
-static char lexSaveCH;
 int errLine;
 int atEOL;
 int checkTypes;
-static int lexSaveEOL;
 word curToken;
 int jb9999[8];
 static int lineBuf[132];
@@ -56,7 +53,7 @@ void error(int errno);
 // /usr/lib/ccom.err: lib/errline.c reads it.
 char *errline(int n) assembler;
 //
-char *errText(int errno) {
+static char *errText(int errno) {
 char *p;
     p  =  errline(errno);
     if (p)
@@ -141,7 +138,7 @@ int b;
 } /* addToHashTab */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-void endOfLine() {
+static void endOfLine() {
 int err, errPos, prevPos, lastErr;
     /* Only a line with errors is printed, with the marks under it. */
     if (errsInLine) {
@@ -181,7 +178,7 @@ void nextCH();
 /* A line marker, `# n "file"' as cpp writes it or `#line n "file"': the next
    line is line n of that file.  CH is on the '#' that begins the line, and is
    left at its end. */
-void lineMark() {
+static void lineMark() {
 int n, i, digits;
     nextCH();
     while (CH == ' ' && !atEOL)
@@ -238,24 +235,6 @@ extern void requiredSymErr(symbol sym) {
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 extern void nextCH() {
 int c;
-    /* An inserted source fragment belongs to the current physical source
-       position.  Read it without touching the line buffer or EOF accounting,
-       and put the file character which was current at insertion back when the
-       terminating zero is reached. */
-    if (lexMemPtr != NULL) {
-        CH  =  *lexMemPtr;
-        ++lexMemPtr;
-        if (CH == 0) {
-            lexMemPtr  =  NULL;
-            CH  =  lexSaveCH;
-            atEOL  =  lexSaveEOL;
-        } else {
-            if (CH == '\n')
-                CH  =  ' ';
-            atEOL  =  false;
-        }
-        return;
-    }
     if (CH == 0) {
         ++eofOverreads;
         if (eofOverreads > maxLineLen) {
@@ -283,16 +262,9 @@ int c;
 } /* nextCH */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-extern void lexFromString(char *text) {
-    lexSaveCH  =  CH;
-    lexSaveEOL  =  atEOL;
-    lexMemPtr  =  text;
-    nextCH();
-} /* lexFromString */
-//
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 /* A comment, from past its opening slash to past the closing one. */
-void parseComment() { /* parseComment */
+static void parseComment() { /* parseComment */
     nextCH();
     do {
         while (CH != '*') {
@@ -450,6 +422,8 @@ void lexer() {
         while (keywordHashPtr) {
             if (keywordHashPtr->w == curToken.i) {
                 SY  =  keywordHashPtr->sym;
+                if (SY == NOSY)         /* _Noreturn: a specifier, dropped */
+                    longjmp(jb1473, 1);
                 if (SY == TYPESY)
                     symType  =  keywordHashPtr->typ;
                 else

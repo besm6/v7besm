@@ -15,6 +15,7 @@
 // entry address, so sizeof of one is the size of that address, a word, the
 // same as sizeof of a variable holding it.
 //
+int printf(char *, ...);
 typedef void *anyptr;
 typedef struct { int a, b, c; } three;
 typedef int trip[3];

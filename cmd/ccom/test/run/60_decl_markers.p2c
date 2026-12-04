@@ -1,4 +1,5 @@
 //
+int printf(char *, ...);
 void later();
 extern void extdecl();
 void fortdecl() fortran;

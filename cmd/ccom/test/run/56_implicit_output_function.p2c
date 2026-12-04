@@ -1,4 +1,5 @@
 //
+int printf(char *, ...);
 int f() {
     return 12345;
 }

@@ -14,6 +14,7 @@ trap 'rm -rf "$tmp"' EXIT
 sh "$root/cmd/ccom/native.sh" "$root/build" "$tmp" || exit 1
 cd "$tmp" || exit 1
 cat >hello.p2c <<'EOF'
+int printf(char *, ...);
 int fib(int n) { return n < 2 ? n : fib(n-1) + fib(n-2); }
 void main(int argc, char **argv) {
     char *p;

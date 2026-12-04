@@ -1,3 +1,4 @@
+int printf(char *, ...);
 typedef char chars[4];
 typedef int:6 textchars[4];
 

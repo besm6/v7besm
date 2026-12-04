@@ -1,4 +1,5 @@
 // Fat char pointers: every operation, at every byte of a word.
+int printf(char *, ...);
 typedef char line[26];
 line buf = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 char wide[4];

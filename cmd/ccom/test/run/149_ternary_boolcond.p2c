@@ -10,6 +10,7 @@
 // the if/else spelling of the same condition, over all four truth values.
 // tests/94_ternary_cond covers the opposite nesting, a ternary inside an &&.
 //
+int printf(char *, ...);
 int a, b, i, r, q, n;
 //
 void putln() assembler;

@@ -4,6 +4,7 @@
 // the one instruction a `with` field costs -- it is the same machinery, with
 // a name in place of `with`'s implicit field lookup.
 //
+int printf(char *, ...);
 typedef struct { int a, b, c; } rec;
 typedef struct { rec inner; int tag; } outer;
 rec r1, r2;

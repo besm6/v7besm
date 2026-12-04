@@ -1,6 +1,7 @@
 // Arrays of chars that begin mid-word, indexed at run time: a member after a
 // char, rows of five inside a structure, and rows of five on their own.  The
 // numbers and the two raw words are b6cc's for the same declarations.
+int printf(char *, ...);
 typedef struct { char c; char s[7]; char t[3][5]; int i; } r;
 r v;
 char g[4][5];

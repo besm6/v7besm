@@ -6,6 +6,7 @@
  */
 const int false = 0U, true = 1U;
 //
+int printf(char *, ...);
 extern void programme(int *retSizePtr, void *procName, int bodyBlock);
 extern void initOptions();
 extern void initTables();

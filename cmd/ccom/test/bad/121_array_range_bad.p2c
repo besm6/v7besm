@@ -1,4 +1,5 @@
 // Array brackets contain a size only; the former low..high form is rejected.
+int printf(char *, ...);
 int a[1..3];
 void main(int argc, char **argv) {
     printf(" UNREACHED %d\n", a[1]);

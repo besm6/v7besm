@@ -12,6 +12,7 @@
 //
 // Expected: exactly one error, "REQUIRED CASE", and a terminating compile.
 //
+int printf(char *, ...);
 int k;
 void main(int argc, char **argv) {
     switch (k) {

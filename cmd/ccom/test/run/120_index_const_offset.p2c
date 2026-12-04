@@ -1,5 +1,6 @@
 // Constant terms in true-array indices are absorbed into the array's lower
 // bound during code generation.  Pointer indexing keeps its existing path.
+int printf(char *, ...);
 typedef struct { int x, y, z; } triple;
 int neg[8], pos[8], leftc[8], nested[8], rev[8];
 int:8 packed[12];

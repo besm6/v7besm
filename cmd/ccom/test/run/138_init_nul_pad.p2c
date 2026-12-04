@@ -14,6 +14,7 @@
 // drops it, as C does.  Such an array is exactly its characters, and nothing
 // terminates it.
 //
+int printf(char *, ...);
 int strlen(char *) assembler;
 void putstr(char *) assembler;
 //

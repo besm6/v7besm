@@ -4,6 +4,7 @@
 // character occupies a word of its own, so the six of them are six
 // consecutive words and their address is what the routine wants.
 //
+int printf(char *, ...);
 int pck(int *) assembler;
 char *isostr(int) assembler;
 //

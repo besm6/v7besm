@@ -3,6 +3,7 @@
 // pointer initializers.  Every declaration must still capture its initializer
 // value when more pointers are live than fit in those registers.
 //
+int printf(char *, ...);
 typedef struct { int value; } rec;
 
 rec items[6];

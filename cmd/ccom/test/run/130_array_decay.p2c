@@ -5,6 +5,7 @@
 // decays to a 'char *', a byte index into flat memory: six bytes to a word,
 // so its elements are one byte apart.
 //
+int printf(char *, ...);
 int a[10];
 int m[2][3];
 int *p, *q;

@@ -9,6 +9,7 @@
 // down, ellipsis included: a declaration that ended in an ordinary pointer
 // parameter must not be completed by a variadic definition, nor the reverse.
 //
+int printf(char *, ...);
 int sum(int n, ...);
 //
 typedef int (*vfn)(int, ...);

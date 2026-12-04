@@ -4,6 +4,7 @@
 // The field name is still read, so the parse stays in step, but it is not
 // looked up -- there is nothing it could be found in.
 //
+int printf(char *, ...);
 typedef struct {
     int a, b, c;
 } three;

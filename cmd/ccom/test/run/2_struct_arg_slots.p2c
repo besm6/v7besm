@@ -11,6 +11,7 @@
 // the streaming to C/LNGPAR, so the same positions are walked again at a
 // width well past the threshold: the two shapes have to answer alike.
 //
+int printf(char *, ...);
 typedef struct { int a, b; } pair;
 typedef struct { int p, q, r, s, t; } five;
 typedef struct { pair inner; int z; } outer;

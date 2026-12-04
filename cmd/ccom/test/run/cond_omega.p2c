@@ -1,5 +1,6 @@
 // A condition of ?: that ends in arithmetic or in a call is tested for zero,
 // not for the sign that arithmetic leaves.
+int printf(char *, ...);
 int k, i;
 char buf[12];
 char *g;

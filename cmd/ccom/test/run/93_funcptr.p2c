@@ -2,6 +2,7 @@
 // a routine named without an argument list is a function designator worth
 // its entry address, with '&' in front of it optional, as in C; and a call
 // through the pointer takes its whole convention from the pointer's type.
+int printf(char *, ...);
 typedef void *anyptr;
 const anyptr NULL = (anyptr)0;
 //

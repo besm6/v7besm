@@ -1,5 +1,6 @@
 // longjmp gives back every register this compiler keeps things in: the module
 // base r1, the frame r2, and a pinned pointer in r5.
+int printf(char *, ...);
 int setjmp(int *) assembler;
 void longjmp(int *, int) assembler;
 int jb[8];

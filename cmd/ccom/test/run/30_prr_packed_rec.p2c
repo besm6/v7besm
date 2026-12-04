@@ -1,4 +1,5 @@
 
+int printf(char *, ...);
 typedef struct {
     int lo:6, hi:6;
 } pair;

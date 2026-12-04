@@ -7,6 +7,7 @@
 // AEX.  A and B are the omega cases; D, E and F were rejected outright before
 // the kind test, F because a packed int:N never equalled intType.
 //
+int printf(char *, ...);
 typedef void *anyptr;
 const anyptr NULL = (anyptr)0;
 typedef __lsb struct { int:1 f; int:6 n; } bits;

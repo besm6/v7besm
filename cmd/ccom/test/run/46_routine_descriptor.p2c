@@ -1,4 +1,5 @@
 //
+int printf(char *, ...);
 typedef int *intptr;
 int g;
 //

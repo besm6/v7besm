@@ -8,6 +8,7 @@
 // bits, which is what a sorted table of arbitrary words needs.  A one-word
 // packed char array orders the same way once cast.
 //
+int printf(char *, ...);
 typedef void *uword;
 typedef char alfa[6];
 //

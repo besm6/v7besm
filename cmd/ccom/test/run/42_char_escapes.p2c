@@ -1,4 +1,5 @@
 //
+int printf(char *, ...);
 int ok;
 void main(int argc, char **argv) {
     // Six characters are a word only in single quotes now: double

@@ -1,5 +1,6 @@
 //
 // Test P/LDARIN helper: integer array with variable index
+int printf(char *, ...);
 int arr[10];
 int idx, value;
 void main(int argc, char **argv) {

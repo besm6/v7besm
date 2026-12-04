@@ -1,4 +1,5 @@
 //
+int printf(char *, ...);
 int arr[5];
 char chars[5];
 int:8 packed[14];

@@ -2,6 +2,7 @@
 // a file other than the first one named is shown under that file's name, and
 // a '#' line that is not a marker is an error.
 # 10 "main.p2c"
+int printf(char *, ...);
 int a;
 # 1 "inc.h"
 int b = nothing;

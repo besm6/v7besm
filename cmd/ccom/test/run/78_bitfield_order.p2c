@@ -2,6 +2,7 @@
 // declaration: unmarked packs from the high end of the word, '__lsb' packs
 // from bit 0 up.  A record of bit fields narrower than a word packs into
 // another's with a width, as inner:12 does below.
+int printf(char *, ...);
 typedef struct {
     int:6 a;
     int:18 b;

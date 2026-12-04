@@ -7,6 +7,7 @@
 // through areTypesCompatible, and a bit operation on a char and an int must
 // keep printing as a number.
 //
+int printf(char *, ...);
 float f;
 int i, n;
 char c;

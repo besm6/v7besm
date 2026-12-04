@@ -1,3 +1,4 @@
+int printf(char *, ...);
 int setup() assembler;
 void rollup(int mark) assembler;
 //

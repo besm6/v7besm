@@ -8,6 +8,7 @@
 // from the call: the two must agree.  A returned struct is always one word
 // (a multi-word result is rejected), so the non-packed cases read the word.
 //
+int printf(char *, ...);
 typedef __lsb struct { int:6 a; int:15 b; int:8 c; } lsbf;
 typedef union { int w; lsbf f; } lsbu;
 //

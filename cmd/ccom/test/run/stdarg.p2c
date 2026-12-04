@@ -6,6 +6,7 @@
 //
 #include <stdarg.h>
 
+int printf(char *, ...);
 int vsum(int n, va_list ap) {
     int s;
     s = 0;

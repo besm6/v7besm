@@ -1,3 +1,4 @@
+int printf(char *, ...);
 static int explicit = 5;
 int implicit = 7;
 

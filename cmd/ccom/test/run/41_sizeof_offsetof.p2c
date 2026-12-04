@@ -1,4 +1,5 @@
 //
+int printf(char *, ...);
 typedef struct {
     int x, y;
 } point;

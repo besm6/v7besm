@@ -86,7 +86,7 @@ static inititem *initList;
 static int initPos;
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-void addToInsnList(int insn) {
+static void addToInsnList(int insn) {
 oiptr elt;
     elt = malloc(sizeof(oneinsn));
     { register oneinsn *oi = elt;
@@ -105,13 +105,13 @@ oiptr elt;
 } /* addToInsnList */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-void addInsnAndOffset(int insn, int l4arg2z) {
+static void addInsnAndOffset(int insn, int l4arg2z) {
     addToInsnList(insn);
     insnList->tail->offset  =  l4arg2z;
 } /* addInsnAndOffset */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-void prependToInsnList(int insn) {
+static void prependToInsnList(int insn) {
 oiptr elt;
     elt = malloc(sizeof(oneinsn));
     { register oneinsn *oi = elt;
@@ -133,7 +133,7 @@ oiptr elt;
    first, while a value -- a function result, a ternary -- is in ACC from the
    start.  Leaving the second case out is what made `f(x).packedfield` yield
    the whole word. */
-void genSliceExtract() {
+static void genSliceExtract() {
 kind l4var5z;
 int isSimple, sh, wd, ends;
     l4var5z  =  insnList->typ.p.pk;
@@ -166,7 +166,7 @@ int isSimple, sh, wd, ends;
 } /* genSliceExtract */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-void prepLoad() {
+static void prepLoad() {
 int helper, l4int2z, l4int3z;
 tptr valueType;
 kind l4var5z;
@@ -250,13 +250,13 @@ int isSimple;
 } /* prepLoad */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-void push() {
+static void push() {
     prepLoad();
     addToInsnList(macro + mcPUSH);
 } /* push */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-int omegaIsZeroTest(eptr e) {
+static int omegaIsZeroTest(eptr e) {
 /* True when the value about to be branched on reached the accumulator through
    a load, so omega already means "is it zero".  Anything else leaves whatever
    omega the arithmetic set, which is a sign test, and needs an AEX to fix it.
@@ -275,7 +275,7 @@ int omegaIsZeroTest(eptr e) {
 } /* omegaIsZeroTest */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-void prepBoolArg(eptr e) {
+static void prepBoolArg(eptr e) {
 /* Load one && / || operand and leave omega meaning "is it zero", for the
    conditional jump genBoolAnd is about to emit on it.  Same two obligations
    formOperator(BRANCH) has: a load must survive the peephole, and a value
@@ -290,7 +290,7 @@ int wasLval;
 } /* prepBoolArg */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-void setAddrTo(int reg) { /* setAddrTo */
+static void setAddrTo(int reg) { /* setAddrTo */
 int l4var1z, l4int2z, opCode, l4var4z, l4var5z,
     l4var6z, regField;
 //
@@ -362,7 +362,7 @@ L4654:          l4var1z  =  macro * l4var5z + l4var6z;
 } /* setAddrTo */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-void prepStore() {
+static void prepStore() {
 int l4int1z;
 int l4int2z, l4int3z;
 int l4bool4z, l4bool5z;
@@ -424,7 +424,7 @@ kind l4var7z;
 } /* prepStore */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-int insnCount() {
+static int insnCount() {
 int cnt;
 oiptr cur;
     cnt  =  0;
@@ -437,7 +437,7 @@ oiptr cur;
 } /* insnCount */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-void startLVal() {
+static void startLVal() {
     prepLoad();
     {
         register insnltyp * il = insnList;
@@ -450,7 +450,7 @@ void startLVal() {
 } /* startLVal */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-void genDeref() {
+static void genDeref() {
 int l5var1z, l5var2z;
     /* The optimised path manipulates addrmd/disp/payload, which only
        carry meaning for ilLVAL (addressable) operands.  For ilRVAL --
@@ -498,7 +498,7 @@ L5220:      addInsnAndOffset((insnList->payload + KWTC), l5var2z);
 } /* genDeref */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-void negateCond() {
+static void negateCond() {
     if (insnList->ilm == ilCONST) {
         insnList->payload  =  ! insnList->payload;
     } else {
@@ -511,7 +511,7 @@ void negateCond() {
    reach this helper: they are lowered to pointer arithmetic and DEREF before
    code generation.  A constant-only index stays intact so genGetElt can keep
    doing compile-time bounds checking against the declared bounds. */
-eptr stripIdx(eptr idx, int *offset) {
+static eptr stripIdx(eptr idx, int *offset) {
 eptr c;
     *offset = 0;
     while ((idx->op == INTPLUS) || (idx->op == INTMINUS)) {
@@ -534,7 +534,7 @@ eptr c;
 } /* stripIdx */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-int allocGlobalObject(irptr arg) {
+static int allocGlobalObject(irptr arg) {
     if (arg->r1.pos == 0) {
         if (arg->flags & [20, 21]) {
             curVal.i  =  arg->id;
@@ -551,7 +551,7 @@ int allocGlobalObject(irptr arg) {
 extern void programme(int *retSizePtr, irptr procName, int bodyBlock) { /* programme */
 irptr preDefHead, typelist, scopeBound, l2var4z, curIdRec, workidr;
 int isPredefined, l2bool8z, retSeen, inTypeDef, hadParens, externDecl,
-    staticDecl, isFortranEntry;
+    staticDecl, isFortranEntry, undefSeen;
 int bodyStatSys;
 int l2var12z;
 tptr l2typ13z, l2typ14z, typedRetType, ceTyp;
@@ -3265,7 +3265,7 @@ void parseDecls(int l3arg1z) {
         /* Entry.  See lib/frame.s. */
         padToLeft();
         l3arg1z  =  procName->r1.pos;
-        if (l3arg1z)
+        if (l3arg1z && ! has(procName->flags, 20))
             symTab[l3arg1z - 074000]  =
                 041000000 + (moduleOffset - 040000 & halfWord);
         procName->r1.pos  =  moduleOffset;
@@ -5441,9 +5441,6 @@ void regSysProc(int l4arg1z) {
     temptype  =  intType;
     regSysProc(t'card');
     regSysProc(t'minel');
-    /* Predeclare PRINTF through the ordinary declaration parser.  The lexer
-       presents this text immediately before the source already in progress. */
-    lexFromString("void printf(char *, ...) assembler;");
     /* The first token of the source is read here, not by the caller: sources
        usually open with a type keyword (int, void), so the predefined type
        names must already be registered.  lookupMode is still lookUse. */
@@ -6001,7 +5998,8 @@ void exitScope(int a) {
         // parens, a definition completing an earlier declaration included, so
         // no lookahead past ';' is needed.
         declIsRoutine  =  curDeclarator.ptrOnly && (SY == LPAREN);
-        if (staticDecl && declIsRoutine)
+        /* A routine declared inside another may not be static, as in C. */
+        if (staticDecl && declIsRoutine && curProcNesting != 1)
             error(errBadSymbol);
         if (! declIsRoutine) {
             /* ---- variable declarator list ---- */
@@ -6200,7 +6198,9 @@ void exitScope(int a) {
             //     }
             // }
             if (SY == BEGINSY) {
-                if (isMain(curIdRec))
+                /* A routine of the file's own is exported, as in C, unless
+                   it is static. */
+                if (curProcNesting == 2 && ! staticDecl)
                     curIdRec->flags  =  curIdRec->flags | [22];
                 if (externDecl) {
                     if (curProcNesting != 2)
@@ -6243,6 +6243,11 @@ void exitScope(int a) {
                 { register identrec *ir = curIdRec;
                     if (isPredefined)
                         error(83); /* errRepeatedPredefinition */
+                    /* At file scope a declaration without a body is an
+                       external routine, as in C, unless it is static or the
+                       file defines it after all. */
+                    if (curProcNesting == 2 && ! staticDecl)
+                        ir->flags  =  ir->flags | [20];
                     ir->r2.level  =  l2int18z;
                     ir->r2.preDefLink  =  preDefHead;
                     preDefHead  =  curIdRec;
@@ -6298,14 +6303,20 @@ L23301:     ;
             curExternFile  =  curExternFile->next;
         }
     }
-    if (preDefHead != uProcPtr) {
-        error(85); /* errNotFullyDefinedVoids */
-        while (preDefHead != uProcPtr) {
+    /* What the file declared and never defined is external, but a static
+       routine, or one nested in another, has nowhere else to come from. */
+    undefSeen  =  false;
+    while (preDefHead != uProcPtr) {
+        if (! has(preDefHead->flags, 20)) {
+            if (! undefSeen)
+                error(85); /* errNotFullyDefinedVoids */
+            undefSeen  =  true;
             printTextWord(preDefHead->id);
-            preDefHead  =  preDefHead->r2.preDefLink;
         }
-        putchar('\n');
+        preDefHead  =  preDefHead->r2.preDefLink;
     }
+    if (undefSeen)
+        putchar('\n');
     lookup2  =  lookupMode  =  lookUse;
     if (curProcNesting == 1)
         localSize  =  moduleDataSize;
@@ -6390,6 +6401,8 @@ static int resWordName[20] = {
         regResWord(resWordName[idx]);
         ++SY;
     }
+    SY  =  NOSY;
+    regResWord(t'_Noretur');    // names are eight characters
 } /* regKeywords */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -6415,7 +6428,6 @@ extern void initOptions() {
     errsInLine  =  0;
     lineCnt  =  1;
     eofOverreads  =  0;
-    lexMemPtr  =  NULL;
     bailOut  =  false;
     lookup2  =  lookupMode  =  lookUse;
     moduleOffset  =  040000;

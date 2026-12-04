@@ -6,6 +6,7 @@
 // Truncation goes toward zero, in the libc helper C/TR.  TRUNC and ROUND
 // are both gone as standard functions, so the names are ordinary
 // identifiers now; rounding belongs in a library routine.
+int printf(char *, ...);
 float r;
 int i, trunc, round;
 

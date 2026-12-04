@@ -1147,8 +1147,6 @@ std::string stmtName;
 TPtr symType;                   // the type denoted by the current TYPESY
 ExtFileRec * curExternFile;
 unsigned char CH;
-const char *lexMemPtr;
-unsigned char lexSaveCH;
 
 // A double-quoted string is packed into strBuf rather than laid straight into
 // the constant pool: which pool the words belong in is the consumer's to
@@ -1175,7 +1173,6 @@ bool atEOL,
     isDefined, readNext,
     errors,
     bool110z;
-bool lexSaveEOL;
 
 int verbose;
 
@@ -2469,23 +2466,6 @@ struct inSymbol {
 
 void nextCH()
 {
-    /* An inserted source fragment belongs to the current physical source
-       position.  Read it without touching the line buffer or EOF accounting,
-       and put the file character which was current at insertion back when the
-       terminating zero is reached. */
-    if (lexMemPtr != NULL) {
-        CH = (unsigned char)*lexMemPtr++;
-        if (CH == 0) {
-            lexMemPtr = NULL;
-            CH = lexSaveCH;
-            atEOL = lexSaveEOL;
-        } else {
-            if (CH == '\n')
-                CH = ' ';
-            atEOL = false;
-        }
-        return;
-    }
     // The end of pasinput has already been reported as CH = 0, so this call
     // is a read past the end.  One is normal (the lexer advances once past
     // the last token), but the parser may also be skipping for a recovery
@@ -2522,14 +2502,6 @@ void nextCH()
         }
     } while (not atEOL);
 } /* nextCH */
-
-void lexFromString(const char *text)
-{
-    lexSaveCH = CH;
-    lexSaveEOL = atEOL;
-    lexMemPtr = text;
-    nextCH();
-} /* lexFromString */
 
 // A comment, from past its opening slash to past the closing one.
 void parseComment()
@@ -2610,6 +2582,8 @@ L1473:
                 while (keyWordHashPtr) {
                     if (keyWordHashPtr->w.ii == curToken.ii) {
                         SY = keyWordHashPtr->sym;
+                        if (SY == NOSY)     // _Noreturn: a specifier, dropped
+                            goto L1473;
                         if (SY == TYPESY)
                             symType = keyWordHashPtr->typ;
                         else
@@ -7009,7 +6983,7 @@ void parseDecls(int64_t l3arg1z)
         padToLeft();
         l3arg1z = procName->r1.pos;
         frame.ii = moduleOffset - 040000;
-        if (l3arg1z)
+        if (l3arg1z and not has(procName->flags(), 20))
             symTab[l3arg1z - 074000] = 041000000 + (frame.ii & halfWord);
         procName->r1.pos = moduleOffset;
         l3arg1z = argWords(procName->sig());
@@ -9596,9 +9570,6 @@ initScalars::initScalars() :
     temptype = IntegerType;
     regSysProc(toText("card"));
     regSysProc(toText("minel"));
-    /* Predeclare PRINTF through the ordinary declaration parser.  The lexer
-       presents this text immediately before the source already in progress. */
-    lexFromString("void printf(char *, ...) assembler;");
     // The first token of the source is read here, not by the caller: sources
     // usually open with a type keyword (int, void), so the predefined type
     // names must already be registered.  lookupMode is still lookUse.
@@ -10175,7 +10146,8 @@ programme::programme(int64_t & l2arg1z, IdentRecPtr const l2idr2z_, bool bodyBlo
         // parens, a definition completing an earlier declaration included, so
         // no lookahead past ';' is needed.
         bool isRoutine = d.ptrOnly and SY == LPAREN;
-        if (staticDecl and isRoutine)
+        /* A routine declared inside another may not be static, as in C. */
+        if (staticDecl and isRoutine and curProcNesting != 1)
             error(errBadSymbol);
         if (not isRoutine) {
             /* ---- variable declarator list ---- */
@@ -10365,7 +10337,9 @@ programme::programme(int64_t & l2arg1z, IdentRecPtr const l2idr2z_, bool bodyBlo
             //     }
             // }
             if (SY == BEGINSY) {
-                if (isMain(curIdRec))
+                /* A routine of the file's own is exported, as in C, unless
+                   it is static. */
+                if (curProcNesting == 2 and not staticDecl)
                     curIdRec->flags() = curIdRec->flags() | Bits(22);
                 if (externDecl) {
                     if (curProcNesting != 2)
@@ -10407,6 +10381,11 @@ programme::programme(int64_t & l2arg1z, IdentRecPtr const l2idr2z_, bool bodyBlo
                 checkSymAndRead(SEMICOLON);
                 if (isPredefined)
                     error(83); /* errRepeatedPredefinition */
+                /* At file scope a declaration without a body is an external
+                   routine, as in C, unless it is static or the file defines
+                   it after all. */
+                if (curProcNesting == 2 and not staticDecl)
+                    curIdRec->flags() = curIdRec->flags() | Bits(20);
                 curIdRec->r2.level = l2int18z;
                 curIdRec->setPreDef(preDefHead);
                 preDefHead = curIdRec;
@@ -10457,14 +10436,20 @@ L23301:
             curExternFile = curExternFile->next;
         }
     }
-    if (preDefHead != uProcPtr)  {
-        error(85); /* errNotFullyDefinedProcedures */
-        while (preDefHead != uProcPtr) {
+    /* What the file declared and never defined is external, but a static
+       routine, or one nested in another, has nowhere else to come from. */
+    bool undefSeen = false;
+    while (preDefHead != uProcPtr) {
+        if (not has(preDefHead->flags(), 20)) {
+            if (not undefSeen)
+                error(85); /* errNotFullyDefinedProcedures */
+            undefSeen = true;
             printTextWord(preDefHead->id);
-            preDefHead = preDefHead->preDefLink();
         }
-        putchar('\n');
+        preDefHead = preDefHead->preDefLink();
     }
+    if (undefSeen)
+        putchar('\n');
     lookup2 = lookupMode = lookUse;
     if (curProcNesting == 1)
         localSize = moduleDataSize;
@@ -10554,6 +10539,8 @@ struct initTables {
             regResWord(resWordNameBase[idx]);
             succ(SY);
         }
+        SY = NOSY;
+        regResWord(toText("_Noretur"));     // names are eight characters
     } /* regKeyWords */
 
     void initArrays() {
@@ -10657,7 +10644,6 @@ void initOptions(int argc, char **argv)
     errsInLine = 0;
     lineCnt = 1;
     eofOverreads = 0;
-    lexMemPtr = NULL;
     bool110z = false;
     lookup2 = lookupMode = lookUse;
     moduleOffset = 16384;

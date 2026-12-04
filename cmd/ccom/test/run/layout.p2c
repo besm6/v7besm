@@ -2,6 +2,7 @@
 // layout.c's lfill() fills one and this reads it, then this fills one and
 // lprint() reads it, and char pointers to the parts that begin mid-word go
 // across both ways.
+int printf(char *, ...);
 typedef struct { char a, b, c, d, e; } s5;
 typedef struct { char f[32]; char s[32]; } s66;
 typedef struct { char n[100]; char m[8]; char f; char l[100]; } tar;

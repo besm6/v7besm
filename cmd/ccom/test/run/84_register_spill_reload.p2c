@@ -4,6 +4,7 @@
 // preserve the base without a caller-side reload; the base must stay the one
 // computed on entry even when the index changes inside the body.
 //
+int printf(char *, ...);
 typedef struct {
     int a, b;
 } inner;

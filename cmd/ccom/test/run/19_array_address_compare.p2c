@@ -4,6 +4,7 @@
 // pointer into an array compares equal to the array itself.  Comparing the
 // contents of a one-word array is a cast away, which is what `uword` names.
 //
+int printf(char *, ...);
 typedef void *uword;
 char s1[6] = "HELLO ";
 char s2[6] = "HELLO ";

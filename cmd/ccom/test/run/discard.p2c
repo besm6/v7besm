@@ -1,5 +1,6 @@
 // A step whose value is not used, and the same ones used; and what a byte
 // store answers.
+int printf(char *, ...);
 int i, j, *ip;
 int tab[4] = { 10, 20, 30, 40 };
 typedef char line[12];

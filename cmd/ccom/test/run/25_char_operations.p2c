@@ -1,4 +1,5 @@
 //
+int printf(char *, ...);
 char c;
 void main(int argc, char **argv) {
     c = 'A';

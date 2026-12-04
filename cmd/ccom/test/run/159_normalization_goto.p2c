@@ -3,6 +3,7 @@
 // from an integer fall-through or a real-valued arm, and the backward edge
 // follows real arithmetic.  Both selector values traverse the shared join.
 //
+int printf(char *, ...);
 int i, n;
 float f;
 

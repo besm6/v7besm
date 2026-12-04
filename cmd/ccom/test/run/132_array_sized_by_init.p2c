@@ -7,6 +7,7 @@
 // '[index]=' designator moves the destination and stops the items counting
 // off the array from its start.
 //
+int printf(char *, ...);
 int a[] = { 10, 20, 30 };
 int b[] = { 7:5 };
 int:8 p[] = { 0, 0 };

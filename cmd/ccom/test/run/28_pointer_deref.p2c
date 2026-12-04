@@ -1,5 +1,6 @@
 //
 // Test P/LDARIN via pointer dereference
+int printf(char *, ...);
 typedef int *intptr;
 intptr p;
 int x, value;

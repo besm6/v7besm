@@ -1,0 +1,15 @@
+//
+// The headers of /usr/include, as they are: const in the prototypes, tags,
+// _Noreturn, prototypes that are external without saying so, and printf
+// declared by <stdio.h> rather than built in.
+//
+#include <stdio.h>
+#include <string.h>
+#include <unistd.h>
+
+void main(int argc, char **argv) {
+    char buf[32];
+    strcpy(buf, "header");
+    strcat(buf, "s work");
+    printf("%s, %d %d\n", buf, strlen(buf), strcmp(buf, "headers work"));
+}

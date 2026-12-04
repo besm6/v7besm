@@ -1,3 +1,4 @@
+int printf(char *, ...);
 int result;
 //
 int square(int x) {

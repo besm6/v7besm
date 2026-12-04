@@ -6,6 +6,7 @@
 // the layout and the definition restates the list -- exercises it from both
 // ends.
 //
+int printf(char *, ...);
 typedef struct { int a, b, c; } rec;
 typedef int trip[3];
 int sum3(rec r, int k);

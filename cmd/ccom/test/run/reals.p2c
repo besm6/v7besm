@@ -1,4 +1,5 @@
 // Constants and folds that round: the two compilers must do it alike (self.sh).
+int printf(char *, ...);
 void main() {
     float a, b;
     a = 3.14159265; b = 2.718281828e10; a = 1.0e-3; b = 0.1; a = 123456.789e-5; b = 9.99e17;

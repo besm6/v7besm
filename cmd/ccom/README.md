@@ -302,7 +302,7 @@ of image.
 
 ## Does the compiler fit?
 
-`/usr/bin/ccom` is 20,665 words of 28,672, and its arena takes what is left: 6,912 words, of which
+`/usr/bin/ccom` is 20,654 words of 28,672, and its arena takes what is left: 6,912 words, of which
 compiling `work` needs 6,350, and that is the tightest thing about it. The two big files use the buffers
 stdio keeps for stdin and stdout (`lib/iobufs.c`), since nothing is left for malloc; a first version let
 it fail, and made a system call per character. A program of one's own starts with 6,733 of them free.
@@ -330,6 +330,21 @@ same for twenty nested parentheses. `test/frames.py` lists the frames and the re
 
 `cc x.p2c`, here and on the machine, is `ccom`, `as` and `ld` with `-lccom` ([../cc/README.md](../cc/README.md)).
 `kernel/test/multi` does it inside Unix, with nothing pinned. The manual page is `ccom(1)`.
+
+## Routines and the library
+
+As in C, a routine defined at file scope is exported (`.globl`) unless it is `static`, and a
+prototype at file scope declares an external routine unless it is `static`; one that the file
+defines after all is the same routine, its earlier calls naming it. Error 85 is left for a `static`
+routine never defined, and for P2C's nested routines. A routine nested in another may not be
+`static`. The compiler's own routines that no other unit calls say `static`; the rest are
+declared in the `.def` files, or by `workmain.p2c` for itself.
+
+Nothing of the library is built in any more: `printf` used to be predeclared, by text the lexer read
+before the source, and that is gone with the machinery for it, so `<stdio.h>` declares it, or a
+prototype does (`defs.p2c` has one). `_Noreturn` is a keyword the lexer drops. With `const` and tags
+this is what `<stdio.h>`, `<string.h>` and `<unistd.h>` needed (`test/run/headers.p2c`).
+`<stdlib.h>` still trips on the built-in `abs`, and `<ctype.h>` on `extern char _ctype_[];`.
 
 ## `const`
 

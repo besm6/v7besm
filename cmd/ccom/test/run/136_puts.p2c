@@ -4,6 +4,7 @@
 // a string that does not end in a newline leaves the line open for whatever
 // writes next -- which here is the program's own printf, into the same file.
 //
+int printf(char *, ...);
 void putstr(char *) assembler;
 //
 typedef char twelve[12];

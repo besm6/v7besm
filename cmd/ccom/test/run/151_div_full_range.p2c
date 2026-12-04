@@ -30,6 +30,7 @@
 // Truncation keeps |q*c| within |a|, so nothing here needs a step past the
 // end of the range to say what the remainder is, not even at its very ends.
 //
+int printf(char *, ...);
 int dv[9] = { 0, 1, -1,
               1099511627775, -1099511627775, 1099511627774,
               -1099511627774, 549755813888, -549755813888 };

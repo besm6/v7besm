@@ -9,6 +9,7 @@
 // memory: an element of a char array, six bytes to a word, is the array's word
 // address times six plus the index.
 //
+int printf(char *, ...);
 typedef struct { int a, b, c; } w3;
 //
 int x;

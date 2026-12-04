@@ -6,6 +6,7 @@
 // it, which is exactly the two words the routine pops.  An array of textchar
 // is packed, eight to a word; the characters a word each are an int array.
 //
+int printf(char *, ...);
 typedef int:6 textchar;
 void packt(void *, void *, int) assembler;
 void unpackt(void *, void *, int) assembler;

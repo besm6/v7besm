@@ -1,4 +1,5 @@
 // '_' and '$' are characters like any other in a name, and different ones.
+int printf(char *, ...);
 int a_b, a$b, ab, _x, x$;
 int b$div(int, int) assembler;
 extern int my_$1(int x) { return x + 1; }

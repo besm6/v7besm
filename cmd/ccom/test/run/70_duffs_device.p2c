@@ -10,6 +10,7 @@
 // element that should still hold its fill.  The check counts both, so every
 // count prints 0 when the dispatch lands where it should.
 //
+int printf(char *, ...);
 int src[24], dst[24];
 int i, k, bad;
 //

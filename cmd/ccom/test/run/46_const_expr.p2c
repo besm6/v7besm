@@ -1,4 +1,5 @@
 //
+int printf(char *, ...);
 const int A = 1 + 2 * 3,
           B = A + 5,
           C = -(B - 20),

@@ -11,6 +11,7 @@
 // the outer switch's list would change which arm the outer dispatch selects
 // rather than merely adding an unreachable one.
 //
+int printf(char *, ...);
 int i, j;
 //
 void putln() assembler;

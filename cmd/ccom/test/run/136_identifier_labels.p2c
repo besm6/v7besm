@@ -1,6 +1,7 @@
 // Identifier labels have a routine-local namespace separate from ordinary
 // variables and routines.  Definitions exercise a bare colon, horizontal
 // whitespace and a line break before the colon.
+int printf(char *, ...);
 int value;
 int shared;
 

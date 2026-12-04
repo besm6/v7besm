@@ -5,6 +5,7 @@
 //   brace list      int a[3] = { 10, 20, 30 };
 //   value:count     int b[5] = { 7:5 };
 //   designators     int c[6] = { 0:6, [2]=9, [4]=8 };
+int printf(char *, ...);
 int x = 5;
 int a[3] = { 10, 20, 30 };
 int b[5] = { 7:5 };

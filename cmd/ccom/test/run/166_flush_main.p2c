@@ -2,6 +2,7 @@
 // An unterminated line on STDOUT must still appear when main returns:
 // normal exit flushes the buffered record even with no '\n'.
 //
+int printf(char *, ...);
 void main(int argc, char **argv) {
     printf("NOEOL MAIN");
 }

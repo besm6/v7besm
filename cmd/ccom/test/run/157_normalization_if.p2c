@@ -4,6 +4,7 @@
 // by integer arithmetic and the second by real arithmetic.  Calling it with
 // both values exercises both run-time paths through the same generated code.
 //
+int printf(char *, ...);
 int i, n;
 float f;
 

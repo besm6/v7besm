@@ -1,6 +1,7 @@
 // A definition of a previously declared routine restates the whole header,
 // the way C requires.  The parameter list is matched against the
 // declaration's, and the body sees the names the definition gives.
+int printf(char *, ...);
 int add(int a, int b);
 int scaled(int, int);            // declared with no names at all
 void greet();                    // no parameters

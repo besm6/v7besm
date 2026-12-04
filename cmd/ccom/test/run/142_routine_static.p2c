@@ -3,6 +3,7 @@
 // storage.  The module data below is deliberately interleaved with routines
 // and their statics: every value has to survive without sharing a slot.
 //
+int printf(char *, ...);
 typedef struct { int x; int y; } pair;
 
 int before = 100;

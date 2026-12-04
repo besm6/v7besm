@@ -5,6 +5,7 @@
 // printing is suppressed -- the value is written as an integer.
 // A word of eight six-bit characters: the shape an identifier is stored in,
 // and what %s writes.
+int printf(char *, ...);
 typedef int:6 name8[8];
 char *textstr(int) assembler;
 enum { A = 1, B, C = 10, D } e1;

@@ -1,4 +1,5 @@
 //
+int printf(char *, ...);
 void greet(int x) {
     printf("Hello, number %d\n", x);
 }

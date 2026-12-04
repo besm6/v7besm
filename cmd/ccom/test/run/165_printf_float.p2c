@@ -3,6 +3,7 @@
 // Width is a minimum field width (left blanks); precision is digits after
 // the decimal point.  Defaults are width 14 and precision 4.
 //
+int printf(char *, ...);
 void main(int argc, char **argv) {
     float x, y, z;
 

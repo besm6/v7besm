@@ -1,4 +1,5 @@
 //
+int printf(char *, ...);
 int x;
 void main(int argc, char **argv) {
     for (x = 0; x < 5; x = x + 1)

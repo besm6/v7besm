@@ -1,4 +1,4 @@
 Error 21: Other types of operands required 
-   13      k  =  (int)t;
+   14      k  =  (int)t;
 ^^^^^                  0
- IN 15 LINES 1 ERRORS
+ IN 16 LINES 1 ERRORS

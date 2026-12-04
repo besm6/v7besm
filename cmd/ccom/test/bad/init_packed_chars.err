@@ -1,4 +1,4 @@
 Error 54: Initializer of chars that share words 
-    4  cc s = { 'x', 'y', 5 };
+    5  cc s = { 'x', 'y', 5 };
 ^^^^^       0
- IN 5 LINES 1 ERRORS
+ IN 6 LINES 1 ERRORS

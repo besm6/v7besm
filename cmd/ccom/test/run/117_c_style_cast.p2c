@@ -10,6 +10,7 @@
 // in representation, so a cast between them converts, exactly as an
 // assignment between them does.
 //
+int printf(char *, ...);
 typedef void *anyptr;
 typedef void *uword;
 typedef struct { int a, b, c, d; } four;

@@ -1,3 +1,4 @@
+int printf(char *, ...);
 int strlen(char *) assembler;
 
 char bytes[30];

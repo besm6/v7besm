@@ -14,7 +14,7 @@ extern int isCharArray(tptr arg) {
 } /* isCharArray */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-int isCompactP(tptr t) {
+static int isCompactP(tptr t) {
 /* An ordinary pointer type encoded wholly in the tptr word: rep, psize
  * and bits carry the ultimate non-pointer base, pad packs depth*8 plus
  * the base kind.  Base kind 0 is never encoded (pointer-to-void is the
@@ -428,7 +428,7 @@ int top;
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-int sameRoutineType(tptr type1, tptr type2) {
+static int sameRoutineType(tptr type1, tptr type2) {
 sigptr p1, p2;
     /* Only the flags that shape a call are part of the type: 21 fortran,
        23 variadic, 24 all-by-reference, 26 assembler.  Bit 20 (extern) is
@@ -658,7 +658,7 @@ extern eptr charArrFat(eptr e) {
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 /* The address in a pointer, without its byte. */
-eptr thinPtr(eptr e, tptr typ) {
+static eptr thinPtr(eptr e, tptr typ) {
     return mkExpr(SETAND, typ, e, mkIntLit(077777));
 } /* thinPtr */
 //
@@ -864,7 +864,7 @@ extern void badExpr() {
 } /* badExpr */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-void castToReal(eptr *value) {
+static void castToReal(eptr *value) {
     /* Fold at construction when the operand is already constant, so a mixed
        int/real constant expression collapses to a single GETENUM node (the
        one case bldArithOp routes through here). */
@@ -894,7 +894,7 @@ eptr arg;
 } /* castArith */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-int areTypesCompatible(eptr *l4arg1z) {
+static int areTypesCompatible(eptr *l4arg1z) {
     if (arg1Type == realType) {
         if (typeCheck(intType, arg2Type)) {
             castToReal(&curExpr);

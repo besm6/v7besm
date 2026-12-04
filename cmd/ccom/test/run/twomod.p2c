@@ -1,6 +1,7 @@
 // Two objects of this compiler's: twomod.p2c2 is the other one.  Statics and
-// routines of the same name, variables shared both ways, a module base that has to change
+// static routines of the same name, variables shared both ways, a module base that has to change
 // on every call across, and literals and strings of each object's own.
+int printf(char *, ...);
 extern int shared;              // defined there
 extern int table[4];            // initialized there
 int mine = 5;                   // seen there
@@ -10,9 +11,9 @@ int bump() assembler;
 int via(int (*f)(int), int) assembler;
 char *name2() assembler;
 
-int helper(int x) { return x + hidden; }
-int local(int x) { static int calls; calls++; return x * 2 + calls + hidden; }
-int same(int a, int b) { return a == b; }
+static int helper(int x) { return x + hidden; }
+static int local(int x) { static int calls; calls++; return x * 2 + calls + hidden; }
+static int same(int a, int b) { return a == b; }
 
 void main() {
     int i, s;

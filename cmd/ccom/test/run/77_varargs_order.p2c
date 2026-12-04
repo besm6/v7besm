@@ -10,6 +10,7 @@
 // place the answer differs.  Pinned here so that a later change to genEntry
 // cannot move it quietly.
 //
+int printf(char *, ...);
 int seq;
 int step(int id) {
     seq = seq * 10 + id;

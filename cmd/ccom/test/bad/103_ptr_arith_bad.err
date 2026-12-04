@@ -1,31 +1,31 @@
 Error 21: Other types of operands required 
-   33      k  =  (int)(p3 * 2);
+   34      k  =  (int)(p3 * 2);
 ^^^^^                        0
 Error 21: Other types of operands required 
-   34      k  =  (int)(p3 / 2);
+   35      k  =  (int)(p3 / 2);
 ^^^^^                        0
 Error 21: Other types of operands required 
-   35      p3  =  2 - p3;
+   36      p3  =  2 - p3;
 ^^^^^                   0
 Error 21: Other types of operands required 
-   36      p3  =  p3 + q3;
+   37      p3  =  p3 + q3;
 ^^^^^                    0
 Error 21: Other types of operands required 
-   37      k  =  p3 - p5;
+   38      k  =  p3 - p5;
 ^^^^^                   0
 Error 33: Illegal types for assignment 
-   38      p3  =  &g + 1;
+   39      p3  =  &g + 1;
 ^^^^^                   0
 Error 33: Illegal types for assignment 
-   39      q3  =  &k;
+   40      q3  =  &k;
 ^^^^^               0
 Error 21: Other types of operands required 
-   40      p3  =  NULL + 1;
+   41      p3  =  NULL + 1;
 ^^^^^                     0
 Error 21: Other types of operands required 
-   41      fp  =  fp + 1;
+   42      fp  =  fp + 1;
 ^^^^^                   0
 Error 62: Integer needed 
-   42      fp++;
+   43      fp++;
 ^^^^^         0
- IN 44 LINES 10 ERRORS
+ IN 45 LINES 10 ERRORS

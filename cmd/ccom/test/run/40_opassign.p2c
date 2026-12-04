@@ -1,3 +1,4 @@
+int printf(char *, ...);
 int a, b;
 int arr[4];
 int k;

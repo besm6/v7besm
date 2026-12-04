@@ -1,4 +1,5 @@
 // Too few parameters in the definition of a previously declared routine.
+int printf(char *, ...);
 int g(int a, int b);
 int g(int a) { return a; }
 void main(int argc, char **argv) { printf("%d\n", g(1,2)); }

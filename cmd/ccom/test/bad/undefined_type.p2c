@@ -1,6 +1,7 @@
 // A type name used in a typedef and never defined is reported once the
 // typedefs end, with the line that used it.  Not between two of them, since
 // the next may define it, as eptr's expr is.
+int printf(char *, ...);
 typedef expr *eptr;
 typedef struct { int v; eptr nxt; } expr;
 typedef quad real;

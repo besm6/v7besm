@@ -1,5 +1,6 @@
 // A variadic routine's arguments are where r6 points while it runs, so a
 // routine nested in it cannot reach them.
+int printf(char *, ...);
 int outer(int n, ...) {
     int inner() { return n; }
     return inner();

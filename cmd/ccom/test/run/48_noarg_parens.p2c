@@ -1,4 +1,5 @@
 //
+int printf(char *, ...);
 void later();
 //
 void ping() {

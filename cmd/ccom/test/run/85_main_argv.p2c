@@ -1,3 +1,4 @@
+int printf(char *, ...);
 void main(int argc, char **argv) {
     int i;
     printf("ARGC=%d\n", argc);

@@ -1,3 +1,4 @@
+int printf(char *, ...);
 typedef int:10 tenbit;
 tenbit c1, c2;
 void main(int argc, char **argv) {

@@ -4,6 +4,7 @@
 // the same interned packed char array a one-character constant would, and the
 // compile ends with that single error rather than a second, spurious one.
 //
+int printf(char *, ...);
 char c;
 void main(int argc, char **argv) {
     printf("");

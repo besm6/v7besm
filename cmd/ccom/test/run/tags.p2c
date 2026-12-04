@@ -4,6 +4,7 @@
 // to itself, one used before its body is a pointer the body completes, and
 // one in a routine hides an outer one of the same name.
 //
+int printf(char *, ...);
 struct node { int v; struct node *next; };
 typedef struct node node;
 struct pair *fwd;

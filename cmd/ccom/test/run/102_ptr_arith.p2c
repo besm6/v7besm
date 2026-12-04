@@ -7,6 +7,7 @@
 // Sizes one, two, three, five and thirty words are exercised side by side,
 // the size being what the scaling turns on.
 //
+int printf(char *, ...);
 typedef void *anyptr;
 const anyptr NULL = (anyptr)0;
 typedef struct { int a; } w1;

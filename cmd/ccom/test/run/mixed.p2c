@@ -1,5 +1,6 @@
 // Calls between this compiler's code and b6cc's: support.c is the other side,
 // with libc's qsort for good measure.
+int printf(char *, ...);
 int csum(int, ...) assembler;
 float chalf(float) assembler;
 int cstrlen(char *) assembler;

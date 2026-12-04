@@ -2,6 +2,7 @@
 // A cast retypes a value and emits no code, so the two types must occupy the
 // same number of words.  A three-word struct is not an int.
 //
+int printf(char *, ...);
 typedef struct {
     int a, b, c;
 } three;
