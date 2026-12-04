@@ -92,7 +92,7 @@ reaches it off r1; the others pay a `utc`, in some 400 places.
 
 | Unit | Text | Arena while compiling it |
 |---|--:|--:|
-| `lex` | 1,093 | 4,421 |
+| `lex` | 1,090 | 4,421 |
 | `out` | 1,129 | 4,012 |
 | `expr` | 1,580 | 4,993 |
 | `work` | 7,291 | 6,323 |
@@ -220,7 +220,8 @@ Left out:
 parts that begin mid-word included.
 
 - **A `char` array is packed**, six to a word, whether it says `__packed` or not; an `int` array is
-  what takes the place of a character a word. The lexer's line buffer went from 132 words to 22.
+  what takes the place of a character a word. The lexer's line buffer is one: it is read a
+  character at a time, and a packed one would cost a helper call for each.
 - **`char` members share words**, in order and from the top byte down: a `char` takes the next byte
   of the word the `char`s just before it began, and **an array of `char`s goes on from there**, so
   the tar-like `{ char n[100]; char m[8]; char f; char l[100]; }` has `m` at byte 100 and `l` at
@@ -250,14 +251,15 @@ That is a choice: `b6cc` gives every bit field a word of its own, value in the l
 `{ unsigned a:6, b:18, c:16; char tail; }` is 24 bytes there, and a structure with bit fields is not
 one to share with `b6cc`'s code.
 
-The whole of it cost 325 words of image (20,111 to 20,436) and 320 of arena.
+The whole of it cost 325 words of image (20,111 to 20,436) and 320 of arena; the line buffer
+staying a word a character costs 107 more of each.
 
 ## Does the compiler fit?
 
-`/usr/bin/ccom` is 20,436 words of 28,672, and its arena takes what is left: 7,168 words, of which
+`/usr/bin/ccom` is 20,543 words of 28,672, and its arena takes what is left: 7,040 words, of which
 compiling `work` needs 6,323, and that is the tightest thing about it. The two big files use the buffers
 stdio keeps for stdin and stdout (`lib/iobufs.c`), since nothing is left for malloc; a first version let
-it fail, and made a system call per character. A program of one's own starts with 6,861 of them free.
+it fail, and made a system call per character. A program of one's own starts with 6,733 of them free.
 Before the port I had estimated 28,297 in all, arena included.
 
 **What a header costs** (`test/hdrcost.sh`). A routine declared takes 8 words of arena and each parameter
