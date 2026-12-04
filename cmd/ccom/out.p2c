@@ -478,7 +478,7 @@ int work, offset;
     if (mode == 0) {
         padToLeft();
         curVal.i  =  moduleOffset;
-L1:     addr  =  curval.i & 077777U;
+L1:     addr  =  curVal.i & 077777U;
         while (arg) {
             insn  =  objBuffer.halves[arg];
             curVal.i  =  insn & 077777U;
@@ -797,7 +797,7 @@ void processInsn() {
             if ((tempInsn >> (47-28)) & 1) {
                 addInsnToBuf(getValueOrAllocSymtab(curInsn)+tempInsn);
             } else {
-                curval.i  =  curInsn & 077777;
+                curVal.i  =  curInsn & 077777;
                 if (curVal.i < 2048)
                     addInsnToBuf(tempInsn + curInsn);
                 else if (curVal.i >= 28672 || curVal.i < 4096) {

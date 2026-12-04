@@ -123,8 +123,8 @@ const int ZERO =      040000000,
           all1 = ~0,
           extSymMask  =  043000000U,
           maxLineLen = 130,
-          FALSE  =  0U,
-          TRUE  =  1U,
+          false  =  0U,
+          true  =  1U,
           E48 = 1 << 47,
 /* The most formals one routine may have.  Like caserec.pairs and declOps this
    is a fixed scratch bound, not a heap chain: the names are only needed

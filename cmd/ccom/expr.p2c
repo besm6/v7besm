@@ -360,7 +360,7 @@ extern void defExtern() {
             curExternFile  =  curExternFile->next;
         }
     }
-    curExternFile = malloc(sizeof(extFileRec));
+    curExternFile = malloc(sizeof(extfilerec));
     { register extfilerec *efp = curExternFile;
         efp->id  =  curIdent;
         efp->next  =  externFileList;

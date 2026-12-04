@@ -590,7 +590,7 @@ void lexer() {
             if ((numstr[0].i == 0) && (CH != '.')) {
                 if (tokenLen == 0 && (CH == 'X' || CH == 'x')) {
                     /* Hex literal: 0Xhhh[U] */
-                    numFormat = hex;
+                    numFormat = HEX;
                     nextCH();
                     curToken.i = 0;
                     while (charSym[CH] == INTCONST
