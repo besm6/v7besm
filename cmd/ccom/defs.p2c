@@ -273,7 +273,6 @@ typedef union {
     int i;
     float r;
     __packed textchar t[8];
-    char c;
     idclass cl;
     tptr tp;
     strhash s;

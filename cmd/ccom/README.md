@@ -95,7 +95,7 @@ reaches it off r1; the others pay a `utc`, in some 400 places.
 | `lex` | 1,063 | 4,980 |
 | `out` | 1,129 | 4,018 |
 | `expr` | 1,463 | 4,955 |
-| `work` | 7,050 | 6,265 |
+| `work` | 7,050 | 6,259 |
 
 `work` is still the largest by far: what is nested in `programme` shares its locals, and would have to
 be hoisted to file scope before it could move. Two names had to change on becoming shared, `strLen` and
@@ -215,10 +215,10 @@ Left out:
 
 ## Does the compiler fit?
 
-`/usr/bin/ccom` is 20,120 words of 28,672, and its arena takes what is left: 7,488 words, of which
-compiling `work` needs 6,265, and that is the tightest thing about it. The two big files use the buffers
+`/usr/bin/ccom` is 20,171 words of 28,672, and its arena takes what is left: 7,424 words, of which
+compiling `work` needs 6,259, and that is the tightest thing about it. The two big files use the buffers
 stdio keeps for stdin and stdout (`lib/iobufs.c`), since nothing is left for malloc; a first version let
-it fail, and made a system call per character. A program of one's own starts with 7,181 of them free.
+it fail, and made a system call per character. A program of one's own starts with 7,117 of them free.
 Before the port I had estimated 28,297 in all, arena included.
 
 **What a header costs** (`test/hdrcost.sh`). A routine declared takes 8 words of arena and each parameter
