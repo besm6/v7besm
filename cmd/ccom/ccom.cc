@@ -2963,7 +2963,7 @@ exitLoop:
                        type has, so a length that is an exact multiple of
                        charsPerWord takes no word of padding along.  The
                        terminator is one of the padding characters -- 0 in
-                       ISO, 012 in TEXT -- and one of them belongs
+                       ISO, '$' in TEXT -- and one of them belongs
                        to the string: the type counts strLen + 1 characters,
                        so every literal carries a terminator and strlen puts
                        stop on it.  The word count follows that length, which
@@ -2974,7 +2974,7 @@ exitLoop:
                     SY = STRINGSY;
                     charsPerWord = 48 / charBits;
                     strWords = (strLen + charsPerWord) / charsPerWord;
-                    fillByte = strIsText ? 012 : 0;
+                    fillByte = strIsText ? 077 : 0;
                     for (tokenLen = tokenIdx;
                          tokenLen < 6 + charsPerWord * strWords; ++tokenLen)
                         localBuf[tokenLen] = fillByte;

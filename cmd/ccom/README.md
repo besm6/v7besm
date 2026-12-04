@@ -27,7 +27,8 @@ compiled to the same text inside Unix under SIMH, where `as` and `ld` then built
 
 Link as `crt0.o prog.o libccom.a -lc -lruntime`. Deliberate limits: a routine that is passed a
 different number of words than it declares must be variadic; FORTRAN linkage is gone; and external
-names are cut to eight characters, so a program cannot call a libc routine whose name is longer.
+names are cut to eight characters, for good, so a program cannot call a libc routine whose name is
+longer.
 
 ## Calls and frames
 
@@ -229,14 +230,15 @@ same for twenty nested parentheses. `test/frames.py` lists the frames and the re
 ## Names
 
 A name is eight characters of six bits, which is enough for a word to hold it and for a comparison
-to be one instruction. The six bits are a code of its own: the digits are 0 to 9, the capitals 10 to
+to be one instruction, and that is to stay the limit. The six bits are a code of its own: the digits are 0 to 9, the capitals 10 to
 35, the small letters 36 to 61, `_` 62 and `$` 63. That is all 64, so capital and small letters are
 different and `b$div` can be declared and called. A name is right-aligned in its word, and since none
 begins with a digit, the zeros in front of a short one are padding and nothing else: `x`, `x0` and
 `x00` are three words. A `$` may not come first, which `b6as` would take for a raw opcode.
 
 Keywords and the predefined names are small letters, as in C. A `t'...'` or `t"..."` literal is in the
-same code, so a character outside it is an error; step 6.2 removes them. The tables `libccom.a`
+same code, so a character outside it is an error, and a `t"..."` string ends in `$`, the last code,
+as an ISO one ends in 0. The tables `libccom.a`
 keeps for packed arrays are `c$0N`, N the code of the element's width: `c$08`, `c$0C` for 12, `c$0G`
 for 16, and `c$07` for 24.
 

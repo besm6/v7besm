@@ -88,7 +88,7 @@ sees none of it**, and the program links, passes every check and dies in `malloc
 `b6ccom` (`ccom.cc`, a host tool) and `/usr/bin/ccom` (its own five `.p2c` units, built by `native.sh`
 and not by `b6_prog()`) compile P2C, a C dialect, to `as` text for this C ABI, and must write the same
 text byte for byte: **change both or neither** (ctest `ccom_self`; label `ccom` for the rest). Programs
-link with `/lib/libccom.a` before `-lc`; `cc x.p2c` does all of it, on either machine. It is not C yet: names are eight characters.
+link with `/lib/libccom.a` before `-lc`; `cc x.p2c` does all of it, on either machine. It is not C yet, and names are eight characters for good.
 
 **Bulk I/O moves a word, not a byte**: six chars pack big-endian into a 48-bit word and a word
 on disk is six big-endian bytes, the same bit pattern, so where a stdio cursor sits on a word

@@ -2,6 +2,8 @@
 typedef __packed int:6 pair[2];
 
 pair s = t"AB";
+typedef __packed int:6 trip[3];
+trip u = t"AB";
 int t;
 
 void main(int argc, char **argv) {
@@ -18,4 +20,6 @@ void main(int argc, char **argv) {
            (t'ABCDEFG' == 012131415161720U), ((t'AB' >> 6) == (int)t'A'));
     printf(" CASE   %d %d %d\n", t'ab' != t'AB', t'x0' != t'x', t'x00' != t'x0');
     printf(" STRING %d %d %d\n", (int)s[0], (int)s[1], sizeof(t"AB"));
+    // A string ends in '$', the last code, as an ISO one ends in 0.
+    printf(" END    %d %d\n", (int)u[2], u[2] == t'$');
 }
