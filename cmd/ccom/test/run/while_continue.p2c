@@ -1,0 +1,13 @@
+// Every continue of a while goes to the loop head, not only the first: the
+// head is a known address, which the second one used to overwrite.
+int i;
+void main(int argc, char **argv) {
+    i = 0;
+    while (i < 6) {
+        i++;
+        if (i == 2) { printf("a%d ", i); continue; }
+        if (i == 4) { printf("b%d ", i); continue; }
+        printf("%d ", i);
+    }
+    printf("\n");
+}

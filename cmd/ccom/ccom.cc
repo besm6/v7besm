@@ -8295,7 +8295,12 @@ void structBranch()
     curLab = strLabList;
     while (curLab) {
         if (curLab->ident.ii == curIdent) {
-            formJump(curLab->target);
+            /* A while's continue knows its address, the loop head; the rest
+               are chains of jumps waiting for theirs, which formJump extends. */
+            if (curLab->target >= 040000)
+                form1Insn(InsnTemp[UJ] + curLab->target);
+            else
+                formJump(curLab->target);
             return;
         }
         curLab = curLab->next;
