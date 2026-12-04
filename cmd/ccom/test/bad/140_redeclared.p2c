@@ -1,4 +1,3 @@
-/*=k9,l0*/
 //
 // A name may be declared once in a scope.  Until this was checked the second
 // declaration silently won: its record went in front of the first in the hash

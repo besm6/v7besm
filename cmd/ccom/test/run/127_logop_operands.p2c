@@ -1,4 +1,3 @@
-/*=k9,l0*/
 //
 // && and || short-circuit by branching on each operand in turn, so each
 // operand is a condition in its own right: it needs only to be branchable

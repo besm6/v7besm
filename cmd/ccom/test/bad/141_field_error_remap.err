@@ -1,5 +1,5 @@
 Error 20: Missing identifier 
 Error 33: Illegal types for assignment 
-    9      value.absent = 1;
+    8      value.absent = 1;
 ^^^^^                 0    1
- IN 10 LINES 2 ERRORS
+ IN 9 LINES 2 ERRORS

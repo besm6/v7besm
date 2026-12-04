@@ -1,4 +1,4 @@
 Error 2: Identifier already defined 
-    4      static int same;
+    3      static int same;
 ^^^^^                     0
- IN 7 LINES 1 ERRORS
+ IN 6 LINES 1 ERRORS

@@ -1,4 +1,3 @@
-/*=k9,l0*/
 //
 // A width after a field name is the C spelling of a bit field.  The first
 // such field makes an otherwise unmarked record packed; widths in a comma

@@ -1,4 +1,3 @@
-/*=k9,l0*/
 int owner() {
     static int hidden;
     return hidden;

@@ -1,4 +1,3 @@
-/*=k9,l0*/
 //
 // An unterminated line on STDOUT must still appear when main returns:
 // normal exit flushes the buffered record even with no '\n'.

@@ -1,16 +1,16 @@
 Error 62: Integer needed 
-    3  typedef struct { float wrong:6; } badtype;
+    2  typedef struct { float wrong:6; } badtype;
 ^^^^^                              0
 Error 62: Integer needed 
-    4  typedef struct { int *pointer:15; } badpointer;
+    3  typedef struct { int *pointer:15; } badpointer;
 ^^^^^                               0
 Error 43: Number too large 
-    5  typedef struct { int missing:; } badmissing;
+    4  typedef struct { int missing:; } badmissing;
 ^^^^^                               0
 Error 43: Number too large 
-    6  typedef struct { int zero:0; } badzero;
+    5  typedef struct { int zero:0; } badzero;
 ^^^^^                             0
 Error 43: Number too large 
-    7  typedef struct { int wide:41; } badwide;
+    6  typedef struct { int wide:41; } badwide;
 ^^^^^                              0
- IN 9 LINES 5 ERRORS
+ IN 8 LINES 5 ERRORS

@@ -1,4 +1,3 @@
-/*=k9,l0*/
 //
 // Nothing relocatable can be an initializer: a DUBNA object module carries
 // absolute words only, and an address is what the loader puts in place.  So a

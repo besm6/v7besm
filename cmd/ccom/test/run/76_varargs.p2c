@@ -1,4 +1,3 @@
-/*=l0*/
 //
 // A routine of one's own taking '...'.  The marker claims one argument slot,
 // holding a pointer to the first tail word, and the body reaches it as the

@@ -1,4 +1,3 @@
-/*=k9,l0*/
 // A const declaration must name its type before the comma-separated list.
 const missing = 1;
 void main(int argc, char **argv) {}

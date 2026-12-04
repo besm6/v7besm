@@ -1,4 +1,3 @@
-/*=k9,l0*/
 int result;
 //
 int square(int x) {

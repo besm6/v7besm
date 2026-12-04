@@ -1,4 +1,3 @@
-/*=l0*/
 //
 // The order actuals are evaluated in.  An ordinary call evaluates them left
 // to right.  A variadic call evaluates the tail first -- the tail is pushed

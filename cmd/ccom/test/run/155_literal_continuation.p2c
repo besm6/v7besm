@@ -1,4 +1,3 @@
-/*=k9,l0*/
 typedef __packed char chars[4];
 typedef __packed int:6 textchars[4];
 

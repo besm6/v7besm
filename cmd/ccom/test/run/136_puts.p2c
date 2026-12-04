@@ -1,4 +1,3 @@
-/*=k9,l0*/
 //
 // puts walks a byte string to its NUL.  Every byte goes to STDOUT, except
 // a '\n', which ends the line instead of being put.  Nothing is appended, so

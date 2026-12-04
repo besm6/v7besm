@@ -1,4 +1,4 @@
 Error 11: Unknown identifier 
-    6  int stranger() { return hidden; }
+    5  int stranger() { return hidden; }
 ^^^^^                               0
- IN 7 LINES 1 ERRORS
+ IN 6 LINES 1 ERRORS

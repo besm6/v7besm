@@ -1,4 +1,3 @@
-/*=k9,l0*/
 //
 // Integer arithmetic needs normalization disabled; real arithmetic needs it
 // enabled.  Runs of one kind should share a mode, while each change of kind

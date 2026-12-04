@@ -1,4 +1,3 @@
-/*=k9,l0*/
 //
 void later();
 extern void extdecl();

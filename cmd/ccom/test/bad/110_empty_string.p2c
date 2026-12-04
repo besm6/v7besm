@@ -1,4 +1,3 @@
-/*=k9,l0*/
 //
 // An empty string constant is error 61.  The lexer reports it and carries on
 // with a length of one, so the constant still has to acquire a type; it takes

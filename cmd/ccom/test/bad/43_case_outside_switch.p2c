@@ -1,4 +1,3 @@
-/*=k9,l0*/
 //
 // A switch label with no switch around it is a bad symbol.  It has to be
 // reported and consumed whole, colon included: a label left half-eaten spins

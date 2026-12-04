@@ -1,4 +1,3 @@
-/*=k9,l0*/
 //
 // Two arrays compare as the addresses they decay to, as in C, not by their
 // contents: distinct objects are never equal however alike they read, and a

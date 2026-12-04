@@ -1,8 +1,8 @@
 Error 12: Bad symbol 
-    3      static int not_allowed();
+    2      static int not_allowed();
 ^^^^^                            0
 Error 85: Routines left undefined 
  not_allo
-    4  }
+    3  }
 ^^^^^  0
- IN 4 LINES 2 ERRORS
+ IN 3 LINES 2 ERRORS

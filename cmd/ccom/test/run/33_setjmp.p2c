@@ -1,4 +1,3 @@
-/*=k9,l0*/
 void longjmp(int *jmpbuf, int val) assembler;
 int setjmp(int *jmpbuf) assembler;
 //

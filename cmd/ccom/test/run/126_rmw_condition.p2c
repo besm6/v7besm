@@ -1,4 +1,3 @@
-/*=k9,l0*/
 //
 // A branch needs omega to mean "is the accumulator zero".  BRANCH inserts an
 // AEX to set it unless the condition's operator is in GETELT..ALNUM, the ops

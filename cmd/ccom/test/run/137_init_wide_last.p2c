@@ -1,4 +1,3 @@
-/*=k9,l0*/
 //
 // 'readNext' belongs to the expression() that consumes it -- expression()
 // reads a token first unless the flag says the token is already in hand, and

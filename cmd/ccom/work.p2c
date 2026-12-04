@@ -2429,9 +2429,7 @@ int wasGroup;
     } else if (SY == IDENT) {
         d->name  =  curIdent;
         d->bucket  =  bucket;
-        d->wasDefined  =  isDefined ||
-            ((lookupMode == lookDef) &&
-             ((curIdent == t'stdin') || (curIdent == t'stdout')));
+        d->wasDefined  =  isDefined;
         d->foundRec  =  hashTravPtr;
         inSymbol();
     } else if (nameOptional && has([RPAREN, COMMA, LBRACK], SY)) {
@@ -2914,7 +2912,7 @@ L12247:
         curField  =  NULL;
         curType.rep = malloc(offsetof(types, szScalar));
         while (SY == IDENT) {
-            if (isDefined || (curIdent == t'stdin') || (curIdent == t'stdout'))
+            if (isDefined)
                 error(errIdentAlreadyDefined);
             enumName  =  curIdent;
             enumBucket  =  bucket;

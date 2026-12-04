@@ -1,4 +1,3 @@
-/*=k9,l0*/
 //
 // Duff's device: the switch dispatches into the middle of a do-while body,
 // and the labels are written between the statements of that body rather than

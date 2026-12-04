@@ -1,4 +1,3 @@
-/*=l0*/
 typedef __packed int:6 pair[2];
 
 pair s = t"AB";

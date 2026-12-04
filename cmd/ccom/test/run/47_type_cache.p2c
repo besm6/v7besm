@@ -1,4 +1,3 @@
-/*=k9,l0*/
 //
 typedef int *intptr1;
 typedef int *intptr2;

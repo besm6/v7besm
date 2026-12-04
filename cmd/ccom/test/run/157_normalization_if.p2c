@@ -1,4 +1,3 @@
-/*=k9,l0*/
 //
 // Each if has an integer arm and a real arm, so its two incoming paths reach
 // the join with different normalization modes.  The first join is followed

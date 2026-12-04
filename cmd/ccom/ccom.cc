@@ -2415,62 +2415,10 @@ void lexFromString(const char *text)
     nextCH();
 } /* lexFromString */
 
-struct parseComment {
-    // non-recursive, no need for a super stack
-    static parseComment * super;
-    bool badOpt, flag;
-    parseComment();
-};
-parseComment * parseComment::super;
-
-int64_t readOptVal(int64_t limit)
+// A comment, from past its opening slash to past the closing one.
+void parseComment()
 {
     nextCH();
-    int64_t res = 0;
-    while (('9' >= CH) and (CH >= '0')) {
-        res = 10 * res + CH - '0';
-        nextCH();
-        parseComment::super->badOpt = false;
-    }
-    if (limit < res) parseComment::super->badOpt = true;
-    return res;
-}
-
-void readOptFlag(bool & res)
-{
-    nextCH();
-    if ((CH == '-') or (CH == '+')) {
-        res = CH == '+';
-        parseComment::super->badOpt = false;
-    }
-    nextCH();
-}
-
-parseComment::parseComment()
-{
-    super = this;
-    nextCH();
-    if (CH == '=') {
-        do {
-            nextCH();
-            badOpt = true;
-            switch (CH) {
-            case 'F': case 'f': case 'I': case 'i': {
-                bool ignored;
-                readOptFlag(ignored);
-            } break;
-            case 'B': case 'b': case 'K': case 'k':
-            case 'L': case 'l':
-                readOptVal(23);     /* ignored: settings Unix has no use for */
-                break;
-            case 'C': case 'c':
-                readOptFlag(checkTypes);
-                break;
-            }
-            if (badOpt)
-                error(54); /* errErrorInPseudoComment */
-        } while (CH == ',');
-    }; /* 1446 */
     do {
         while (CH != '*') {
             if (CH == 0) {
@@ -6104,9 +6052,7 @@ void readDeclaratorCore(std::vector<DclOp> & ops, Declarator & d)
     } else if (SY == IDENT) {
         d.name = curIdent;
         d.bucket = bucket;
-        d.wasDefined = isDefined ||
-            (lookupMode == lookDef &&
-             (curIdent == toText("stdin") || curIdent == toText("stdout")));
+        d.wasDefined = isDefined;
         d.foundRec = hashTravPtr;
         inSymbol();
     } else if (nameOptional and has(Bits(RPAREN, COMMA, LBRACK), SY)) {
@@ -6532,7 +6478,7 @@ L12247:
         curType.setRep(
             besm6_alloc_record<Types>(offsetof(Types, szScalar)));
         while (SY == IDENT) {
-            if (isDefined || curIdent == toText("stdin") || curIdent == toText("stdout"))
+            if (isDefined)
                 error(errIdentAlreadyDefined);
             enumName = curIdent;
             enumBucket = bucket;

@@ -1,4 +1,4 @@
  crosslab:    first Error 18: Label not defined 
-    8  void second() {
+    7  void second() {
 ^^^^^     0
- IN 15 LINES 1 ERRORS
+ IN 14 LINES 1 ERRORS

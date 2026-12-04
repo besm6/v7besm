@@ -1,4 +1,3 @@
-/*=k9,l0*/
 //
 // Test P/LDARIN helper: integer array with variable index
 int arr[10];

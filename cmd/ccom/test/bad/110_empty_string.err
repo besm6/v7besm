@@ -1,4 +1,4 @@
 Error 61: Empty string 
-   10      printf("");
+    9      printf("");
 ^^^^^              0
- IN 13 LINES 1 ERRORS
+ IN 12 LINES 1 ERRORS

@@ -1,4 +1,3 @@
-/*=k9,l0*/
 //
 // A ternary whose condition is && or ||.  genBoolAnd hands back an ilCOND
 // carrying the label of its short-circuit jumps, and bit 16 of regsused says

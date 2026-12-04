@@ -1,4 +1,3 @@
-/*=k9,l0*/
 //
 // A switch nested inside an arm of another switch.  Each switch carries its
 // own labels, its own label type, its own default and its own dispatch shape,

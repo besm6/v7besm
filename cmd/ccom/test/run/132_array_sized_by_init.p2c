@@ -1,4 +1,3 @@
-/*=k9,l0*/
 //
 // A global array declarator may leave its extent out and take its size from
 // the initializer that follows: the items place whole words, so an unpacked

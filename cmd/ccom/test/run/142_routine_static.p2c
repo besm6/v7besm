@@ -1,4 +1,3 @@
-/*=k9,l0*/
 //
 // A routine static has the routine's lexical scope but module-lifetime
 // storage.  The module data below is deliberately interleaved with routines

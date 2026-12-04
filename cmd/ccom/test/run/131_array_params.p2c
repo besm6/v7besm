@@ -1,4 +1,3 @@
-/*=k9,l0*/
 //
 // A parameter declared as an array is a pointer to its element, as in C.
 // The callee gets a word rather than a copy of the whole array, so a store

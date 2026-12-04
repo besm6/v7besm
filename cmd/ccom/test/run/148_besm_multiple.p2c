@@ -1,4 +1,3 @@
-/*=k9,l0*/
 //
 // BESM accepts one or more instructions and lays them into adjacent halfwords,
 // padding only after the entire list.  A colon keeps the register/address

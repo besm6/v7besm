@@ -1,4 +1,3 @@
-/*=l0*/
 // A const declared with a genuinely 6-bit-packed element type is a legal
 // destination for a t"..." literal (isTextArray, not isCharArray, gates
 // this).  sizeof is checked rather than an indexed read: reading an

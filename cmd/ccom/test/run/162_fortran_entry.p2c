@@ -1,4 +1,3 @@
-/*=k9,l0*/
 //
 // Marking an entry routine's body 'fortran' -- extern int fortentry(int a,
 // int b) fortran { return a + b; } -- is temporarily disabled at the

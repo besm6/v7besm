@@ -1,4 +1,3 @@
-/*=k9,l0*/
 //
 // What a branch may test: anything whose kind is at most kindPtr -- a scalar,
 // a pointer, or a packed field of either.  A packed field is a type of its

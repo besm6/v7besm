@@ -231,53 +231,9 @@ extern void lexFromString(char *text) {
 } /* lexFromString */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* A comment, from past its opening slash to past the closing one. */
 void parseComment() { /* parseComment */
-int badOpt, flag;
-//
-//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-int readOptVal(int limit) {
-int t;
     nextCH();
-    t  =  0;
-    while (('9' >= CH) && (CH >= '0')) {
-        t  =  10 * t + CH - '0';
-        nextCH();
-        badOpt  =  false;
-    }
-    if (limit < t)  badOpt  =  true;
-    return t;
-} /* readOptVal */
-//
-//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-void readOptFlag(int *res) {
-    nextCH();
-    if (CH == '-' || CH == '+') {
-        *res  =  CH == '+';
-        badOpt  =  false;
-    }
-    nextCH();
-} /* readOptFlag */
-//
-//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-    nextCH();
-    if (CH == '=') {
-        do {
-        nextCH();
-        badOpt  =  true;
-        switch (CH) {
-        case 'F': case 'f': case 'I': case 'i':
-            readOptFlag(&flag);
-            break;
-        case 'B': case 'b': case 'K': case 'k': case 'L': case 'l':
-            readOptVal(23);     /* ignored: settings Unix has no use for */
-            break;
-        case 'C': case 'c': readOptFlag(&checkTypes); break;
-        }
-        if (badOpt) {
-            error(54); /* errErrorInPseudoComment */
-        }
-        } while (CH == ',');
-    }
     do {
         while (CH != '*') {
             if (CH == 0) {

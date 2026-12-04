@@ -1,0 +1,7 @@
+// stdin and stdout are names like any other: P2C's predeclared files are gone,
+// and C's are macros of <stdio.h>.
+typedef int stdout;
+enum { stdin = 4 } e;
+stdout twice(stdout n) { return n + n; }
+int inc(int stdin) { return stdin + 1; }
+void main(int argc, char **argv) { printf("%d %d %d\n", stdin, twice(3), inc(1)); }

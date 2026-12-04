@@ -1,4 +1,3 @@
-/*=k9,l0*/
 //
 // This machine has one integer but not one multiply.  'unsigned' is a type of
 // its own for that reason alone: a product with an unsigned operand takes the

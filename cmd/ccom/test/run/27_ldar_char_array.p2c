@@ -1,4 +1,3 @@
-/*=k9,l0*/
 //
 // Test P/LDAR helper: char array with variable index
 char chars[5];

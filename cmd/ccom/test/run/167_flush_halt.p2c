@@ -1,4 +1,3 @@
-/*=k9,l0*/
 //
 // Same flush obligation through halt(): several recursive frames, then an
 // unterminated write, then halt.  The text must appear; nothing after halt.

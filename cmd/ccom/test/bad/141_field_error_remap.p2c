@@ -1,4 +1,3 @@
-/*=k9,l0*/
 // error(20) with an identifier token is reported as error 3.
 typedef struct {
     int present;

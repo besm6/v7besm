@@ -1,4 +1,3 @@
-/*=k9,l0*/
 //
 // sizeof takes a type name -- a type-spec and an abstract declarator, the same
 // pair a cast takes -- so a pointer, a pointer to a routine and an array are

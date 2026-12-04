@@ -1,4 +1,3 @@
-/*=k9,l0*/
 //
 // Array sizes given as constant expressions (not just literals or a
 // single const identifier) are evaluated by the shared constant-expression

@@ -1,4 +1,3 @@
-/*=k9,l0*/
 // HALT is an ordinary zero-argument libc routine.
 void halt() assembler;
 

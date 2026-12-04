@@ -1,4 +1,3 @@
-/*=k9,l0*/
 //
 // A pinned base whose address costs more than one instruction is also spilled
 // to a frame slot.  Its normal M2..M6 register is callee-saved, so a call must

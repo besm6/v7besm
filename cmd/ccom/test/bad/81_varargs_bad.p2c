@@ -1,4 +1,3 @@
-/*=l0*/
 //
 // The rules '...' is held to.  It needs a named parameter in front of it --
 // the body reaches the tail pointer as the slot past the last named one, so

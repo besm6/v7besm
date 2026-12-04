@@ -1,4 +1,3 @@
-/*=l0*/
 int setup() assembler;
 void rollup(int mark) assembler;
 //

@@ -1,4 +1,3 @@
-/*=k9,l0*/
 //
 // A formal wider than a word claims one argument slot per word, and the call
 // site pushes the struct's own words into them -- passed by value in the

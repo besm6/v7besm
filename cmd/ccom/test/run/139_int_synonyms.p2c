@@ -1,4 +1,3 @@
-/*=k9,l0*/
 //
 // This machine has one integer, so every C spelling of one names it.
 // 'short', 'long' and 'unsigned' are reserved words carrying int, and a run

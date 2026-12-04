@@ -1,4 +1,3 @@
-/*=k9,l0*/
 //
 // A string initializer fills the words its length needs and pads the last of
 // them with NUL.  An array declared longer than its string therefore reads as

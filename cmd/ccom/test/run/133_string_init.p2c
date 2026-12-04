@@ -1,4 +1,3 @@
-/*=k9,l0*/
 //
 // An array is initialized, not assigned.  A string constant wider than a
 // word is buffered, not in the constant pool, so it goes into the initializer

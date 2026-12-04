@@ -1,4 +1,3 @@
-/*=k9,l0*/
 // Constant terms in true-array indices are absorbed into the array's lower
 // bound during code generation.  Pointer indexing keeps its existing path.
 typedef struct { int x, y, z; } triple;

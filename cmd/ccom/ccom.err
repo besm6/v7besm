@@ -41,7 +41,6 @@
 50 Symbol table overflow
 51 Long symbol overflow
 52 EOF encountered
-54 Error in pseudo-comment
 55 More than 16 digits in a number
 56 No mantissa after the dot
 57 No exponent after E

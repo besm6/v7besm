@@ -1,4 +1,3 @@
-/*=k9,l0*/
 //
 int a, b, c, r;
 void main(int argc, char **argv) {

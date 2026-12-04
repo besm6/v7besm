@@ -1,4 +1,3 @@
-/*=k9,l0*/
 //
 void greet(int x) {
     printf("Hello, number %d\n", x);

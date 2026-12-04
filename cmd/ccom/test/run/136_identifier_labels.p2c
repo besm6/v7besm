@@ -1,4 +1,3 @@
-/*=k9,l0*/
 // Identifier labels have a routine-local namespace separate from ordinary
 // variables and routines.  Definitions exercise a bare colon, horizontal
 // whitespace and a line break before the colon.

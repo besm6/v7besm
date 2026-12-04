@@ -1,4 +1,3 @@
-/*=k9,l0*/
 //
 // An octal field is C's: the digits the value needs, the width a minimum,
 // blanks on the left.  A leading zero in the width asks for the runtime's own

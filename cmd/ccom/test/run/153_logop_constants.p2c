@@ -1,4 +1,3 @@
-/*=k9,l0*/
 // A one-constant logical expression still short-circuits in source order and
 // produces a normalized Boolean value.  In particular, a constant on the
 // right cannot discard evaluation of the left operand.

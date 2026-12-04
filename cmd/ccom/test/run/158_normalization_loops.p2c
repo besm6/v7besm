@@ -1,4 +1,3 @@
-/*=k9,l0*/
 //
 // Exercise mode changes at loop headers and back edges.  The while body ends
 // in integer mode, the do body ends in real mode before an integer condition,

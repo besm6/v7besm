@@ -1,4 +1,3 @@
-/*=k9,l0*/
 //
 // A branch reads the omega left by the last instruction that set it.  The
 // peephole in form1Insn drops an XTA that repeats the operand of the ATX just

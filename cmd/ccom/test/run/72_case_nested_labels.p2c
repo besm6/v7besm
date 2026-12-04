@@ -1,4 +1,3 @@
-/*=k9,l0*/
 //
 // A case label binds to the switch being parsed wherever it is written, so it
 // may sit inside a block, inside an arm of an if, or inside a loop body, and

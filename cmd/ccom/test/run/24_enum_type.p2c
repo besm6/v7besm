@@ -1,4 +1,3 @@
-/*=k9,l0*/
 //
 typedef enum { RED, GREEN, BLUE } color;
 color c;

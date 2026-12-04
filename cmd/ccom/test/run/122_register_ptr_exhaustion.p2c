@@ -1,4 +1,3 @@
-/*=k9,l0*/
 //
 // main has three auxiliary index registers available for nontrivial register
 // pointer initializers.  Every declaration must still capture its initializer

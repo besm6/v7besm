@@ -1,4 +1,3 @@
-/*=k9,l0*/
 
 typedef struct {
     int lo:6, hi:6;

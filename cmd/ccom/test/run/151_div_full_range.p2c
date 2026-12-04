@@ -1,4 +1,3 @@
-/*=k9,l0*/
 //
 // Integer division across the whole range, by constants of every shape:
 // even and odd, a power of two and not, positive and negative.  An integer

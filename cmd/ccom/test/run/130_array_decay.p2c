@@ -1,4 +1,3 @@
-/*=k9,l0*/
 //
 // An array used as a value is the address of its first element, as in C.
 // The decay happens at the point of use, so a context that wants the array

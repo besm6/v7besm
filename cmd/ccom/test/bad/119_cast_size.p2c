@@ -1,4 +1,3 @@
-/*=k9,l0*/
 //
 // A cast retypes a value and emits no code, so the two types must occupy the
 // same number of words.  A three-word struct is not an int.

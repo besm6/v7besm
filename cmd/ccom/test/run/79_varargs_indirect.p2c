@@ -1,4 +1,3 @@
-/*=l0*/
 //
 // A variadic routine reached other than by naming it.  Bit 23 rides on the
 // routine's type, so a function designator carries it: an indirect call reads

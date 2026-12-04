@@ -1,4 +1,3 @@
-/*=k9,l0*/
 //
 // offsetof reads a type name, but only a record has fields: any other type is
 // error 22, which names OFFSET rather than whatever operator last reported.

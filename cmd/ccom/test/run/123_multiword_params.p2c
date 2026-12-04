@@ -1,4 +1,3 @@
-/*=k9,l0*/
 //
 // Parameters wider than a word occupy one argument slot per word, and the
 // call site fills those slots with the struct's own words.  The signature is

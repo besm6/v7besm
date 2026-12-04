@@ -1,4 +1,3 @@
-/*=k9,l0*/
 static int explicit = 5;
 int implicit = 7;
 

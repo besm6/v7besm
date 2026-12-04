@@ -1,4 +1,3 @@
-/*=l0*/
 //
 // pck(p) packs the six characters at p into one word, the first of them in
 // the most significant byte, which is the order %a prints a word in.  A

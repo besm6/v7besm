@@ -1,4 +1,3 @@
-/*=k9,l0*/
 //
 // Labels and gotos are normalization barriers.  A forward join is reached
 // from an integer fall-through or a real-valued arm, and the backward edge

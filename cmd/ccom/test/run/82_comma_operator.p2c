@@ -1,4 +1,3 @@
-/*=l0*/
 //
 // C's comma operator: evaluate the left operand, throw its value away, take
 // the right one.  It is the lowest precedence there is, below assignment, and

@@ -120,7 +120,8 @@ is not mistaken for one in the code generator.
 ## Messages
 
 There is no listing, as with any Unix C compiler: only the lines with errors are printed, each with
-its number and the marks under it. `/*=l1*/` is still read, since P2C sources carry it, and ignored.
+its number and the marks under it. P2C's pseudo-comments, `/*=l1*/` and the like, are gone: such a
+comment is a comment.
 `-V` reports the arena peak. `work.p2c` is to lose its listing when it is ported.
 
 **The texts are on disk**, a line `n text` each in `ccom.err`, staged as `/usr/lib/ccom.err` on the

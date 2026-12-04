@@ -1,4 +1,3 @@
-/*=k9,l0*/
 //
 // A string constant and a declared packed char array index the same way,
 // from zero -- but they are not the same type.  A literal carries a NUL

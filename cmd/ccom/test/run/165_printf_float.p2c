@@ -1,4 +1,3 @@
-/*=k9,l0*/
 //
 // C/WR formats a real for printf: %f is fixed-point, %e is scientific.
 // Width is a minimum field width (left blanks); precision is digits after

@@ -1,4 +1,4 @@
 Error 43: Number too large 
-    8      static int foo = 'SEVENCH';
+    7      static int foo = 'SEVENCH';
 ^^^^^                               0
- IN 9 LINES 1 ERRORS
+ IN 8 LINES 1 ERRORS

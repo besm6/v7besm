@@ -1,4 +1,4 @@
 Error 40: Argument type mismatch in call 
-    4  int f(char a) { return 1; }
+    3  int f(char a) { return 1; }
 ^^^^^              0
- IN 5 LINES 1 ERRORS
+ IN 4 LINES 1 ERRORS

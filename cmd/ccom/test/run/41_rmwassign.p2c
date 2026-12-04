@@ -1,4 +1,3 @@
-/*=k9,l0*/
 /*
  * Exercise op-assign and ++/-- on lvalues of every shape.  The naked
  * AST lowering (ASSIGNOP(lhs, op(lhs, rhs))) evaluates lhs twice, so

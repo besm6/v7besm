@@ -1,4 +1,4 @@
 Error 22: Illegal type of variable preceding OFFSET
-   14      k  =  offsetof(int, a);
+   13      k  =  offsetof(int, a);
 ^^^^^                        0
- IN 16 LINES 1 ERRORS
+ IN 15 LINES 1 ERRORS
