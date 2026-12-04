@@ -61,7 +61,7 @@ w30 *pick30(int f) {
 }
 //
 void main(int argc, char **argv) {
-    printf(" SIZES %3d%3d%3d%3d%3d%3d\n", sizeof(w1), sizeof(w2), sizeof(w3), sizeof(w5),
+    printf(" SIZES %4d%4d%4d%4d%4d%4d\n", sizeof(w1), sizeof(w2), sizeof(w3), sizeof(w5),
            sizeof(w30), sizeof(pk1));
     s1.a  =  11;
     s2.a  =  21;  s2.b  =  22;

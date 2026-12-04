@@ -7,6 +7,6 @@
  TRUNC     6  -6   6
  PREC     12  13
  PRECF       3.50     3.00
- MULTI     4   4
+ MULTI    24  24
  TYPEDEF  10  20  30  40
  UNARY     3   -65   7

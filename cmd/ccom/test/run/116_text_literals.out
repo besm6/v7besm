@@ -3,5 +3,5 @@
  WORD   1 1
  SHORT  1 1 1 1
  CASE   1 1 1
- STRING 10 11 1
+ STRING 10 11 6
  END    63 1

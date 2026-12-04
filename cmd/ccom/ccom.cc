@@ -1658,6 +1658,21 @@ int64_t typeSize(TPtr typtr)
     return typtr.p.psize;
 } /* typeSize */
 
+/* What sizeof says: bytes, as b6cc counts them.  A char is one, an array of
+   chars, rows of them included, its length, and anything else its words, six
+   bytes each. */
+int64_t byteSize(TPtr t)
+{
+    TPtr b = t;
+    while (b.p.pk == kindArray)
+        b = b.rep()->base;
+    if (b != CharType)
+        return typeSize(t) * 6;
+    if (t.p.pk == kindArray)
+        return t.rep()->asize * byteSize(t.rep()->base);
+    return 1;
+} /* byteSize */
+
 /* Pointee of a pointer type: compact words reconstruct it in place,
  * heap-allocated descriptors read the record. */
 TPtr ptrBase(TPtr t)
@@ -7511,13 +7526,18 @@ void Factor::stdCall()
                 if (hasFields) {
                     if (hashTravPtr == NULL)
                         error(errNotDefined);
-                    else
-                        resultValue = hashTravPtr->pck.offset;
+                    else {
+                        /* In bytes; a packed char's own is its byte. */
+                        resultValue = hashTravPtr->pck.offset * 6;
+                        if (hashTravPtr->fpk.pckfield and
+                            hashTravPtr->typ == CharType)
+                            resultValue += (40 - hashTravPtr->fpk.shift) / 8;
+                    }
                 }
                 inSymbol();
             }
         } else {
-            resultValue = typeSize(l5var2z);
+            resultValue = byteSize(l5var2z);
         }
         curExpr = mkIntLit(resultValue);
         checkSymAndRead(RPAREN);
@@ -7542,9 +7562,14 @@ void Factor::stdCall()
         stProcNo = fnABSI;
     }
     if (stProcNo == fnSIZEOF)
-        curExpr = mkIntLit(typeSize(arg1Type));
-    else
+        curExpr = mkIntLit(byteSize(arg1Type));
+    else {
+        /* malloc counts bytes, as C's does, and the arena words. */
+        if (stProcNo == fnMALLOC)
+            curExpr = mkExprFold(IDIVOP, IntegerType,
+                mkExprFold(INTPLUS, IntegerType, curExpr, mkIntLit(5)), mkIntLit(6));
         curExpr = mkExpr(STANDPROC, arg1Type, curExpr, (ExprPtr)stProcNo);
+    }
     checkSymAndRead(RPAREN);
 } /* stdCall */
 

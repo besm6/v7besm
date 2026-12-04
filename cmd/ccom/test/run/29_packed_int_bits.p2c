@@ -22,27 +22,27 @@ int chkWords(int tag, int got, int exp) {
 
 int tsz08() {
     __packed int:8 a[12];
-    return chkWords(8, sizeof(a), wrdsExp(8));
+    return chkWords(8, sizeof(a) / 6, wrdsExp(8));
 }
 
 int tsz16() {
     __packed int:16 b[12];
-    return chkWords(16, sizeof(b), wrdsExp(16));
+    return chkWords(16, sizeof(b) / 6, wrdsExp(16));
 }
 
 int tsz24() {
     __packed int:24 c[12];
-    return chkWords(24, sizeof(c), wrdsExp(24));
+    return chkWords(24, sizeof(c) / 6, wrdsExp(24));
 }
 
 int tsz32() {
     __packed int:32 d[12];
-    return chkWords(32, sizeof(d), wrdsExp(32));
+    return chkWords(32, sizeof(d) / 6, wrdsExp(32));
 }
 
 int tsz40() {
     __packed int:40 e[12];
-    return chkWords(40, sizeof(e), wrdsExp(40));
+    return chkWords(40, sizeof(e) / 6, wrdsExp(40));
 }
 
 int trw08() {
@@ -190,8 +190,8 @@ int tdense() {
     fail = 0;
     one = 1;
     zero = 0;
-    if (sizeof(a) != 1) {
-        printf("FAIL int:1 dense words got=%d\n", sizeof(a));
+    if (sizeof(a) != 6) {
+        printf("FAIL int:1 dense words got=%d\n", sizeof(a) / 6);
         fail = 1;
     }
     for (i = 0; i < 48; i = i + 1) {

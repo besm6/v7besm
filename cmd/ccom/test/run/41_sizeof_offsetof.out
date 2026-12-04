@@ -1,7 +1,7 @@
- size int=1
- size point=2
- size words=8
+ size int=6
+ size point=12
+ size words=48
  off x=0
- off y=1
- off packed b=0
- off packed c=1
+ off y=6
+ off packed b=1
+ off packed c=6

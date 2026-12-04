@@ -43,7 +43,7 @@ void main() {
     printf("p: %d\n", cstrlen("eleven char" + 0));
     cback();
     printf("p: %d %d\n", capply(minus, 9, 4), capply(&minus, 4, 9));
-    qsort(tab, 7, sizeof(int) * 6, less);
+    qsort(tab, 7, sizeof(int), less);
     for (i = 0; i < 7; i++) printf("%d ", tab[i]);
     printf("%d %d\n", calls > 6, keep);
     printf("p: %d%d %d %d%d%d%d%d%d%d\n", cCase(), CCase(), ccases(),

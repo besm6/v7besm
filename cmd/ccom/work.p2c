@@ -3552,13 +3552,18 @@ int hasFields;
                 if (hasFields) {
                     if (hashTravPtr == NULL)
                         error(errNotDefined);
-                    else
-                        resultValue = hashTravPtr->pck.p.offset;
+                    else {
+                        /* In bytes; a packed char's own is its byte. */
+                        resultValue = hashTravPtr->pck.p.offset * 6;
+                        if (hashTravPtr->fpk.p.pckfield &&
+                            hashTravPtr->typ == charType)
+                            resultValue += (40 - hashTravPtr->fpk.p.shift) / 8;
+                    }
                 }
                 inSymbol();
             }
         } else {
-            resultValue = typeSize(l5var2z);
+            resultValue = byteSize(l5var2z);
         }
         curExpr = mkIntLit(resultValue);
         checkSymAndRead(RPAREN);
@@ -3583,9 +3588,14 @@ int hasFields;
         stProcNo  =  fnABSI;
     }
     if (stProcNo == fnSIZEOF)
-      curExpr  =  mkIntLit(typeSize(arg1Type));
-   else
+      curExpr  =  mkIntLit(byteSize(arg1Type));
+    else {
+      /* malloc counts bytes, as C's does, and the arena words. */
+      if (stProcNo == fnMALLOC)
+          curExpr  =  mkExprFold(IDIVOP, intType,
+              mkExprFold(INTPLUS, intType, curExpr, mkIntLit(5)), mkIntLit(6));
       curExpr  =  mkExpr(STANDPROC, arg1Type, curExpr, (eptr)stProcNo);
+    }
     checkSymAndRead(RPAREN);
 } /* stdCall */
 //
@@ -4814,7 +4824,7 @@ int besmOpcode;
                    heap, where nothing rolls back, and caseStatement gives the
                    whole switch's worth back at once. */
                 {
-                    clause = (casechain *)talloc(sizeof(casechain));
+                    clause = (casechain *)talloc(sizeof(casechain) / 6);
                     clause->value.i  =  itemvalue;
                     clause->offset  =  moduleOffset;
                     curClause  =  curSwitch.allClauses;

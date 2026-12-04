@@ -92,10 +92,10 @@ reaches it off r1; the others pay a `utc`, in some 400 places.
 
 | Unit | Text | Arena while compiling it |
 |---|--:|--:|
-| `lex` | 1,063 | 4,980 |
-| `out` | 1,129 | 4,018 |
-| `expr` | 1,463 | 4,955 |
-| `work` | 7,050 | 6,259 |
+| `lex` | 1,093 | 4,421 |
+| `out` | 1,129 | 4,012 |
+| `expr` | 1,489 | 4,960 |
+| `work` | 7,134 | 6,290 |
 
 `work` is still the largest by far: what is nested in `programme` shares its locals, and would have to
 be hoisted to file scope before it could move. Two names had to change on becoming shared, `strLen` and
@@ -221,8 +221,12 @@ and an `int` array is what takes their place. The lexer's line buffer went from 
 reading it costs a helper call where it cost a load. **`char` members of an ordinary structure share
 words**, in order and from the top byte down, as `b6cc` lays them: a `char` takes the next byte of
 the word the `char`s just before it began, and any other member starts a word of its own. In a union
-a `char` is the top byte. `sizeof` still counts words, and an array still starts on a word: the next
-steps.
+a `char` is the top byte. **`sizeof` and `offsetof` count bytes**: a `char` is one, an array of
+`char`s its length, rows included, and anything else six to a word; a packed `char` member's offset
+is its byte. The built-in `malloc` takes bytes too, as C's does, rounding up to the arena's words, so
+the compiler's own `malloc(offsetof(identrec, szBase))` came through unchanged; its one `talloc`,
+which takes words, divides by six. A one-character literal is still a `char` to `sizeof`, where C
+says `int`. An array still starts on a word: the last step.
 
 Two things do not follow `b6cc`. An initializer is still a stream of words, one an item, which cannot
 say where in a shared word a `char` goes; until initializers learn the members, with the rest of C's
@@ -235,10 +239,10 @@ there, and a structure with bit fields is not one to share with `b6cc`'s code.
 
 ## Does the compiler fit?
 
-`/usr/bin/ccom` is 20,111 words of 28,672, and its arena takes what is left: 7,488 words, of which
-compiling `work` needs 6,259, and that is the tightest thing about it. The two big files use the buffers
+`/usr/bin/ccom` is 20,188 words of 28,672, and its arena takes what is left: 7,424 words, of which
+compiling `work` needs 6,290, and that is the tightest thing about it. The two big files use the buffers
 stdio keeps for stdin and stdout (`lib/iobufs.c`), since nothing is left for malloc; a first version let
-it fail, and made a system call per character. A program of one's own starts with 7,181 of them free.
+it fail, and made a system call per character. A program of one's own starts with 7,117 of them free.
 Before the port I had estimated 28,297 in all, arena included.
 
 **What a header costs** (`test/hdrcost.sh`). A routine declared takes 8 words of arena and each parameter

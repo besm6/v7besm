@@ -38,6 +38,22 @@ extern unsigned typeSize(tptr typtr) {
 } /* typeSize */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* What sizeof says: bytes, as b6cc counts them.  A char is one, an array of
+   chars, rows of them included, its length, and anything else its words, six
+   bytes each. */
+extern int byteSize(tptr t) {
+tptr b;
+    b  =  t;
+    while (b.p.pk == kindArray)
+        b  =  b.rep->base;
+    if (b != charType)
+        return typeSize(t) * 6;
+    if (t.p.pk == kindArray)
+        return t.rep->asize * byteSize(t.rep->base);
+    return 1;
+} /* byteSize */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 extern tptr ptrBase(tptr t) {
 /* Pointee of a pointer type: compact words reconstruct it in place,
  * heap-allocated descriptors read the record. */
@@ -501,7 +517,7 @@ extern eptr mkIntLit(int val) {
    happens, so constant expressions collapse to a literal for downstream sites
    that require op == GETENUM.  Divide/modulo by a zero constant is left as an
    op-node so codegen keeps its behaviour. */
-eptr mkExprFold(operator op, tptr resTyp, eptr e1, eptr e2) {
+extern eptr mkExprFold(operator op, tptr resTyp, eptr e1, eptr e2) {
     word v, r;
     if ((e1->op == GETENUM) && (e2->op == GETENUM) &&
         ! (((op == IDIVOP) || (op == IMODOP) || (op == RDIVOP)) &&
