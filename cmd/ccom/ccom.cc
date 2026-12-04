@@ -1284,15 +1284,17 @@ static bool usesBoolPair;
    word of it is zero but the first and the free ones. */
 int64_t literals[MAXLIT];
 
-// A name of six-bit characters as b6as spells it, in lower case.  The helpers
-// c$00c carry the width of a packed array's element in their fourth character,
-// which need not be one for a name: such a one is '$' and its octal code.
+// A name of six-bit characters as b6as spells it, in lower case, right-aligned
+// in the word.  The helpers c$0N carry the width of a packed array's element in
+// their last character, which need not be one for a name: such a one is '$' and
+// its octal code.
 void putName(int64_t val)
 {
-    for (int64_t i = 42; i >= 0; i -= 6) {
+    int64_t i = 42;
+    while (i > 0 && ((val >> i) & 077) == 0)
+        i -= 6;
+    for (; i >= 0; i -= 6) {
         int64_t c = (val >> i) & 077;
-        if (c == 0)
-            continue;
         if (041 <= c && c <= 072)
             putc(c + 0100, asmOut);
         else if ((020 <= c && c <= 031) || c == 004 || c == 077)
@@ -1335,7 +1337,7 @@ void putExtern(int64_t addr)
     int64_t entry = symTab[addr - 074000];
 
     putc(' ', asmOut);
-    putName(entry & 020000000 ? symTab[addr + 1 - 074000] : entry & ~halfWord);
+    putName(entry & 020000000 ? symTab[addr + 1 - 074000] : entry >> 24 & halfWord);
 } /* putExtern */
 
 // What a symbol-table reference stands for: one of the two blocks, an external,
@@ -1482,7 +1484,6 @@ std::string Expr::p()
 // The source compiler's defExtern is lexically visible to both mainProgram
 // and programme.  The C++ mirror represents mainProgram as initScalars, so
 // provide the same shared path for prefix external variable declarations.
-int64_t leftAlign(int64_t val);
 void addToHashTab(IdentRecPtr arg);
 void error(int64_t errNo);
 int64_t allocExtSymbol(int64_t newSym);
@@ -1505,7 +1506,7 @@ void defExtern()
     curExternFile->id = curIdent;
     curExternFile->next = externFileList;
     curExternFile->line = 0;
-    curExternFile->offset = leftAlign(curIdent);
+    curExternFile->offset = curIdent;
     externFileList = curExternFile;
     curExternFile->location = 512;
 }
@@ -1727,15 +1728,6 @@ std::string Word::pt() const
     return toAscii(ii);
 }
 
-
-int64_t leftAlign(int64_t val)
-{
-    // work.p2c: shift the packed name left until its low 6-bit slot is
-    // non-empty (left-justify the identifier in the word).
-    while ((val & BitRange(0, 5)) == 0)
-        val = shl48(val, 6);
-    return val;
-}
 
 // File scope (not nested in initTables): the predefined type names are
 // registered as TYPESY keywords by initScalars, once their types exist.
@@ -2162,14 +2154,14 @@ int64_t allocExtSymbol(int64_t newSym)
 {
     int64_t pos = symTabPos;
 
-    /* An entry has room for a name of four characters.  A longer one takes the
-       entry after it, for itself. */
+    /* An entry has room in its left half for a name of four characters.  A
+       longer one takes the entry after it, for itself. */
     curVal.ii &= MASK48;
-    if (curVal.ii & halfWord) {
+    if (curVal.ii & ~halfWord) {
         putToSymTab(newSym | 020000000);
         putToSymTab(curVal.ii);
     } else
-        putToSymTab(newSym | curVal.ii);
+        putToSymTab(newSym | curVal.ii << 24);
     return pos;
 }
 
@@ -4817,9 +4809,8 @@ void genGetElt()
                     curVal.ii = insnCopy.width;
                     if (curVal.ii == 24)
                         curVal.ii = 7;
-                    curVal.ii = shl48(curVal.ii, 24);
-                    addToInsnList(allocSymtab(  /* C/00C */
-                        helperNames[21] | curVal.ii)+(KVTM+I11));
+                    addToInsnList(allocSymtab(  /* c$00 */
+                        (helperNames[21] | curVal.ii) << 24 | extSymMask)+(KVTM+I11));
                     insnCopy.addrmd = 16;
                     insnCopy.shift = 0;
                     saved->tail->next = insnCopy.head;
@@ -4856,7 +4847,7 @@ int64_t allocGlobalObject(IdentRecPtr l6arg1z)
 {
     if (l6arg1z->r1.pos == 0) {
         if ((l6arg1z->flags() & Bits(20, 21))) {
-            curVal.ii = leftAlign(l6arg1z->id);
+            curVal.ii = l6arg1z->id;
             l6arg1z->r1.pos = allocExtSymbol(extSymMask);
         } else {
             l6arg1z->r1.pos = symTabPos;
@@ -9466,7 +9457,7 @@ initScalars::initScalars() :
     curVal.ii = toText("PASCOMPL");
     programObj->id = curVal.ii;
     programObj->r1.pos = 0;
-    symTab[0] = leftAlign(curVal.ii);
+    symTab[0] = curVal.ii;
 
     asmRtnStart = 040000;
     moduleOffset = 040000;
@@ -10710,47 +10701,47 @@ L9999:  printf(" IN %ld LINES %ld ERRORS\n", lineCnt-1, totalErrors);
 
 int64_t helperNames[HELPERS] = { 0L,
         0,
-        toText("C$2     "),
-        toText("C$3     "),
-        toText("C$4     "),
-        toText("C$5     "),
-        toText("B$MOD   "),
-        toText("C$MI    "),
-        toText("B$DIV   "),
+        toText("C$2"),
+        toText("C$3"),
+        toText("C$4"),
+        toText("C$5"),
+        toText("B$MOD"),
+        toText("C$MI"),
+        toText("B$DIV"),
         0,
 /*10*/  0,
         0,
         0,
-        toText("C$NW    "),
-        toText("C$RR    "),
-        toText("C$TR    "),
+        toText("C$NW"),
+        toText("C$RR"),
+        toText("C$TR"),
         0,
         0,
         0,
         toText("C$LNGPAR"),
-/*20*/  toText("C$LDAR  "),
-        toText("C$00C   "),
-        toText("C$STAR  "),
-        toText("P$EQ    "),
-        toText("P$GE    "),
+/*20*/  toText("C$LDAR"),
+        toText("C$00"),
+        toText("C$STAR"),
+        toText("P$EQ"),
+        toText("P$GE"),
         0,
         0,
         0,
-        toText("B$LSH   "),
-        toText("B$RSH   "),
+        toText("B$LSH"),
+        toText("B$RSH"),
 /*30*/  0,
-        toText("C$Z2    "),     /* entry without parameters, level 2 up */
-        toText("C$Z3    "),
-        toText("C$Z4    "),
-        toText("C$Z5    "),
-        toText("C$R2    "),     /* exit, level 2 up */
-        toText("C$R3    "),
-        toText("C$R4    "),
-        toText("C$R5    "),
-        toText("B$PADD  "),
-/*40*/  toText("B$PDIFF "),
-        toText("C$LDB   "),
-        toText("C$STB   "),
-        toText("C$INC   "),
-        toText("C$DEC   "),
-/*45*/  toText("C$CMP   ")};
+        toText("C$Z2"),     /* entry without parameters, level 2 up */
+        toText("C$Z3"),
+        toText("C$Z4"),
+        toText("C$Z5"),
+        toText("C$R2"),     /* exit, level 2 up */
+        toText("C$R3"),
+        toText("C$R4"),
+        toText("C$R5"),
+        toText("B$PADD"),
+/*40*/  toText("B$PDIFF"),
+        toText("C$LDB"),
+        toText("C$STB"),
+        toText("C$INC"),
+        toText("C$DEC"),
+/*45*/  toText("C$CMP")};

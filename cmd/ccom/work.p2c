@@ -537,7 +537,7 @@ eptr c;
 int allocGlobalObject(irptr arg) {
     if (arg->r1.pos == 0) {
         if (arg->flags & [20, 21]) {
-            curVal.i  =  leftAlign(arg->id);
+            curVal.i  =  arg->id;
             arg->r1.pos  =  allocExtSymbol(extSymMask);
         } else {
             arg->r1.pos  =  symTabPos;
@@ -1025,9 +1025,8 @@ int idxOffsets[10];
                     curVal.i  =  insnCopy.width;
                     if (curVal.i == 24)
                         curVal.i  =  7;
-                    curVal.i <<= 24;
-                    addToInsnList(allocSymtab(  /* C/00C */
-                        helperNames[21] | curVal.i)+(KVTM+I11));
+                    addToInsnList(allocSymtab(  /* c$00 */
+                        (helperNames[21] | curVal.i) << 24 | extSymMask)+(KVTM+I11));
                     insnCopy.addrmd  =  16;
                     insnCopy.shift  =  0;
                     saved->tail->next  =  insnCopy.head;

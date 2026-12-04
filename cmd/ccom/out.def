@@ -32,6 +32,5 @@ extern int allocSymtab(int arg);
 extern int getFCSToffset();
 extern int getValueOrAllocSymtab(int value);
 extern void fixup(int mode, int arg);
-extern int leftAlign(int val);
 extern void outputObjFile();
 extern void genOneOp();

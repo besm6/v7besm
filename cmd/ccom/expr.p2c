@@ -365,7 +365,7 @@ extern void defExtern() {
         efp->id  =  curIdent;
         efp->next  =  externFileList;
         efp->line  =  0;
-        efp->offset  =  leftAlign(curIdent);
+        efp->offset  =  curIdent;
         efp->location  =  512;
     }
     externFileList  =  curExternFile;
