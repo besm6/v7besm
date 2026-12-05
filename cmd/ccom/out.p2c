@@ -508,32 +508,28 @@ int idx, nwords;
 } /* outputObjFile */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-extern void genOneOp() { /* genOneOp */
-int insnBufIdx;
-int noElide, bufMark;
-int i, dest, bufPos;
-oiptr labels, lab, firstLab;
-int insnBuf[201];
-int curInsn;
-int tempInsn;
-oiptr elt;
-int cond;
+/* The buffer genOneOp gathers an operation's instructions in, its stack
+   array reached through insnPtr, and the labels the operation defines. */
+static int *insnPtr;
+static int insnBufIdx;
+static int curInsn;
+static oiptr labels, lab;
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-void addInsnToBuf(int insn) {
-    insnBuf[insnBufIdx]  =  insn;
+static void addInsnToBuf(int insn) {
+    insnPtr[insnBufIdx]  =  insn;
     ++insnBufIdx;
 } /* addInsnToBuf */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-void add2InsnsToBuf(int insn1, int insn2) {
-    insnBuf[insnBufIdx]  =  insn1;
-    insnBuf[insnBufIdx+1]  =  insn2;
+static void add2InsnsToBuf(int insn1, int insn2) {
+    insnPtr[insnBufIdx]  =  insn1;
+    insnPtr[insnBufIdx+1]  =  insn2;
     insnBufIdx += 2;
 } /* add2InsnsToBuf */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-int findLabel() {
+static int findLabel() {
     lab  =  labels;
     while (lab) {
         if (lab->mode == curInsn) {
@@ -549,7 +545,7 @@ int findLabel() {
 } /* findLabel */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-void addJumpInsn(int opcode) {
+static void addJumpInsn(int opcode) {
     if (!findLabel()) {
         lab = malloc(sizeof(oneinsn));
         lab->next  =  labels;
@@ -562,21 +558,22 @@ void addJumpInsn(int opcode) {
 } /* addJumpInsn */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-void processInsn() {
-        curInsn  =  insnBuf[bufPos];
+static void processInsn(int bufPos) {
+int noElide, i, tempInsn, cond;
+        curInsn  =  insnPtr[bufPos];
         noElide  =  curInsn & insnNoElide;
         curInsn &= ~insnNoElide;
         tempInsn  =  curInsn & [23:32];
         if (tempInsn == KATX+SP) {
             i  =  bufPos + 1;
             while (insnBufIdx + 1 != i) {
-                curVal.i  =  insnBuf[i] & [23, 28:35];
+                curVal.i  =  insnPtr[i] & [23, 28:35];
                 tempInsn  =  curVal.i & [23, 28:32];
                 if (curVal.i == KXTA) {
-                    insnBuf[i] ^= [32, 34, 35];
+                    insnPtr[i] ^= [32, 34, 35];
                     return;
                 } else if (curVal.i == KITA) {
-                    insnBuf[i] |= [35];
+                    insnPtr[i] |= [35];
                     return;
                 } else if (curVal.i == KNTR ||
                     tempInsn == KUTC ||
@@ -645,10 +642,19 @@ void processInsn() {
 }
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+extern void genOneOp() { /* genOneOp */
+int noElide, bufMark;
+int i, dest, bufPos;
+oiptr firstLab;
+int insnBuf[201];
+int tempInsn;
+oiptr elt;
+int cond;
     if (insnList == NULL)
          return;
     usedRegs |= insnList->regsused;
     elt  =  insnList->head;
+    insnPtr  =  insnBuf;
     insnBufIdx  =  1;
     if (elt == NULL)
         return;
@@ -818,7 +824,7 @@ void processInsn() {
         }
     }
     for (bufPos = 1; bufPos <= insnBufIdx; ++bufPos)
-        processInsn();
+        processInsn(bufPos);
     insnList  =  NULL;
     while (labels) {
         { register oneinsn *oi = labels;
