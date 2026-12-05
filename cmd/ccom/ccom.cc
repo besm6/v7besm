@@ -3458,338 +3458,340 @@ struct formOperator {
 };
 std::vector<formOperator*> formOperator::super;
 
-struct genOneOp {
-    int64_t insnBufIdx;
+/* The buffer genOneOp gathers an operation's instructions in, and the labels
+   the operation defines.  out.p2c keeps the buffer on genOneOp's stack, out of
+   the image, and reaches it through insnPtr. */
+static Word insnBuf[201]; // array [1..200] of Word;
+static int64_t insnBufIdx;
+static Word curInsn;
+static OneInsnPtr labels, lab;
+
+static void addInsnToBuf(int64_t insn) {
+    insnBuf[insnBufIdx].ii = insn;
+    insnBufIdx = insnBufIdx + 1;
+} /* addInsnToBuf */
+
+static void add2InsnsToBuf(int64_t insn1, int64_t insn2) {
+    insnBuf[insnBufIdx].ii = insn1;
+    insnBuf[insnBufIdx+1].ii = insn2;
+    insnBufIdx = insnBufIdx + 2;
+} /* add2InsnsToBuf */
+
+static bool F3413() {
+    bool ret;
+    lab = labels;
+    while (lab) {
+        if (lab->mode == curInsn.ii) {
+            ret = true;
+            while (lab->code == macro) {
+                lab = reinterpret_cast<OneInsn*>(ptr(lab->offset));
+            }
+            return ret;
+        } else {
+            lab = lab->next;
+        }
+    }
+    return false;
+} /* F3413 */
+
+static void addJumpInsn(int64_t opcode) {
+    if (not F3413()) {
+        lab = new OneInsn;
+        lab->next = labels;
+        lab->mode = curInsn.ii;
+        lab->code = 0;
+        lab->offset = 0;
+        labels = lab;
+    };
+    addInsnToBuf(macro + opcode + ord(lab));
+} /* addJumpInsn */
+
+static void processInsn(int64_t bufPos)
+{
+    bool noElide;
+    int64_t i;
+    Word tempInsn;
+    bool cond;
+
+    curInsn = insnBuf[bufPos];
+    noElide = (curInsn.ii & insnNoElide) != 0;
+    curInsn.ii = curInsn.ii & ~insnNoElide;
+    tempInsn.ii = curInsn.ii & (Bits(0, 1, 3) | BitRange(23,32));
+    if (tempInsn.ii == KATX+SP) {
+        i = bufPos + 1;
+        while (insnBufIdx + 1 != i) {
+            curVal.ii = insnBuf[i].ii & (Bits(0, 1, 3, 23) | BitRange(28,35));
+            tempInsn.ii = curVal.ii & (Bits(0, 1, 3, 23) | BitRange(28,32));
+            if (curVal.ii == InsnTemp[XTA]) {
+                insnBuf[i].ii =
+                    insnBuf[i].ii ^ Bits(32, 34, 35);
+                return;
+            } else if (curVal.ii == InsnTemp[ITA]) {
+                insnBuf[i].ii = insnBuf[i].ii | Bits(35);
+                return;
+            } else if ((curVal.ii == InsnTemp[NTR]) or
+                       (tempInsn.ii == InsnTemp[UTC]) or
+                       (tempInsn.ii == InsnTemp[WTC]) or
+                       (tempInsn.ii == InsnTemp[VTM]))
+                i = i + 1;
+            else
+                i = insnBufIdx + 1;
+        }
+    } /* 4150 */
+    if (curInsn.ii == InsnTemp[UTC])
+        return;
+    if (curInsn.ii < macro) {
+        form1Insn(noElide ? curInsn.ii | insnNoElide : curInsn.ii);
+        tempInsn.ii = curInsn.ii & BitRange(28,32);
+        if ((tempInsn.ii == 03100000) or /* VJM */
+            (tempInsn.ii == 00500000))    /* ELFUN */
+            {
+                padToLeft();
+                prevOpcode = 1;
+            };
+        return;
+    }
+    if (curInsn.ii >= 3*macro) {
+        curInsn.ii = curInsn.ii - (3*macro);
+        if (curInsn.ii >= 4096) {
+            cond = true;
+            curInsn.ii = curInsn.ii - 4096;
+        } else {
+          cond = false;
+        }
+        i = BOOLPAIR + cond;
+        tempInsn.ii = cond ? -1 : 1;
+        if (curInsn.ii == 0) {
+            padToLeft();
+            form1Insn(InsnTemp[UZA] + moduleOffset + 1);
+        } else if (not (objHalfIdx & 1)) {
+            form1Insn(InsnTemp[UTC]);
+        }
+        form1Insn(InsnTemp[UTC] + getValueOrAllocSymtab(tempInsn.ii));
+        if (curInsn.ii) {
+            if (not F3413())
+                error(211);
+            fixup(0, lab->code);
+        }
+        form1Insn(KXTA + i);
+        return;
+    }; /* 4230 */
+    if (curInsn.ii >= 2*macro) {
+        lab = reinterpret_cast<OneInsn*>(ptr(curInsn.ii - (2*macro)));
+        fixup(0, lab->code);
+        lab->offset = moduleOffset;
+    } else {
+        curInsn.ii = curInsn.ii - macro;
+        curVal.ii = curInsn.ii & (Bits(0, 1, 3) | BitRange(28,32));
+        jumpType = curVal.ii;
+        curVal.ii = (Bits(0, 1, 3) | BitRange(33,47)) & curInsn.ii;
+        lab = reinterpret_cast<OneInsn*>(ptr(curVal.ii));
+        formJump(lab->code);
+        jumpType = InsnTemp[UJ];
+        return;
+    }
+} /* processInsn */
+
+void genOneOp() {
+    bool noElide = false;
+    int64_t bufMark = 0;
     int64_t i, dest, bufPos;
-    OneInsnPtr labels, lab, firstLab;
-    Word insnBuf[201]; // array [1..200] of Word;
-    Word curInsn;
+    OneInsnPtr firstLab;
     Word tempInsn;
     OneInsnPtr elt;
     bool cond;
+    if (insnList == NULL)
+        return;
+    usedRegs = usedRegs | insnList->regsused;
+    elt = insnList->head;
+    insnBufIdx = 1;
+    if (elt == NULL)
+        return;
+    labels = NULL;
 
-    void P3363() {
-        if (cond)
-            form1Insn(InsnTemp[XTA]);
-        else
-            form1Insn(KXTA+E1);
-    }; /* P3363 */
-
-    void addInsnToBuf(int64_t insn) {
-        insnBuf[insnBufIdx].ii = insn;
-        insnBufIdx = insnBufIdx + 1;
-    }; /* addInsnToBuf */
-
-    void add2InsnsToBuf(int64_t insn1, int64_t insn2) {
-        insnBuf[insnBufIdx].ii = insn1;
-        insnBuf[insnBufIdx+1].ii = insn2;
-        insnBufIdx = insnBufIdx + 2;
-    }; /* add2InsnsToBuf */
-
-    bool F3413() {
-        bool ret;
-        lab = labels;
-        while (lab) {
-            if (lab->mode == curInsn.ii) {
-                ret = true;
-                while (lab->code == macro) {
-                    lab = reinterpret_cast<OneInsn*>(ptr(lab->offset));
-                }
-                return ret;
-            } else {
-                lab = lab->next;
-            }
-        }
-        return false;
-    }; /* F3413 */
-
-    void addJumpInsn(int64_t opcode) {
-        if (not F3413()) {
-            lab = new OneInsn;
-            lab->next = labels;
-            lab->mode = curInsn.ii;
-            lab->code = 0;
-            lab->offset = 0;
-            labels = lab;
-        };
-        addInsnToBuf(macro + opcode + ord(lab));
-    }; /* addJumpInsn */
-
-    genOneOp() {
-        bool noElide = false;
-        int64_t bufMark = 0;
-        if (insnList == NULL)
-            return;
-        usedRegs = usedRegs | insnList->regsused;
-        elt = insnList->head;
-        insnBufIdx = 1;
-        if (elt == NULL)
-            return;
-        labels = NULL;
-
-        while (elt) {
-            tempInsn.ii = elt->code;
-            bufPos = tempInsn.ii -  macro;
-            curInsn.ii = elt->offset;
-            // Read before the node is stepped past, applied after its
-            // instruction is buffered.
-            noElide = (elt->mode & mdNoElide) != 0;
-            bufMark = insnBufIdx;
-            switch (elt->mode & 7) {
-            case 0: break;
-            case 1: if (arithMode != 1) {
-                    addInsnToBuf(KNTR+7);
-                    arithMode = 1;
-                } break;
-            case 2:
+    while (elt) {
+        tempInsn.ii = elt->code;
+        bufPos = tempInsn.ii -  macro;
+        curInsn.ii = elt->offset;
+        // Read before the node is stepped past, applied after its
+        // instruction is buffered.
+        noElide = (elt->mode & mdNoElide) != 0;
+        bufMark = insnBufIdx;
+        switch (elt->mode & 7) {
+        case 0: break;
+        case 1: if (arithMode != 1) {
+                addInsnToBuf(KNTR+7);
                 arithMode = 1;
-                break;
-            case 3: if (arithMode != 2) {
-                    addInsnToBuf(InsnTemp[NTR]);
-                    arithMode = 2;
-                } break;
-            case 4:
+            } break;
+        case 2:
+            arithMode = 1;
+            break;
+        case 3: if (arithMode != 2) {
+                addInsnToBuf(InsnTemp[NTR]);
                 arithMode = 2;
+            } break;
+        case 4:
+            arithMode = 2;
+            break;
+        }; /* case */
+        elt = elt->next;
+        if (bufPos >= 0) {
+            switch (bufPos) {
+            case 21:
+                goto L3556;
+            case 0:
+                addJumpInsn(InsnTemp[UZA]);
+                break;
+            case 1:
+                addJumpInsn(InsnTemp[U1A]);
+                break;
+            case 2: {
+                  tempInsn.ii = curInsn.ii % 4096;
+                  curInsn.ii = curInsn.ii / 4096;
+                  addJumpInsn(InsnTemp[UJ]);
+                  curInsn.ii = tempInsn.ii;
+L3556:
+                  if (F3413())
+                      addInsnToBuf(2*macro+ord(lab));
+                  else
+                      error(206);
+            } break;
+            case 3: {
+                  tempInsn.ii = curInsn.ii % 4096;
+                  curInsn.ii = curInsn.ii / 4096;
+                  cond =  F3413();
+                  firstLab = lab;
+                  curInsn.ii = tempInsn.ii;
+                  cond = cond && F3413();
+                  if (cond) {
+                      lab->code = macro;
+                      lab->offset = ord(firstLab);
+                  }
+                  else
+                      error(207);
+            } break;
+            case 20:
+                addInsnToBuf(3*macro + curInsn.ii);
+                break;
+            case 4: {
+                if ((insnBuf[insnBufIdx-1].ii & (BitRange(21,23)|BitRange(28,35))) == Bits())
+                    insnBuf[insnBufIdx-1].ii = insnBuf[insnBufIdx-1].ii | Bits(35);
+                else
+                    addInsnToBuf(KXTA+SP);
+            } break;
+            case 5:
+                /*blk*/ {
+                if (elt) {
+                    tempInsn.ii = elt->code;
+                    if ((tempInsn.ii & (BitRange(21,23)|BitRange(28,35))) == Bits(32)) {
+                        elt->code =
+                            tempInsn.ii - InsnTemp[XTA] + InsnTemp[XTS];
+                        break; // exit blk
+                    }
+                };
+                addInsnToBuf(KATX+SP);
+            } break;
+            case mcACC2ADDR:
+                add2InsnsToBuf(KATI+14, KUTC+I14);
+                break;
+            case mcSTK2ADDR:
+                /* The same, for a call whose argument 1 is on the stack:
+                   STI takes the address and pops the argument back. */
+                add2InsnsToBuf(KSTI+14, KUTC+I14);
+                break;
+            case mcMULTI: {
+                addInsnToBuf(getHelperProc(7));        /* C/MI */
+            } break;
+            case mcADDSTK2REG:
+                add2InsnsToBuf(KWTC+SP, KUTM+indexreg[curInsn.ii]);
+                break;
+            case mcADDACC2REG:
+                add2InsnsToBuf(KATI+14, KMADDJ+I14 + curInsn.ii);
+                break;
+            case 14:
+                add2InsnsToBuf(indexreg[curInsn.ii] + KVTM, KITA + curInsn.ii);
+                break;
+            case mcMINEL: {
+                add2InsnsToBuf(KANX, KSUB+E1);   /* minel */
+            } break;
+            case mcPOP2ADDR: {
+                addInsnToBuf(KVTM+I14);
+                add2InsnsToBuf(KXTA+SP, KATX+I14);
+            } break;
+            case 22: {
+                add2InsnsToBuf(KVTM+I14, KXTA+I14);
+                  curVal.ii = 040077777;
+                  add2InsnsToBuf(allocSymtab(curVal.ii) + (KXTS+SP),
+                                 KAAX+curInsn.ii);
+                  add2InsnsToBuf(KAEX+SP, KATX+I14);
+            } break;
+            case mcMALLOC:
+            /* MALLOC(N): N is in ACC (placed there by prepLoad).
+               Move N to register 14 and invoke the heap-allocator
+               helper #13, which returns the newly
+               allocated pointer in ACC.  Same calling convention as
+               the NEW system procedure. */
+                add2InsnsToBuf(KATI+14, getHelperProc(13));
                 break;
             }; /* case */
-            elt = elt->next;
-            if (bufPos >= 0) {
-                switch (bufPos) {
-                case 21:
-                    goto L3556;
-                case 0:
-                    addJumpInsn(InsnTemp[UZA]);
-                    break;
-                case 1:
-                    addJumpInsn(InsnTemp[U1A]);
-                    break;
-                case 2: {
-                      tempInsn.ii = curInsn.ii % 4096;
-                      curInsn.ii = curInsn.ii / 4096;
-                      addJumpInsn(InsnTemp[UJ]);
-                      curInsn.ii = tempInsn.ii;
-L3556:
-                      if (F3413())
-                          addInsnToBuf(2*macro+ord(lab));
-                      else
-                          error(206);
-                } break;
-                case 3: {
-                      tempInsn.ii = curInsn.ii % 4096;
-                      curInsn.ii = curInsn.ii / 4096;
-                      cond =  F3413();
-                      firstLab = lab;
-                      curInsn.ii = tempInsn.ii;
-                      cond = cond && F3413();
-                      if (cond) {
-                          lab->code = macro;
-                          lab->offset = ord(firstLab);
-                      }
-                      else
-                          error(207);
-                } break;
-                case 20:
-                    addInsnToBuf(3*macro + curInsn.ii);
-                    break;
-                case 4: {
-                    if ((insnBuf[insnBufIdx-1].ii & (BitRange(21,23)|BitRange(28,35))) == Bits())
-                        insnBuf[insnBufIdx-1].ii = insnBuf[insnBufIdx-1].ii | Bits(35);
-                    else
-                        addInsnToBuf(KXTA+SP);
-                } break;
-                case 5:
-                    /*blk*/ {
-                    if (elt) {
-                        tempInsn.ii = elt->code;
-                        if ((tempInsn.ii & (BitRange(21,23)|BitRange(28,35))) == Bits(32)) {
-                            elt->code =
-                                tempInsn.ii - InsnTemp[XTA] + InsnTemp[XTS];
-                            break; // exit blk
-                        }
-                    };
-                    addInsnToBuf(KATX+SP);
-                } break;
-                case mcACC2ADDR:
-                    add2InsnsToBuf(KATI+14, KUTC+I14);
-                    break;
-                case mcSTK2ADDR:
-                    /* The same, for a call whose argument 1 is on the stack:
-                       STI takes the address and pops the argument back. */
-                    add2InsnsToBuf(KSTI+14, KUTC+I14);
-                    break;
-                case mcMULTI: {
-                    addInsnToBuf(getHelperProc(7));        /* C/MI */
-                } break;
-                case mcADDSTK2REG:
-                    add2InsnsToBuf(KWTC+SP, KUTM+indexreg[curInsn.ii]);
-                    break;
-                case mcADDACC2REG:
-                    add2InsnsToBuf(KATI+14, KMADDJ+I14 + curInsn.ii);
-                    break;
-                case 14:
-                    add2InsnsToBuf(indexreg[curInsn.ii] + KVTM, KITA + curInsn.ii);
-                    break;
-                case mcMINEL: {
-                    add2InsnsToBuf(KANX, KSUB+E1);   /* minel */
-                } break;
-                case mcPOP2ADDR: {
-                    addInsnToBuf(KVTM+I14);
-                    add2InsnsToBuf(KXTA+SP, KATX+I14);
-                } break;
-                case 22: {
-                    add2InsnsToBuf(KVTM+I14, KXTA+I14);
-                      curVal.ii = 040077777;
-                      add2InsnsToBuf(allocSymtab(curVal.ii) + (KXTS+SP),
-                                     KAAX+curInsn.ii);
-                      add2InsnsToBuf(KAEX+SP, KATX+I14);
-                } break;
-                case mcMALLOC:
-                /* MALLOC(N): N is in ACC (placed there by prepLoad).
-                   Move N to register 14 and invoke the heap-allocator
-                   helper #13, which returns the newly
-                   allocated pointer in ACC.  Same calling convention as
-                   the NEW system procedure. */
-                    add2InsnsToBuf(KATI+14, getHelperProc(13));
-                    break;
-                }; /* case */
-            } else { /* 4003 */
-                if (has(tempInsn.ii, 28)) {
-                    addInsnToBuf(getValueOrAllocSymtab(curInsn.ii)+tempInsn.ii);
-                } else {
-                    curVal.ii = curInsn.ii & 077777;
-                    if (curVal.ii < 2048)
-                        addInsnToBuf(tempInsn.ii + curInsn.ii);
-                    else
-                        if ((curVal.ii >= 28672) or (curVal.ii < 4096)) {
-                            addInsnToBuf(
-                                allocSymtab((curVal.ii | 040000000) & halfWord)
-                                + tempInsn.ii - 28672);
-                        } else {
-                            add2InsnsToBuf(getValueOrAllocSymtab(curVal.ii)
-                                           + InsnTemp[UTC], tempInsn.ii);
-                        }
-                }
-            }
-            if (noElide and (insnBufIdx != bufMark))
-                insnBuf[insnBufIdx-1].ii = insnBuf[insnBufIdx-1].ii | insnNoElide;
-        }; /* 4037 */
-        insnBufIdx = insnBufIdx-1;
-
-        for (bufPos = insnBufIdx; bufPos >= 1; --bufPos) {
-            curInsn = insnBuf[bufPos];
-            if ((curInsn.ii == InsnTemp[NTR]) or
-                (curInsn.ii == KNTR+7)) {
-                dest = bufPos - 1;
-                cond = false;
-                while (dest >= 1) {
-                    tempInsn.ii = insnBuf[dest].ii & BitRange(28,32);
-                    if ((tempInsn.ii != KUTC) and (tempInsn.ii != KWTC))
-                        break;
-                    dest = dest-1;
-                };
-
-                dest = dest + 1;
-                if (dest != bufPos) {
-                    for (i = bufPos-1;  i >= dest; --i) {
-                        insnBuf[i+1] = insnBuf[i];
-                    }
-                }
-                insnBuf[dest] = curInsn;
-            } /* 4103 */
-        }
-        for (bufPos = 1; bufPos <= insnBufIdx; ++bufPos)
-            /*iter*/  {
-            curInsn = insnBuf[bufPos];
-            noElide = (curInsn.ii & insnNoElide) != 0;
-            curInsn.ii = curInsn.ii & ~insnNoElide;
-            tempInsn.ii = curInsn.ii & (Bits(0, 1, 3) | BitRange(23,32));
-            if (tempInsn.ii == KATX+SP) {
-                i = bufPos + 1;
-                while (insnBufIdx + 1 != i) {
-                    curVal.ii = insnBuf[i].ii & (Bits(0, 1, 3, 23) | BitRange(28,35));
-                    tempInsn.ii = curVal.ii & (Bits(0, 1, 3, 23) | BitRange(28,32));
-                    if (curVal.ii == InsnTemp[XTA]) {
-                        insnBuf[i].ii =
-                            insnBuf[i].ii ^ Bits(32, 34, 35);
-                        goto exit_iter;
-                    } else if (curVal.ii == InsnTemp[ITA]) {
-                        insnBuf[i].ii = insnBuf[i].ii | Bits(35);
-                        goto exit_iter;
-                    } else if ((curVal.ii == InsnTemp[NTR]) or
-                               (tempInsn.ii == InsnTemp[UTC]) or
-                               (tempInsn.ii == InsnTemp[WTC]) or
-                               (tempInsn.ii == InsnTemp[VTM]))
-                        i = i + 1;
-                    else
-                        i = insnBufIdx + 1;
-                }
-            } /* 4150 */
-            if (curInsn.ii == InsnTemp[UTC])
-                continue; // exit iter
-            if (curInsn.ii < macro) {
-                form1Insn(noElide ? curInsn.ii | insnNoElide : curInsn.ii);
-                tempInsn.ii = curInsn.ii & BitRange(28,32);
-                if ((tempInsn.ii == 03100000) or /* VJM */
-                    (tempInsn.ii == 00500000))    /* ELFUN */
-                    {
-                        padToLeft();
-                        prevOpcode = 1;
-                    };
-                continue; // exit iter
-            }
-            if (curInsn.ii >= 3*macro) {
-                curInsn.ii = curInsn.ii - (3*macro);
-                if (curInsn.ii >= 4096) {
-                    cond = true;
-                    curInsn.ii = curInsn.ii - 4096;
-                } else {
-                  cond = false;
-                }
-                i = BOOLPAIR + cond;
-                tempInsn.ii = cond ? -1 : 1;
-                if (curInsn.ii == 0) {
-                    padToLeft();
-                    form1Insn(InsnTemp[UZA] + moduleOffset + 1);
-                } else if (not (objHalfIdx & 1)) {
-                    form1Insn(InsnTemp[UTC]);
-                }
-                form1Insn(InsnTemp[UTC] + getValueOrAllocSymtab(tempInsn.ii));
-                if (curInsn.ii) {
-                    if (not F3413())
-                        error(211);
-                    fixup(0, lab->code);
-                }
-                form1Insn(KXTA + i);
-                continue;
-            }; /* 4230 */
-            if (curInsn.ii >= 2*macro) {
-                lab = reinterpret_cast<OneInsn*>(ptr(curInsn.ii - (2*macro)));
-                fixup(0, lab->code);
-                lab->offset = moduleOffset;
+        } else { /* 4003 */
+            if (has(tempInsn.ii, 28)) {
+                addInsnToBuf(getValueOrAllocSymtab(curInsn.ii)+tempInsn.ii);
             } else {
-                curInsn.ii = curInsn.ii - macro;
-                curVal.ii = curInsn.ii & (Bits(0, 1, 3) | BitRange(28,32));
-                jumpType = curVal.ii;
-                curVal.ii = (Bits(0, 1, 3) | BitRange(33,47)) & curInsn.ii;
-                lab = reinterpret_cast<OneInsn*>(ptr(curVal.ii));
-                formJump(lab->code);
-                jumpType = InsnTemp[UJ];
-                continue;
+                curVal.ii = curInsn.ii & 077777;
+                if (curVal.ii < 2048)
+                    addInsnToBuf(tempInsn.ii + curInsn.ii);
+                else
+                    if ((curVal.ii >= 28672) or (curVal.ii < 4096)) {
+                        addInsnToBuf(
+                            allocSymtab((curVal.ii | 040000000) & halfWord)
+                            + tempInsn.ii - 28672);
+                    } else {
+                        add2InsnsToBuf(getValueOrAllocSymtab(curVal.ii)
+                                       + InsnTemp[UTC], tempInsn.ii);
+                    }
             }
-          exit_iter:;
-        } /* loop */
-
-        insnList = NULL;
-        while (labels) {
-            if (labels->offset == 0) {
-                jumpTarget = labels->code;
-                return;
-            } else
-                labels = labels->next;
         }
-        liveRegs = liveRegs & ~ usedRegs;
+        if (noElide and (insnBufIdx != bufMark))
+            insnBuf[insnBufIdx-1].ii = insnBuf[insnBufIdx-1].ii | insnNoElide;
+    }; /* 4037 */
+    insnBufIdx = insnBufIdx-1;
+
+    for (bufPos = insnBufIdx; bufPos >= 1; --bufPos) {
+        curInsn = insnBuf[bufPos];
+        if ((curInsn.ii == InsnTemp[NTR]) or
+            (curInsn.ii == KNTR+7)) {
+            dest = bufPos - 1;
+            cond = false;
+            while (dest >= 1) {
+                tempInsn.ii = insnBuf[dest].ii & BitRange(28,32);
+                if ((tempInsn.ii != KUTC) and (tempInsn.ii != KWTC))
+                    break;
+                dest = dest-1;
+            };
+
+            dest = dest + 1;
+            if (dest != bufPos) {
+                for (i = bufPos-1;  i >= dest; --i) {
+                    insnBuf[i+1] = insnBuf[i];
+                }
+            }
+            insnBuf[dest] = curInsn;
+        } /* 4103 */
     }
-}; /* genOneOp */
+    for (bufPos = 1; bufPos <= insnBufIdx; ++bufPos)
+        processInsn(bufPos);
+
+    insnList = NULL;
+    while (labels) {
+        if (labels->offset == 0) {
+            jumpTarget = labels->code;
+            return;
+        } else
+            labels = labels->next;
+    }
+    liveRegs = liveRegs & ~ usedRegs;
+} /* genOneOp */
 
 void addToInsnList(int64_t insn)
 {
