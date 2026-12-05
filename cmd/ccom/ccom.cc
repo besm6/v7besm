@@ -1112,7 +1112,7 @@ numberFormat numFormat;
 SetOfSYs   bigSkipSet, statEndSys, blockBegSys, statBegSys,
            skipToSet, lvalOpSet;
 
-bool   bool48z, forValue;
+bool   needsFrame, forValue;
 
 int64_t jumpType, jumpTarget;
 
@@ -1177,7 +1177,7 @@ bool atEOL,
     checkTypes,
     isDefined, readNext,
     errors,
-    bool110z;
+    bailOut;
 
 int verbose;
 
@@ -1188,7 +1188,7 @@ IdentRecPtr outputFile,
 
 ExtFileRec * externFileList;
 
-TPtr typ121z;
+TPtr fieldOwner;
 TPtr voidType, voidPtr;
 // Expression-operator table, filled in the initialize section
 // (opPrec = precNone:48 ...).
@@ -1520,15 +1520,15 @@ void defExtern()
 }
 
 struct programme {
-    programme(int64_t & l2arg1z, IdentRecPtr l2idr2z_, bool bodyBlock_ = false);
+    programme(int64_t & argRetSizePtr, IdentRecPtr l2idr2z_, bool bodyBlock_ = false);
 
     IdentRecPtr procName;
-    IdentRecPtr preDefHead, typelist, scopeBound, l2var4z, curIdRec, workidr;
+    IdentRecPtr preDefHead, typelist, scopeBound, curIdRec, workidr;
     IdentRecPtr retRec;     // where a wide result goes, or NULL
-    bool isPredefined, l2bool8z, inTypeDef, externDecl;
+    bool isPredefined, declFlag, inTypeDef, externDecl;
     bool done, retSeen, hadParens, typedefPending;
-    int64_t l2var12z;
-    TPtr l2typ13z, l2typ14z, typedRetType, ceTyp;
+    int64_t errName;
+    TPtr specType, standIn, typedRetType, ceTyp;
     Word ceVal;
     SetOfSYs bodyStatSys;
     StrLabel * strLabList;
@@ -1543,7 +1543,7 @@ struct programme {
     TPtr itemtype;
     Word itemvalue;
 
-    int64_t l2int18z, ii, localSize, sizeCount, jj;
+    int64_t formalWords, ii, localSize, sizeCount, jj;
     /* Shared by formOperator and genFullExpr, which are siblings here so that
        the twelve routines inside genFullExpr stay at nesting 4.  They belong to
        whichever programme is running: formOperator is never re-entered, so one
@@ -1624,14 +1624,14 @@ std::string Word::pt() const
 
 // File scope (not nested in initTables): the predefined type names are
 // registered as TYPESY keywords by initScalars, once their types exist.
-void regResWord(int64_t l4arg1z) {
+void regResWord(int64_t keyword) {
     KeyWord * kw;
-    Word l4var2z;
-    curVal.ii = l4arg1z;
+    Word kwText;
+    curVal.ii = keyword;
     curVal.ii = bucketOf(curVal.ii);
-    l4var2z.ii = l4arg1z;
+    kwText.ii = keyword;
     kw = new KeyWord;
-    kw->w = l4var2z;
+    kw->w = kwText;
     kw->sym = SY;
     if (SY == TYPESY)
         kw->typ = symType;
@@ -2120,18 +2120,18 @@ int64_t allocExtSymbol(int64_t newSym)
     return pos;
 }
 
-int64_t getHelperProc(int64_t l3arg1z)
+int64_t getHelperProc(int64_t helper)
 {
     /* The external symbol allocated for each helper, remembered so that a
        helper named twice costs one symbol.  Nothing else reads it, and it has
        to survive the call, so it is this routine's own static; zero-initialised
        is what work.p2c's '0:30' fill says. */
     static int64_t helperMap[HELPERS];
-    if (helperMap[l3arg1z] == 0)  {
-        curVal.ii = helperNames[l3arg1z];
-        helperMap[l3arg1z] = allocExtSymbol(extSymMask);
+    if (helperMap[helper] == 0)  {
+        curVal.ii = helperNames[helper];
+        helperMap[helper] = allocExtSymbol(extSymMask);
     };
-    return helperMap[l3arg1z] + (KVJM+I13);
+    return helperMap[helper] + (KVJM+I13);
 }
 
 // Begin a run of words in the pool that has addresses; answer where it is.
@@ -2459,16 +2459,13 @@ struct inSymbol {
     unsigned char localBuf[137];
     int64_t tokenLen, tokenIdx;
     bool expSign;
-    IdentRecPtr l3var135z;
     Real expMultiple, expValue;
     char curChar;
     int64_t numstr[18];   // indexed 1..17
     int64_t expLiteral;
     int64_t expMagnitude;
     int64_t charBits, charMask, charsPerWord, fillByte;
-    int64_t l3int162z;
     int64_t chord;
-    int64_t l3var164z;
     inSymbol();
 };
 
@@ -2644,7 +2641,7 @@ L2:                 hashTravPtr = symHash[bucket];
                     hashTravPtr = fieldHash[bucket];
                     while (hashTravPtr) {
                         if ((hashTravPtr->id == curIdent) and
-                            (typ121z == hashTravPtr->uptype()))
+                            (fieldOwner == hashTravPtr->uptype()))
                             goto exitLexer;
                         hashTravPtr = hashTravPtr->next();
                     }
@@ -3022,7 +3019,7 @@ void skipToEnd()
 void error(int64_t errNo)
 {
     errors = true;
-    bool110z = true;
+    bailOut = true;
     if (((linePos != prevErrPos) and (9 >= errsInLine))
         or (errNo == 52)) {
         totalErrors = totalErrors + 1;
@@ -3201,18 +3198,18 @@ bool isIntTyp(TPtr t)
 void parseLiteral(TPtr & litType, Word & litValue,
     bool allowSign)
 {
-    Operator l3var1z;
+    Operator sign;
     litValue = curToken;
     if (STRINGSY < SY) {
         if (allowSign and (charClass == PLUSOP || charClass == MINUSOP))  {
-            l3var1z = charClass;
+            sign = charClass;
             inSymbol();
             parseLiteral(litType, litValue, false);
             if (not isIntTyp(litType)) {
                 error(62); /* errIntegerNeeded */
                 litType = IntegerType;
                 litValue.ii = 1;
-            } else if (l3var1z == MINUSOP) {
+            } else if (sign == MINUSOP) {
                 litValue.ii = -litValue.ii;
             }
         } else {
@@ -3260,36 +3257,36 @@ L99:        litType.setRep(NULL);
         } /* case */
 } /* parseLiteral */
 
-void hash(IdentRecPtr & l3arg1z, IdentRecPtr l3arg2z)
+void hash(IdentRecPtr & list, IdentRecPtr rec)
 {
-    bool l3var1z;
-    int64_t l3var2z = 0;
-    IdentRecPtr l3var3z, l3var4z;
-    if (l3arg1z == NULL) {
-        l3var2z = bucketOf(l3arg2z->id);
-        l3var1z = true;
-        l3arg1z = symHash[l3var2z];
+    bool inTable;
+    int64_t bkt = 0;
+    IdentRecPtr cur, prev;
+    if (list == NULL) {
+        bkt = bucketOf(rec->id);
+        inTable = true;
+        list = symHash[bkt];
     } else {
-        l3var1z = false;
+        inTable = false;
     }
-    if (l3arg1z == l3arg2z) {
-        if (l3var1z) {
-            symHash[l3var2z] =
-                symHash[l3var2z]->next();
+    if (list == rec) {
+        if (inTable) {
+            symHash[bkt] =
+                symHash[bkt]->next();
         } else {
-            l3arg1z = l3arg2z->next();
+            list = rec->next();
         };
     } else {
-        l3var3z = l3arg1z;
-        while (l3var3z != l3arg2z) {
-            l3var4z = l3var3z;
-            if (l3var3z) {
-                l3var3z = l3var3z->next();
+        cur = list;
+        while (cur != rec) {
+            prev = cur;
+            if (cur) {
+                cur = cur->next();
             } else {
                 return;
             }
         };
-        l3var4z->pck.nidx = l3arg2z->pck.nidx;
+        prev->pck.nidx = rec->pck.nidx;
     }
 } /* hash */
 
@@ -3400,13 +3397,13 @@ L1:     return true;
 // what the caller must reserve and what the callee unwinds.
 int64_t argWords(SigPtr it)
 {
-    int64_t l3var1z;
-    l3var1z = 0;
+    int64_t i;
+    i = 0;
     while (it) {
-        l3var1z = l3var1z + typeSize(it->ptyp);
+        i = i + typeSize(it->ptyp);
         it = it->next;
     }
-    return l3var1z;
+    return i;
 } /* argWords */
 
 // The routine type proper: a result type and a parameter signature.  Setting
@@ -3451,31 +3448,29 @@ SigPtr mkEllipsisSig(int64_t offset)
 
 struct formOperator {
     static std::vector<formOperator*> super;
-    formOperator(OpGen l3arg1z);
+    formOperator(OpGen what);
     ~formOperator() { super.pop_back(); }
 
-    int64_t l3int2z;
+    int64_t pinReg;
     ExprPtr helpExpr;
     bool direction;
     bool noTarget;
-    Word l3var10z, l3var11z;
+    Word spareRegs, pinBit;
 };
 std::vector<formOperator*> formOperator::super;
 
 struct genOneOp {
     int64_t insnBufIdx;
-    int64_t l4var2z, l4var3z, l4var4z;
-    Word l4var5z;
-    OneInsnPtr l4inl6z, l4inl7z, l4inl8z;
-    int64_t l4var9z;
+    int64_t i, dest, bufPos;
+    OneInsnPtr labels, lab, firstLab;
     Word insnBuf[201]; // array [1..200] of Word;
     Word curInsn;
     Word tempInsn;
-    OneInsnPtr l4oi212z;
-    bool l4var213z;
+    OneInsnPtr elt;
+    bool cond;
 
     void P3363() {
-        if (l4var213z)
+        if (cond)
             form1Insn(InsnTemp[XTA]);
         else
             form1Insn(KXTA+E1);
@@ -3494,16 +3489,16 @@ struct genOneOp {
 
     bool F3413() {
         bool ret;
-        l4inl7z = l4inl6z;
-        while (l4inl7z) {
-            if (l4inl7z->mode == curInsn.ii) {
+        lab = labels;
+        while (lab) {
+            if (lab->mode == curInsn.ii) {
                 ret = true;
-                while (l4inl7z->code == macro) {
-                    l4inl7z = reinterpret_cast<OneInsn*>(ptr(l4inl7z->offset));
+                while (lab->code == macro) {
+                    lab = reinterpret_cast<OneInsn*>(ptr(lab->offset));
                 }
                 return ret;
             } else {
-                l4inl7z = l4inl7z->next;
+                lab = lab->next;
             }
         }
         return false;
@@ -3511,14 +3506,14 @@ struct genOneOp {
 
     void addJumpInsn(int64_t opcode) {
         if (not F3413()) {
-            l4inl7z = new OneInsn;
-            l4inl7z->next = l4inl6z;
-            l4inl7z->mode = curInsn.ii;
-            l4inl7z->code = 0;
-            l4inl7z->offset = 0;
-            l4inl6z = l4inl7z;
+            lab = new OneInsn;
+            lab->next = labels;
+            lab->mode = curInsn.ii;
+            lab->code = 0;
+            lab->offset = 0;
+            labels = lab;
         };
-        addInsnToBuf(macro + opcode + ord(l4inl7z));
+        addInsnToBuf(macro + opcode + ord(lab));
     }; /* addJumpInsn */
 
     genOneOp() {
@@ -3527,22 +3522,21 @@ struct genOneOp {
         if (insnList == NULL)
             return;
         usedRegs = usedRegs | insnList->regsused;
-        l4oi212z = insnList->head;
-        l4var9z = KNTR+7;
+        elt = insnList->head;
         insnBufIdx = 1;
-        if (l4oi212z == NULL)
+        if (elt == NULL)
             return;
-        l4inl6z = NULL;
+        labels = NULL;
 
-        while (l4oi212z) {
-            tempInsn.ii = l4oi212z->code;
-            l4var4z = tempInsn.ii -  macro;
-            curInsn.ii = l4oi212z->offset;
+        while (elt) {
+            tempInsn.ii = elt->code;
+            bufPos = tempInsn.ii -  macro;
+            curInsn.ii = elt->offset;
             // Read before the node is stepped past, applied after its
             // instruction is buffered.
-            noElide = (l4oi212z->mode & mdNoElide) != 0;
+            noElide = (elt->mode & mdNoElide) != 0;
             bufMark = insnBufIdx;
-            switch (l4oi212z->mode & 7) {
+            switch (elt->mode & 7) {
             case 0: break;
             case 1: if (arithMode != 1) {
                     addInsnToBuf(KNTR+7);
@@ -3559,9 +3553,9 @@ struct genOneOp {
                 arithMode = 2;
                 break;
             }; /* case */
-            l4oi212z = l4oi212z->next;
-            if (l4var4z >= 0) {
-                switch (l4var4z) {
+            elt = elt->next;
+            if (bufPos >= 0) {
+                switch (bufPos) {
                 case 21:
                     goto L3556;
                 case 0:
@@ -3577,20 +3571,20 @@ struct genOneOp {
                       curInsn.ii = tempInsn.ii;
 L3556:
                       if (F3413())
-                          addInsnToBuf(2*macro+ord(l4inl7z));
+                          addInsnToBuf(2*macro+ord(lab));
                       else
                           error(206);
                 } break;
                 case 3: {
                       tempInsn.ii = curInsn.ii % 4096;
                       curInsn.ii = curInsn.ii / 4096;
-                      l4var213z =  F3413();
-                      l4inl8z = l4inl7z;
+                      cond =  F3413();
+                      firstLab = lab;
                       curInsn.ii = tempInsn.ii;
-                      l4var213z = l4var213z && F3413();
-                      if (l4var213z) {
-                          l4inl7z->code = macro;
-                          l4inl7z->offset = ord(l4inl8z);
+                      cond = cond && F3413();
+                      if (cond) {
+                          lab->code = macro;
+                          lab->offset = ord(firstLab);
                       }
                       else
                           error(207);
@@ -3606,10 +3600,10 @@ L3556:
                 } break;
                 case 5:
                     /*blk*/ {
-                    if (l4oi212z) {
-                        tempInsn.ii = l4oi212z->code;
+                    if (elt) {
+                        tempInsn.ii = elt->code;
                         if ((tempInsn.ii & (BitRange(21,23)|BitRange(28,35))) == Bits(32)) {
-                            l4oi212z->code =
+                            elt->code =
                                 tempInsn.ii - InsnTemp[XTA] + InsnTemp[XTS];
                             break; // exit blk
                         }
@@ -3682,53 +3676,53 @@ L3556:
         }; /* 4037 */
         insnBufIdx = insnBufIdx-1;
 
-        for (l4var4z = insnBufIdx; l4var4z >= 1; --l4var4z) {
-            curInsn = insnBuf[l4var4z];
+        for (bufPos = insnBufIdx; bufPos >= 1; --bufPos) {
+            curInsn = insnBuf[bufPos];
             if ((curInsn.ii == InsnTemp[NTR]) or
                 (curInsn.ii == KNTR+7)) {
-                l4var3z = l4var4z - 1;
-                l4var213z = false;
-                while (l4var3z >= 1) {
-                    tempInsn.ii = insnBuf[l4var3z].ii & BitRange(28,32);
+                dest = bufPos - 1;
+                cond = false;
+                while (dest >= 1) {
+                    tempInsn.ii = insnBuf[dest].ii & BitRange(28,32);
                     if ((tempInsn.ii != KUTC) and (tempInsn.ii != KWTC))
                         break;
-                    l4var3z = l4var3z-1;
+                    dest = dest-1;
                 };
 
-                l4var3z = l4var3z + 1;
-                if (l4var3z != l4var4z) {
-                    for (l4var2z = l4var4z-1;  l4var2z >= l4var3z; --l4var2z) {
-                        insnBuf[l4var2z+1] = insnBuf[l4var2z];
+                dest = dest + 1;
+                if (dest != bufPos) {
+                    for (i = bufPos-1;  i >= dest; --i) {
+                        insnBuf[i+1] = insnBuf[i];
                     }
                 }
-                insnBuf[l4var3z] = curInsn;
+                insnBuf[dest] = curInsn;
             } /* 4103 */
         }
-        for (l4var4z = 1; l4var4z <= insnBufIdx; ++l4var4z)
+        for (bufPos = 1; bufPos <= insnBufIdx; ++bufPos)
             /*iter*/  {
-            curInsn = insnBuf[l4var4z];
+            curInsn = insnBuf[bufPos];
             noElide = (curInsn.ii & insnNoElide) != 0;
             curInsn.ii = curInsn.ii & ~insnNoElide;
             tempInsn.ii = curInsn.ii & (Bits(0, 1, 3) | BitRange(23,32));
             if (tempInsn.ii == KATX+SP) {
-                l4var2z = l4var4z + 1;
-                while (insnBufIdx + 1 != l4var2z) {
-                    curVal.ii = insnBuf[l4var2z].ii & (Bits(0, 1, 3, 23) | BitRange(28,35));
+                i = bufPos + 1;
+                while (insnBufIdx + 1 != i) {
+                    curVal.ii = insnBuf[i].ii & (Bits(0, 1, 3, 23) | BitRange(28,35));
                     tempInsn.ii = curVal.ii & (Bits(0, 1, 3, 23) | BitRange(28,32));
                     if (curVal.ii == InsnTemp[XTA]) {
-                        insnBuf[l4var2z].ii =
-                            insnBuf[l4var2z].ii ^ Bits(32, 34, 35);
+                        insnBuf[i].ii =
+                            insnBuf[i].ii ^ Bits(32, 34, 35);
                         goto exit_iter;
                     } else if (curVal.ii == InsnTemp[ITA]) {
-                        insnBuf[l4var2z].ii = insnBuf[l4var2z].ii | Bits(35);
+                        insnBuf[i].ii = insnBuf[i].ii | Bits(35);
                         goto exit_iter;
                     } else if ((curVal.ii == InsnTemp[NTR]) or
                                (tempInsn.ii == InsnTemp[UTC]) or
                                (tempInsn.ii == InsnTemp[WTC]) or
                                (tempInsn.ii == InsnTemp[VTM]))
-                        l4var2z = l4var2z + 1;
+                        i = i + 1;
                     else
-                        l4var2z = insnBufIdx + 1;
+                        i = insnBufIdx + 1;
                 }
             } /* 4150 */
             if (curInsn.ii == InsnTemp[UTC])
@@ -3747,13 +3741,13 @@ L3556:
             if (curInsn.ii >= 3*macro) {
                 curInsn.ii = curInsn.ii - (3*macro);
                 if (curInsn.ii >= 4096) {
-                    l4var213z = true;
+                    cond = true;
                     curInsn.ii = curInsn.ii - 4096;
                 } else {
-                  l4var213z = false;
+                  cond = false;
                 }
-                l4var2z = BOOLPAIR + l4var213z;
-                tempInsn.ii = l4var213z ? -1 : 1;
+                i = BOOLPAIR + cond;
+                tempInsn.ii = cond ? -1 : 1;
                 if (curInsn.ii == 0) {
                     padToLeft();
                     form1Insn(InsnTemp[UZA] + moduleOffset + 1);
@@ -3764,22 +3758,22 @@ L3556:
                 if (curInsn.ii) {
                     if (not F3413())
                         error(211);
-                    fixup(0, l4inl7z->code);
+                    fixup(0, lab->code);
                 }
-                form1Insn(KXTA + l4var2z);
+                form1Insn(KXTA + i);
                 continue;
             }; /* 4230 */
             if (curInsn.ii >= 2*macro) {
-                l4inl7z = reinterpret_cast<OneInsn*>(ptr(curInsn.ii - (2*macro)));
-                fixup(0, l4inl7z->code);
-                l4inl7z->offset = moduleOffset;
+                lab = reinterpret_cast<OneInsn*>(ptr(curInsn.ii - (2*macro)));
+                fixup(0, lab->code);
+                lab->offset = moduleOffset;
             } else {
                 curInsn.ii = curInsn.ii - macro;
                 curVal.ii = curInsn.ii & (Bits(0, 1, 3) | BitRange(28,32));
                 jumpType = curVal.ii;
                 curVal.ii = (Bits(0, 1, 3) | BitRange(33,47)) & curInsn.ii;
-                l4inl7z = reinterpret_cast<OneInsn*>(ptr(curVal.ii));
-                formJump(l4inl7z->code);
+                lab = reinterpret_cast<OneInsn*>(ptr(curVal.ii));
+                formJump(lab->code);
                 jumpType = InsnTemp[UJ];
                 continue;
             }
@@ -3787,12 +3781,12 @@ L3556:
         } /* loop */
 
         insnList = NULL;
-        while (l4inl6z) {
-            if (l4inl6z->offset == 0) {
-                jumpTarget = l4inl6z->code;
+        while (labels) {
+            if (labels->offset == 0) {
+                jumpTarget = labels->code;
                 return;
             } else
-                l4inl6z = l4inl6z->next;
+                labels = labels->next;
         }
         liveRegs = liveRegs & ~ usedRegs;
     }
@@ -3812,10 +3806,10 @@ void addToInsnList(int64_t insn)
     insnList->tail = elt;
 }
 
-void addInsnAndOffset(int64_t insn, int64_t l4arg2z)
+void addInsnAndOffset(int64_t insn, int64_t insnOff)
 {
     addToInsnList(insn);
-    insnList->tail->offset = l4arg2z;
+    insnList->tail->offset = insnOff;
 }
 
 void prependToInsnList(int64_t insn)
@@ -3839,13 +3833,13 @@ void prependToInsnList(int64_t insn)
 // the whole word.
 void genSliceExtract()
 {
-    Kind l4var5z;
+    Kind valKind;
     bool isSimple;
     int64_t sh, wd, ends;
 
-    l4var5z = (Kind)(insnList->typ.p.pk);
-    isSimple = l4var5z < kindArray or
-               (l4var5z == kindStruct and insnList->typ.rep()->lsbord);
+    valKind = (Kind)(insnList->typ.p.pk);
+    isSimple = valKind < kindArray or
+               (valKind == kindStruct and insnList->typ.rep()->lsbord);
     sh = insnList->shift;
     wd = insnList->width;
     ends = sh + wd;
@@ -3874,10 +3868,10 @@ void genSliceExtract()
 
 void prepLoad()
 {
-    int64_t helper, l4int2z, l4int3z;
+    int64_t helper, baseReg, disp;
     TPtr valueType;
-    Kind l4var5z;
-    state l4st6z;
+    Kind valKind;
+    state storage;
     bool isSimple;
 
     valueType = insnList->typ;
@@ -3894,36 +3888,36 @@ void prepLoad()
         } break;
         case ilLVAL: {
             helper = insnList->addrmd;
-            l4int2z = insnList->payload.ii;
-            l4int3z = insnList->disp;
+            baseReg = insnList->payload.ii;
+            disp = insnList->disp;
             if (15 < helper) {
                 /* empty */
             } else if (helper == 15) {
                 addToInsnList(macro + mcACC2ADDR);
             } else {
                 helper = indexreg[insnList->addrmd];
-                if ((l4int2z == 0) and (insnList->st == stWORD)) {
+                if ((baseReg == 0) and (insnList->st == stWORD)) {
                     addInsnAndOffset(helper + curInsnTemplate,
-                                     l4int3z);
+                                     disp);
                     break;
                 } else {
                     addToInsnList(helper + InsnTemp[UTC]);
                 }
             }
-            l4st6z = insnList->st;
-            if (l4st6z == stWORD) {
-                addInsnAndOffset(l4int2z + curInsnTemplate, l4int3z);
-            } else if (l4st6z == stSLICE) {
-                if ((l4int3z != l4int2z) or
+            storage = insnList->st;
+            if (storage == stWORD) {
+                addInsnAndOffset(baseReg + curInsnTemplate, disp);
+            } else if (storage == stSLICE) {
+                if ((disp != baseReg) or
                     (helper != 15) or
-                    (l4int2z))
-                    addInsnAndOffset(l4int2z + InsnTemp[XTA],
-                                     l4int3z);
+                    (baseReg))
+                    addInsnAndOffset(baseReg + InsnTemp[XTA],
+                                     disp);
                 genSliceExtract();
             } else {
-                l4var5z = (Kind)(valueType.p.pk);
-                if (l4var5z < kindArray or
-                    (l4var5z == kindStruct and valueType.rep()->lsbord)) {
+                valKind = (Kind)(valueType.p.pk);
+                if (valKind < kindArray or
+                    (valKind == kindStruct and valueType.rep()->lsbord)) {
                     isSimple = true;
                 } else {
                     isSimple = false;
@@ -3962,21 +3956,21 @@ void push()
 }
 
 struct setAddrTo {
-    Word l4var1z;
-    int64_t l4int2z, opCode, l4var4z, l4var5z,
-        l4var6z, regField;
+    Word symVal;
+    int64_t addrMode, opCode, baseReg, symSeg,
+        addrOff, regField;
 
     void getOffset() {
-        l4var1z.ii = insnList->disp;
-        l4var1z.ii = l4var1z.ii & 077777;
-        l4var6z = l4var1z.ii;
+        symVal.ii = insnList->disp;
+        symVal.ii = symVal.ii & 077777;
+        addrOff = symVal.ii;
     }; /* getOffset */
 
     setAddrTo(int64_t reg) {
-        l4int2z = insnList->addrmd;
+        addrMode = insnList->addrmd;
         opCode = InsnTemp[VTM];
         regField = indexreg[reg];
-        l4var4z = insnList->payload.ii;
+        baseReg = insnList->payload.ii;
         insnList->regsused = insnList->regsused | Bits(reg);
         if (insnList->ilm == ilCONST) {
             curVal = insnList->payload;
@@ -3987,43 +3981,43 @@ struct setAddrTo {
                 backToText();
                 curVal.ii = where;
             }
-            l4var6z = curVal.ii;
-            l4var5z = 074001;
+            addrOff = curVal.ii;
+            symSeg = 074001;
             goto L4654;
-        } else if (l4int2z == 18) {
+        } else if (addrMode == 18) {
 L4650:      getOffset();
-            if (l4var4z == indexreg[1]) {
-                l4var5z = 074003;
+            if (baseReg == indexreg[1]) {
+                symSeg = 074003;
 L4654:
-                l4var1z.ii = macro * l4var5z + l4var6z;
-                l4var6z = allocSymtab(l4var1z.ii & 0777777777777L);
-                addToInsnList(regField + opCode + l4var6z);
-            } else if (l4var4z) {
-                addInsnAndOffset(l4var4z + InsnTemp[UTC], l4var6z);
+                symVal.ii = macro * symSeg + addrOff;
+                addrOff = allocSymtab(symVal.ii & 0777777777777L);
+                addToInsnList(regField + opCode + addrOff);
+            } else if (baseReg) {
+                addInsnAndOffset(baseReg + InsnTemp[UTC], addrOff);
                 addToInsnList(regField + opCode);
             } else {
-                addInsnAndOffset(regField + opCode, l4var6z);
+                addInsnAndOffset(regField + opCode, addrOff);
             }
-        } else if (l4int2z == 17) {
+        } else if (addrMode == 17) {
             getOffset();
-            l4var4z = insnList->disp;
-            l4var5z = insnList->tail->code - InsnTemp[UTC];
-            if (l4var4z) {
-                l4var1z.ii = macro * l4var5z + l4var4z;
-                l4var5z = allocSymtab(l4var1z.ii & 0777777777777L);
+            baseReg = insnList->disp;
+            symSeg = insnList->tail->code - InsnTemp[UTC];
+            if (baseReg) {
+                symVal.ii = macro * symSeg + baseReg;
+                symSeg = allocSymtab(symVal.ii & 0777777777777L);
             }
-            insnList->tail->code = regField + l4var5z + opCode;
-        } else if (l4int2z == 16) {
+            insnList->tail->code = regField + symSeg + opCode;
+        } else if (addrMode == 16) {
             getOffset();
-            if (l4var4z)
-                addToInsnList(l4var4z + InsnTemp[UTC]);
-            addInsnAndOffset(regField + opCode, l4var6z);
-        } else if (l4int2z == 15) {
+            if (baseReg)
+                addToInsnList(baseReg + InsnTemp[UTC]);
+            addInsnAndOffset(regField + opCode, addrOff);
+        } else if (addrMode == 15) {
             addToInsnList(InsnTemp[ATI] + reg);
             opCode = InsnTemp[UTM];
             goto L4650;
         } else {
-            addToInsnList(indexreg[l4int2z] + InsnTemp[UTC]);
+            addToInsnList(indexreg[addrMode] + InsnTemp[UTC]);
             goto L4650;
         }
         insnList->ilm = ilLVAL;
@@ -4035,25 +4029,25 @@ L4654:
 
 void prepStore()
 {
-    int64_t l4int1z, l4int2z, l4int3z;
-    bool l4bool4z, l4bool5z;
-    state l4st6z;
-    Kind l4var7z;
+    int64_t addrMode, shift, topBit;
+    bool accUsed, simpleTyp;
+    state storage;
+    Kind valKind;
 
-    l4int1z = insnList->addrmd;
-    if (15 < l4int1z) {
+    addrMode = insnList->addrmd;
+    if (15 < addrMode) {
         /* nothing? */
-    } else if (l4int1z == 15)  {
+    } else if (addrMode == 15)  {
         addToInsnList(macro + mcACC2ADDR);
     } else {
-        addToInsnList(indexreg[l4int1z] + InsnTemp[UTC]);
+        addToInsnList(indexreg[addrMode] + InsnTemp[UTC]);
     }
-    l4bool4z = has(insnList->regsused, 0);
-    l4st6z = insnList->st;
-    if ((l4st6z != stWORD) or l4bool4z)
+    accUsed = has(insnList->regsused, 0);
+    storage = insnList->st;
+    if ((storage != stWORD) or accUsed)
         prependToInsnList(macro + mcPUSH);
-    if (l4st6z == stWORD) {
-        if (l4bool4z)  {
+    if (storage == stWORD) {
+        if (accUsed)  {
             addInsnAndOffset(insnList->payload.ii + InsnTemp[UTC],
                              insnList->disp);
             addToInsnList(macro+mcPOP2ADDR);
@@ -4061,32 +4055,32 @@ void prepStore()
             addInsnAndOffset(insnList->payload.ii, insnList->disp);
         }
     } else {
-        l4var7z = (Kind)(insnList->typ.p.pk);
-        l4int1z = typeBits(insnList->typ);
-        l4bool5z = (l4var7z < kindArray) or
-            ((l4var7z == kindStruct) and insnList->typ.rep()->lsbord);
-        if (l4st6z == stSLICE) {
-            l4int2z = insnList->shift;
-            l4int3z = l4int2z + insnList->width;
-            if (l4bool5z)  {
-                if (l4int2z)
-                    prependToInsnList(ASN64 - l4int2z);
+        valKind = (Kind)(insnList->typ.p.pk);
+        addrMode = typeBits(insnList->typ);
+        simpleTyp = (valKind < kindArray) or
+            ((valKind == kindStruct) and insnList->typ.rep()->lsbord);
+        if (storage == stSLICE) {
+            shift = insnList->shift;
+            topBit = shift + insnList->width;
+            if (simpleTyp)  {
+                if (shift)
+                    prependToInsnList(ASN64 - shift);
             } else {
-                if (l4int3z != 48)
-                    prependToInsnList(ASN64 + 48 - l4int3z);
+                if (topBit != 48)
+                    prependToInsnList(ASN64 + 48 - topBit);
             }
             addInsnAndOffset(InsnTemp[UTC] + insnList->payload.ii,
                              insnList->disp);
-            // binary negation of [(48-l4int3z)..(47 -l4int2z)]
-            curVal.ii = shl48(MASK48, l4int3z) | (MASK48 >> (48 - l4int2z));
+            // binary negation of [(48-topBit)..(47 -shift)]
+            curVal.ii = shl48(MASK48, topBit) | (MASK48 >> (48 - shift));
             addInsnAndOffset(macro+mcPCKSTORE, getFCSToffset());
         } else {
-            if (not l4bool5z) {
-                l4int2z = (insnList->width - l4int1z);
-                if (l4int2z)
-                    prependToInsnList(ASN64 - l4int2z);
+            if (not simpleTyp) {
+                shift = (insnList->width - addrMode);
+                if (shift)
+                    prependToInsnList(ASN64 - shift);
                 prependToInsnList(InsnTemp[YTA]);
-                prependToInsnList(ASN64 - l4int1z);
+                prependToInsnList(ASN64 - addrMode);
             }
             addToInsnList(getHelperProc(insnList->shift ?
                               42 /* "C/STB" */ : 22 /* "C/STAR" */));
@@ -4121,7 +4115,7 @@ void startLVal()
 
 void genDeref()
 {
-    Word l5var1z, l5var2z;
+    Word addrMode, disp;
 
     /* The optimised path manipulates addrmd/disp/payload, which only carry
        meaning for ilLVAL operands; for ilRVAL fall through to mcACC2ADDR. */
@@ -4129,23 +4123,23 @@ void genDeref()
             (insnList->st == stWORD) or
             (insnList->st == stSLICE and
              insnList->shift == 0))) {
-        l5var1z.ii = insnList->addrmd;
-        l5var2z.ii = insnList->disp;
-        if (l5var1z.ii == 18 or l5var1z.ii == 16) {
-L5220:          addInsnAndOffset((insnList->payload.ii + InsnTemp[WTC]), l5var2z.ii);
+        addrMode.ii = insnList->addrmd;
+        disp.ii = insnList->disp;
+        if (addrMode.ii == 18 or addrMode.ii == 16) {
+L5220:          addInsnAndOffset((insnList->payload.ii + InsnTemp[WTC]), disp.ii);
         } else {
-            if (l5var1z.ii == 17) {
-                if (l5var2z.ii == 0) {
+            if (addrMode.ii == 17) {
+                if (disp.ii == 0) {
                     insnList->tail->code = insnList->tail->code +
                         InsnTemp[XTA];
                 } else
                     goto L5220;
-            } else if (l5var1z.ii == 15) {
+            } else if (addrMode.ii == 15) {
                 addToInsnList(macro + mcACC2ADDR);
                 goto L5220;
             } else {
-                addInsnAndOffset((indexreg[l5var1z.ii] + InsnTemp[WTC]),
-                                 l5var2z.ii);
+                addInsnAndOffset((indexreg[addrMode.ii] + InsnTemp[WTC]),
+                                 disp.ii);
             }
         }
     } else {
@@ -4231,7 +4225,7 @@ void prepBoolArg(ExprPtr e)
         addToInsnList(KAEX);
 } /* prepBoolArg */
 
-void dumpEnumNames(TPtr l3arg1z);
+void dumpEnumNames(TPtr enumTyp);
 
 struct genFullExpr {
     static std::vector<genFullExpr*> super;
@@ -4261,42 +4255,42 @@ struct genFullExpr {
     }; /* genHelper */
 
     void prepMultiWord() {
-        bool l5var1z;
-        InsnList * l5var2z;
+        bool uses12;
+        InsnList * first;
 
-        l5var1z = has(otherIns->regsused, 12);
+        uses12 = has(otherIns->regsused, 12);
         setAddrTo(12);
-        if (l5var1z) {
+        if (uses12) {
             addToInsnList(KITA+12);
             addToInsnList(macro + mcPUSH);
         }
-        l5var2z = insnList;
+        first = insnList;
         insnList = otherIns;
         setAddrTo(14);
-        if (l5var1z) {
+        if (uses12) {
             addToInsnList(macro + mcPOP);
             addToInsnList(KATI+12);
         }
-        l5var2z->regsused = insnList->regsused | l5var2z->regsused;
-        l5var2z->tail->next = insnList->head;
-        l5var2z->tail = insnList->tail;
-        insnList = l5var2z;
+        first->regsused = insnList->regsused | first->regsused;
+        first->tail->next = insnList->head;
+        first->tail = insnList->tail;
+        insnList = first;
     }; /* prepMultiWord */
 
     void tryFlip(bool commutes) {
-        int64_t l5var1z;
-        InsnList * l5var2z;
+        int64_t how;
+        InsnList * rhsList;
         InsnList * &saved = programme::super.back()->saved;
         int64_t &nextInsn = programme::super.back()->nextInsn;
 
         if (not has(otherIns->regsused, 0)) {
-            l5var1z = 0;
+            how = 0;
         } else if (not has(insnList->regsused, 0)) {
-            l5var1z = commutes + 1;
+            how = commutes + 1;
         } else {
-            l5var1z = 3;
+            how = 3;
         }
-        switch (l5var1z) {
+        switch (how) {
         case 0: {
 L100:     prepLoad();
           saved = insnList;
@@ -4321,11 +4315,11 @@ L22:        saved = insnList;
         case 3: {
 L33:        prepLoad();
             addToInsnList(indexreg[15] + nextInsn);
-            l5var2z = insnList;
+            rhsList = insnList;
             insnList = otherIns;
             push();
               saved = insnList;
-              insnList = l5var2z;
+              insnList = rhsList;
         } break;
         }; /* case */
         insnList->tail->mode = 0;
@@ -4573,15 +4567,15 @@ ExprPtr stripIdx(ExprPtr idx, int64_t &offset)
 
 void genGetElt()
 {
-    int64_t l5var1z, dimCnt, curDim, l5var4z, l5var5z, l5var6z,
-        l5var7z, l5var8z;
+    int64_t idxReg, dimCnt, curDim, eltIdx, perWord, eltShift,
+        lowBound, eltSize;
     InsnList insnCopy;
-    InsnListPtr copyPtr, l5ins21z;
-    Word l5var22z, l5var23z;
-    bool l5var24z, l5var25z;
-    TPtr l5var26z;
-    ilmode l5ilm28z;
-    ExprPtr l5var29z, idxExpr, baseExpr;
+    InsnListPtr copyPtr, savedList;
+    Word idxRegs, usedSet;
+    bool accBusy, isPacked;
+    TPtr eltTyp;
+    ilmode idxMode;
+    ExprPtr arrExpr, idxExpr, baseExpr;
     InsnListPtr getEltInsns[10];
     int64_t idxOffsets[10];
     ExprPtr & exprToGen = genFullExpr::super.back()->exprToGen;
@@ -4612,51 +4606,51 @@ void genGetElt()
     if (exprToGen->vt.typ.p.pk == kindArray and isCharBased(exprToGen->vt.typ) and
         not charAligned(exprToGen))
         error(206);
-    l5var29z = exprToGen;
-    while (l5var29z->op == GETELT) {
-        idxExpr = stripIdx(l5var29z->expr2, idxOffsets[dimCnt]);
+    arrExpr = exprToGen;
+    while (arrExpr->op == GETELT) {
+        idxExpr = stripIdx(arrExpr->expr2, idxOffsets[dimCnt]);
         (void) genFullExpr(idxExpr);
         getEltInsns[dimCnt] = insnList;
         dimCnt = dimCnt + 1;
-        l5var29z = l5var29z->expr1;
+        arrExpr = arrExpr->expr1;
     }
-    (void) genFullExpr(l5var29z);
-    l5ins21z = insnList;
+    (void) genFullExpr(arrExpr);
+    savedList = insnList;
     insnCopy = *insnList;
     copyPtr = &insnCopy;
-    l5var22z.ii = freeRegs;
+    idxRegs.ii = freeRegs;
     for (curDim = 0; curDim < dimCnt; ++curDim)
-        l5var22z.ii = l5var22z.ii & ~ getEltInsns[curDim]->regsused;
+        idxRegs.ii = idxRegs.ii & ~ getEltInsns[curDim]->regsused;
     for (curDim = dimCnt - 1; curDim >= 0; curDim--) {
-        l5var26z = insnCopy.typ.rep()->base;
-        l5var25z = insnCopy.typ.p.pad != 0;
-        l5var7z = 0;
-        l5var8z = typeSize(l5var26z);
+        eltTyp = insnCopy.typ.rep()->base;
+        isPacked = insnCopy.typ.p.pad != 0;
+        lowBound = 0;
+        eltSize = typeSize(eltTyp);
         insnList = getEltInsns[curDim];
-        l5ilm28z = insnList->ilm;
+        idxMode = insnList->ilm;
         /* A literal index was deliberately not stripped: the declared size
            still governs the compile-time check.  Only a dynamic index uses
            an effective base after its constant terms have been peeled. */
-        if (l5ilm28z != ilCONST)
-            l5var7z -= idxOffsets[curDim];
-        if (not l5var25z)
-            insnCopy.disp = insnCopy.disp - l5var8z * l5var7z;
-        if (l5ilm28z == ilCONST) {
+        if (idxMode != ilCONST)
+            lowBound -= idxOffsets[curDim];
+        if (not isPacked)
+            insnCopy.disp = insnCopy.disp - eltSize * lowBound;
+        if (idxMode == ilCONST) {
             curVal = insnList->payload;
-            if (curVal.ii < l5var7z or
+            if (curVal.ii < lowBound or
                 insnCopy.typ.rep()->asize <= curVal.ii)
                 error(29); /* errIndexOutOfBounds */
-            if (l5var25z) {
-                l5var4z = curVal.ii - l5var7z;
-                l5var5z = insnCopy.typ.rep()->perword;
+            if (isPacked) {
+                eltIdx = curVal.ii - lowBound;
+                perWord = insnCopy.typ.rep()->perword;
                 insnCopy.regsused = insnCopy.regsused | Bits(0L);
-                insnCopy.disp = l5var4z / l5var5z + insnCopy.disp;
-                l5var6z = (l5var5z-1-l5var4z % l5var5z) *
+                insnCopy.disp = eltIdx / perWord + insnCopy.disp;
+                eltShift = (perWord-1-eltIdx % perWord) *
                     insnCopy.typ.p.pad;
                 switch (insnCopy.st) {
-                case stWORD: insnCopy.shift = l5var6z;
+                case stWORD: insnCopy.shift = eltShift;
                     break;
-                case stSLICE: insnCopy.shift = insnCopy.shift + l5var6z +
+                case stSLICE: insnCopy.shift = insnCopy.shift + eltShift +
                         typeBits(insnCopy.typ) - 48;
                     break;
                 case stPACKED: error(errUsingVarAfterIndexingPackedArray);
@@ -4665,26 +4659,26 @@ void genGetElt()
                 insnCopy.width = insnCopy.typ.p.pad;
                 insnCopy.st = stSLICE;
             } /* 6116 */ else {
-                insnCopy.disp = curVal.ii  * typeSize(l5var26z) +
+                insnCopy.disp = curVal.ii  * typeSize(eltTyp) +
                     insnCopy.disp;
             }
         } else { /* 6123*/
-            if (l5var8z != 1) {
+            if (eltSize != 1) {
                 prepLoad();
-                curVal.ii = typeSize(l5var26z) | Bits(0);
+                curVal.ii = typeSize(eltTyp) | Bits(0);
                 addToInsnList(KMUL + getFCSToffset());
                 insnList->tail->mode = 1;
-                if (l5var7z >= 0)
+                if (lowBound >= 0)
                     addToInsnList(KYTA+64);
                 else
                     addToInsnList(macro + mcMULTI);
            }
-            if (l5ilm28z == ilCOND or
-                (l5ilm28z == ilLVAL and
+            if (idxMode == ilCOND or
+                (idxMode == ilLVAL and
                  insnList->st != stWORD))
                 prepLoad();
-           l5var23z.ii = insnCopy.regsused | insnList->regsused;
-           if (not l5var25z) {
+           usedSet.ii = insnCopy.regsused | insnList->regsused;
+           if (not isPacked) {
                if (insnCopy.addrmd == 18) {
                     if (insnList->ilm == ilRVAL) {
                         insnCopy.addrmd = 15;
@@ -4698,40 +4692,40 @@ void genGetElt()
                     insnCopy.head = insnList->head;
                 } else { /* 6211 */
                     if (insnCopy.addrmd >= 15) {
-                        l5var1z = minel(l5var22z.ii);
-                        if (0 >= l5var1z) {
-                            l5var1z = minel(freeRegs & ~ insnCopy.regsused);
-                            if (0 >= l5var1z)
-                                l5var1z = 9;
+                        idxReg = minel(idxRegs.ii);
+                        if (0 >= idxReg) {
+                            idxReg = minel(freeRegs & ~ insnCopy.regsused);
+                            if (0 >= idxReg)
+                                idxReg = 9;
                         }
                         saved = insnList;
                         insnList = copyPtr;
-                        l5var23z.ii = l5var23z.ii | Bits(l5var1z);
+                        usedSet.ii = usedSet.ii | Bits(idxReg);
                         if (insnCopy.addrmd == 15) {
-                            addToInsnList(InsnTemp[ATI] + l5var1z);
+                            addToInsnList(InsnTemp[ATI] + idxReg);
                         } else {
-                            addToInsnList(indexreg[l5var1z] + InsnTemp[VTM]);
+                            addToInsnList(indexreg[idxReg] + InsnTemp[VTM]);
                         }
-                        insnCopy.addrmd = l5var1z;
-                        insnCopy.regsused = insnCopy.regsused | Bits(l5var1z);
+                        insnCopy.addrmd = idxReg;
+                        insnCopy.regsused = insnCopy.regsused | Bits(idxReg);
                         insnList = saved;
                     } else {
-                            l5var1z = insnCopy.addrmd;
+                            idxReg = insnCopy.addrmd;
                     } /* 6251 */
-                    if (has(insnList->regsused, l5var1z)) {
+                    if (has(insnList->regsused, idxReg)) {
                         push();
                         insnList->tail->next = insnCopy.head;
                         insnCopy.head = insnList->head;
                         insnList = copyPtr;
-                        addInsnAndOffset(macro+mcADDSTK2REG, l5var1z);
+                        addInsnAndOffset(macro+mcADDSTK2REG, idxReg);
                     } else {
                          if (insnList->ilm == ilRVAL) {
-                             addInsnAndOffset(macro+mcADDACC2REG, l5var1z);
+                             addInsnAndOffset(macro+mcADDACC2REG, idxReg);
                          } else {
                              curInsnTemplate = InsnTemp[WTC];
                              prepLoad();
                              curInsnTemplate = InsnTemp[XTA];
-                             addToInsnList(indexreg[l5var1z] + InsnTemp[UTM]);
+                             addToInsnList(indexreg[idxReg] + InsnTemp[UTM]);
                          }
                          insnCopy.tail->next = insnList->head;
                          insnCopy.tail = insnList->tail;
@@ -4740,20 +4734,20 @@ void genGetElt()
            } else { /* 6306 */
                 if (insnCopy.st == stWORD) {
                     prepLoad();
-                    if (l5var7z) {
-                        curVal.ii = (0 - l5var7z) & INT41_MASK;
+                    if (lowBound) {
+                        curVal.ii = (0 - lowBound) & INT41_MASK;
                         addToInsnList(KADD+getFCSToffset());
                         insnList->tail->mode = 1;
                     }
-                    l5var24z = has(insnCopy.regsused, 0);
-                    if (l5var24z)
+                    accBusy = has(insnCopy.regsused, 0);
+                    if (accBusy)
                         addToInsnList(macro + mcPUSH);
                     saved = insnList;
                     insnList = copyPtr;
                     setAddrTo(14);
-                    if (l5var24z)
+                    if (accBusy)
                         addToInsnList(macro + mcPOP);
-                    l5var23z.ii = l5var23z.ii | Bits(0, 10, 11, 13) | Bits(14);
+                    usedSet.ii = usedSet.ii | Bits(0, 10, 11, 13) | Bits(14);
                     insnCopy.st = stPACKED;
                     insnCopy.disp = 0;
                     insnCopy.payload.ii = 0;
@@ -4771,42 +4765,42 @@ void genGetElt()
                     error(errUsingVarAfterIndexingPackedArray);
                 }
             } /* 6403 */
-            insnCopy.regsused = l5var23z.ii;
+            insnCopy.regsused = usedSet.ii;
         }
-        insnCopy.typ = l5var26z;
+        insnCopy.typ = eltTyp;
     } /* 6406 */
-    insnList = l5ins21z;
+    insnList = savedList;
     *insnList = insnCopy;
 } /* genGetElt */
 
 struct genEntry {
     genEntry();
 
-    ExprPtr l5exp1z, l5exp2z, calleeExp;
-    IdentRecPtr l5idr5z;
+    ExprPtr args, actual, calleeExp;
+    IdentRecPtr callee;
     // needPush says the accumulator holds a value that has to be pushed
     // before another is loaded over it -- which is the same thing as "this is
     // not the first argument", and after the list the same thing again as
     // "argument 1 is on the stack" for the indirect call's tail macro.
     bool isProc, needPush, isIndir;
     int64_t calleeFl, nWords, tailMacro, slot;
-    InsnListPtr l5inl20z;
+    InsnListPtr prevList;
     TPtr routTyp, resTyp;
     SigPtr curSig;
 };
 
-int64_t allocGlobalObject(IdentRecPtr l6arg1z)
+int64_t allocGlobalObject(IdentRecPtr arg)
 {
-    if (l6arg1z->r1.pos == 0) {
-        if ((l6arg1z->flags() & Bits(20, 21))) {
-            curVal.ii = l6arg1z->id;
-            l6arg1z->r1.pos = allocExtSymbol(extSymMask);
+    if (arg->r1.pos == 0) {
+        if ((arg->flags() & Bits(20, 21))) {
+            curVal.ii = arg->id;
+            arg->r1.pos = allocExtSymbol(extSymMask);
         } else {
-            l6arg1z->r1.pos = symTabPos;
+            arg->r1.pos = symTabPos;
             putToSymTab(0);
         }
     }
-    return l6arg1z->r1.pos;
+    return arg->r1.pos;
 }
 
 genEntry::genEntry()
@@ -4820,7 +4814,7 @@ genEntry::genEntry()
     const int64_t loopArgSz = 4;
     ExprPtr & exprToGen = genFullExpr::super.back()->exprToGen;
     bool isVarArg;
-    l5exp1z = exprToGen->expr1;
+    args = exprToGen->expr1;
     isIndir = exprToGen->op == INDCALL;
     if (isIndir) {
         // Everything about the callee comes from the type it is reached
@@ -4833,10 +4827,10 @@ genEntry::genEntry()
         curSig = routTyp.rep()->rparams;
         calleeFl = routTyp.rep()->rflags | BitRange(0,15);
     } else {
-        l5idr5z = exprToGen->id2;
-        resTyp = l5idr5z->typ;
-        curSig = l5idr5z->sig();
-        calleeFl = l5idr5z->flags();
+        callee = exprToGen->id2;
+        resTyp = callee->typ;
+        curSig = callee->sig();
+        calleeFl = callee->flags();
     }
     isProc = (resTyp == NULL);
     isVarArg = has(calleeFl, 23);
@@ -4873,19 +4867,19 @@ genEntry::genEntry()
         tmp->pck.cl = VARID;
         tmp->typ = resTyp;
         tmp->value() = tmpOff;
-        l5inl20z = insnList;
+        prevList = insnList;
         (void) genFullExpr(mkExpr(GETVAR, resTyp, (ExprPtr)tmp, NULL));
         setAddrTo(14);
         addToInsnList(KITA+14);
         nWords = 1;
         needPush = true;
-        insnList->regsused = insnList->regsused | l5inl20z->regsused;
+        insnList->regsused = insnList->regsused | prevList->regsused;
     }
-    while (l5exp1z) {
-        l5exp2z = l5exp1z->expr2;
-        l5exp1z = l5exp1z->expr1;
-        l5inl20z = insnList;
-        (void) genFullExpr(l5exp2z);
+    while (args) {
+        actual = args->expr2;
+        args = args->expr1;
+        prevList = insnList;
+        (void) genFullExpr(actual);
         // The formal says how many argument slots the actual fills, since it
         // is the formal that laid the callee's frame out.  One wider than a
         // word claims that many, and the struct's own words go into them:
@@ -4938,11 +4932,11 @@ genEntry::genEntry()
         if (needPush)
             prependToInsnList(macro + mcPUSH);
         needPush = true;
-        if (l5inl20z->tail) {
-            l5inl20z->tail->next = insnList->head;
-            insnList->head = l5inl20z->head;
+        if (prevList->tail) {
+            prevList->tail->next = insnList->head;
+            insnList->head = prevList->head;
         }
-        insnList->regsused = insnList->regsused | l5inl20z->regsused;
+        insnList->regsused = insnList->regsused | prevList->regsused;
     }; /* while -> 7061 */
     if (isIndir) {
         // A directly addressable pointer -- one whose whole insnList is a
@@ -4956,7 +4950,7 @@ genEntry::genEntry()
         // taking the address into M12 and popping the argument back.  With no
         // arguments there is nothing to pop and ATI serves.  One based on M14
         // has to be loaded before the count goes in there.
-        l5inl20z = insnList;
+        prevList = insnList;
         (void) genFullExpr(calleeExp);
         if (insnList->head or insnList->ilm != ilLVAL
             or insnList->st != stWORD or insnList->addrmd == 15
@@ -4973,11 +4967,11 @@ genEntry::genEntry()
             curInsnTemplate = InsnTemp[XTA];
             tailMacro = 0;
         }
-        if (l5inl20z->tail) {
-            l5inl20z->tail->next = insnList->head;
-            insnList->head = l5inl20z->head;
+        if (prevList->tail) {
+            prevList->tail->next = insnList->head;
+            insnList->head = prevList->head;
         }
-        insnList->regsused = insnList->regsused | l5inl20z->regsused;
+        insnList->regsused = insnList->regsused | prevList->regsused;
         if (tailMacro) {
             addToInsnList(tailMacro);
             if (nWords)
@@ -4988,7 +4982,7 @@ genEntry::genEntry()
     } else {
         if (nWords)
             addToInsnList(KVTM+I14 + getValueOrAllocSymtab(-nWords));
-        addToInsnList(allocGlobalObject(l5idr5z) + (KVJM+I13));
+        addToInsnList(allocGlobalObject(callee) + (KVJM+I13));
     } /* 7132 */
     /* Entered with R = 7, which is how it comes back. */
     insnList->tail->mode = 1;
@@ -5001,16 +4995,16 @@ genEntry::genEntry()
        fallback register (normally M14).  WTC takes the saved address from the
        slot into C, VTM then lands it in the register; neither touches the
        accumulator, which may hold a function result. */
-    l5exp2z = pinList;
-    while (l5exp2z) {
-        if (l5exp2z->vt.typ.p.psize
-            and (6 < l5exp2z->vt.typ.p.pad)
-            and (Bits(l5exp2z->vt.typ.p.pad) & calleeFl)) {
+    actual = pinList;
+    while (actual) {
+        if (actual->vt.typ.p.psize
+            and (6 < actual->vt.typ.p.pad)
+            and (Bits(actual->vt.typ.p.pad) & calleeFl)) {
             addInsnAndOffset(curFrameRegTemplate + KWTC,
-                             l5exp2z->vt.typ.p.psize - 1);
-            addToInsnList(KVTM + indexreg[l5exp2z->vt.typ.p.pad]);
+                             actual->vt.typ.p.psize - 1);
+            addToInsnList(KVTM + indexreg[actual->vt.typ.p.pad]);
         }
-        l5exp2z = l5exp2z->expr1;
+        actual = actual->expr1;
     }
     usedRegs = (usedRegs | (calleeFl & ~ calleeSaved)) & BitRange(1,15);
     // NB: no `else` here -- a non-Fortran function returns
@@ -5100,16 +5094,16 @@ void genComparison()
     Operator &curOP = genFullExpr::super.back()->curOP;
     int64_t &nextInsn = programme::super.back()->nextInsn;
     int64_t &work = genFullExpr::super.back()->work;
-    TPtr &l2typ13z = programme::super.back()->l2typ13z;
+    TPtr &specType = programme::super.back()->specType;
 
     cmpIdx = curOP - NEOP;
     negate = cmpIdx & 1;
     if (negate)
         cmpIdx = cmpIdx - 1;
-    l2typ13z = insnList->typ;
-    curVarKind = (Kind)(l2typ13z.p.pk);
-    size = typeSize(l2typ13z);
-    if (l2typ13z == RealType) {
+    specType = insnList->typ;
+    curVarKind = (Kind)(specType.p.pk);
+    size = typeSize(specType);
+    if (specType == RealType) {
         work = 1;
     } else if (curVarKind == kindScalar)
         work = 3;
@@ -5130,7 +5124,7 @@ L7504:
         insnList->ilm = ilCOND;
         insnList->payload.ii = 0;
     } else { /* 7510 */
-        if (isFatPtr(l2typ13z)) {
+        if (isFatPtr(specType)) {
             nextInsn = 45;                          /* c$cmp */
             genFullExpr::super.back()->genHelper();
             insnList->tail->mode = 1;
@@ -5814,34 +5808,34 @@ formOperator::formOperator(OpGen op)
         switch (insnList->st) {
         case stWORD: {
             if (insnCnt == 0)  {
-                l3int2z = 14;
+                pinReg = 14;
             } else {
-                l3var10z.ii = auxRegs & freeRegs;
-                if (l3var10z.ii) {
-                    l3int2z = minel(l3var10z.ii);
+                spareRegs.ii = auxRegs & freeRegs;
+                if (spareRegs.ii) {
+                    pinReg = minel(spareRegs.ii);
                 } else {
-                    l3int2z = 14;
+                    pinReg = 14;
                 }
                 if (insnCnt != 1) {
-                    (void) setAddrTo(l3int2z);
-                    addToInsnList(KITA + l3int2z);
+                    (void) setAddrTo(pinReg);
+                    addToInsnList(KITA + pinReg);
                     addInsnAndOffset(curFrameRegTemplate, localSize);
                     genOneOp();
                     helpExpr->vt.typ.p.psize = localSize + 1;
                     localSize = localSize + 1;
                     if (sizeCount < localSize)
                         sizeCount = localSize;
-                } else if (l3int2z != 14) {
-                    (void) setAddrTo(l3int2z);
+                } else if (pinReg != 14) {
+                    (void) setAddrTo(pinReg);
                     genOneOp();
                 }
-                l3var11z.ii = Bits(l3int2z) & ~ Bits(14);
-                usedRegs = usedRegs & ~ l3var11z.ii;
-                freeRegs = freeRegs & ~ l3var11z.ii;
-                liveRegs = liveRegs | l3var11z.ii;
+                pinBit.ii = Bits(pinReg) & ~ Bits(14);
+                usedRegs = usedRegs & ~ pinBit.ii;
+                freeRegs = freeRegs & ~ pinBit.ii;
+                liveRegs = liveRegs | pinBit.ii;
             }
-            curVal.ii = l3int2z;
-            helpExpr->vt.typ.p.pad = l3int2z;
+            curVal.ii = pinReg;
+            helpExpr->vt.typ.p.pad = pinReg;
         } break;
         case stSLICE: {
             curVal.ii = 14;
@@ -5988,16 +5982,16 @@ typedef rangeRec rangeList[20];
 TPtr makeArrayType(int64_t asize, TPtr elem)
 {
     bool makePacked;
-    int64_t l3int22z, numBits;
+    int64_t eltBits, numBits;
     int64_t sizeVal, bitsVal, perwordVal, pcksizeVal;
     TPtr arrayType{};
 
-    l3int22z = typeBits(elem);
+    eltBits = typeBits(elem);
     /* An array of chars packs, six to a word as b6cc packs it, and so does
        one of narrow integers or of records narrower than a word; nothing
        wider than half a word does. */
     makePacked = (elem == CharType or isNarrowInt(elem) or
-                  elem.p.pk == kindStruct) and l3int22z <= 24;
+                  elem.p.pk == kindStruct) and eltBits <= 24;
     InternRec * icand = internHead;
     while (icand) {
         arrayType = icand->ityp;
@@ -6012,22 +6006,22 @@ TPtr makeArrayType(int64_t asize, TPtr elem)
     perwordVal = 0;
     pcksizeVal = 0;
     if (makePacked) {
-        l3int22z = 48 / l3int22z;
-        if (l3int22z == 9) {
-            l3int22z = 8;
-        } else if (l3int22z == 5) {
-            l3int22z = 4;
+        eltBits = 48 / eltBits;
+        if (eltBits == 9) {
+            eltBits = 8;
+        } else if (eltBits == 5) {
+            eltBits = 4;
         }
-        perwordVal = l3int22z;
-        pcksizeVal = 48 / l3int22z;
-        l3int22z = asize * pcksizeVal;
-        if (l3int22z % 48 == 0)
+        perwordVal = eltBits;
+        pcksizeVal = 48 / eltBits;
+        eltBits = asize * pcksizeVal;
+        if (eltBits % 48 == 0)
             numBits = 0;
         else
             numBits = 1;
-        sizeVal = l3int22z / 48 + numBits;
+        sizeVal = eltBits / 48 + numBits;
         if (sizeVal == 1)
-            bitsVal = l3int22z;
+            bitsVal = eltBits;
     } else if (byteSize(elem) % 6 != 0 and isCharBased(elem)) {
         /* Rows of chars whose length is not whole words follow one another
            byte by byte, as b6cc lays them. */
@@ -6095,14 +6089,14 @@ struct parseTypeRef {
     int64_t tagName, tagBucket;
     bool cond;
     caserec cases;
-    int64_t numBits, l3int22z, span, rangeCnt, curDim;
+    int64_t numBits, bitWidth, span, rangeCnt, curDim;
     int64_t nextEnum, enumName, enumBucket;
     bool hasExplicit;
     IdentRecPtr curEnum, curField;
     TPtr arrayType{}, nestedType{}, tempType{}, curType{};
     rangeList ranges;
     rangeRec curRange;
-    IdentRecPtr l3idr31z;
+    IdentRecPtr lastEnum;
 
     // What a tag names before its body, and a typedef name before its
     // definition: a pointer, whose base the body or the definition sets.
@@ -6617,7 +6611,7 @@ parseRecordDecl::parseRecordDecl(TPtr & rectype, bool isOuterDecl_, bool isUnion
 {
     TPtr &curType = parseTypeRef::super.back()->curType;
     IdentRecPtr &curEnum = parseTypeRef::super.back()->curEnum;
-    IdentRecPtr &l3idr31z = parseTypeRef::super.back()->l3idr31z;
+    IdentRecPtr &lastEnum = parseTypeRef::super.back()->lastEnum;
     int64_t &skipTarget = parseTypeRef::super.back()->skipTarget;
     parseTypeRef::caserec &cases = parseTypeRef::super.back()->cases;
     int64_t savedLookup2 = lookup2;
@@ -6692,8 +6686,8 @@ parseRecordDecl::parseRecordDecl(TPtr & rectype, bool isOuterDecl_, bool isUnion
                     if (curType.rep()->fields == NULL)
                         curType.rep()->fields = curEnum;
                     else
-                        l3idr31z->list() = curEnum;
-                    l3idr31z = curEnum;
+                        lastEnum->list() = curEnum;
+                    lastEnum = curEnum;
                     packOneField(curEnum, d.type);
                     if (isUnion and unionMemberBigger(cases2, cases))
                         cases2 = cases;
@@ -6887,9 +6881,9 @@ L12366:             error(errNotAType);
             if (SY != INTCONST)
                 error(errNumberTooLarge);
             else {
-                l3int22z = curToken.ii;
+                bitWidth = curToken.ii;
                 inSymbol();
-                curType = mkIntScl(l3int22z);
+                curType = mkIntScl(bitWidth);
             }
         }
     } else {
@@ -6917,18 +6911,18 @@ L12366:             error(errNotAType);
             curType.p.bits = 48;
             curType.p.pk = kindStruct;
             // Captured after curType's word is fully set (psize/bits/pk),
-            // not right after setRep(): typ121z is compared word-for-word
+            // not right after setRep(): fieldOwner is compared word-for-word
             // (TPtr::operator==) against each field's uptype() in
             // inSymbol's lookField case, so a premature snapshot here
             // would silently defeat every "already a field of this
             // record" duplicate check.
-            TPtr outer121z = typ121z;   // a record defined inside another's body
-            typ121z = curType;
+            TPtr outerOwner = fieldOwner;   // a record defined inside another's body
+            fieldOwner = curType;
             cases.size = 0;
             cases.count = 0;
             cases.runFree = 0;
             parseRecordDecl(curType, true, typeIsUnion);
-            typ121z = outer121z;
+            fieldOwner = outerOwner;
         } else {
             error(errNotAType);
         }
@@ -6964,18 +6958,18 @@ L12460:
    where: 'start' is the offset the ordinal indexes from, and is what a cast
    to a text word reads.  Only a type that kept a dense name table gets one
    -- explicit enumerator values leave start at -1. */
-void dumpEnumNames(TPtr l3arg1z)
+void dumpEnumNames(TPtr enumTyp)
 {
-    IdentRecPtr l3var1z;
-    if (l3arg1z.rep()->start == 0) {
+    IdentRecPtr enumId;
+    if (enumTyp.rep()->start == 0) {
         /* 0 says `not yet', so no table starts there. */
         if (openPool() == 0)
             toPool(0);
-        l3arg1z.rep()->start = poolCnt;
-        l3var1z = l3arg1z.rep()->enums;
-        while (l3var1z) {
-            toPool(l3var1z->id);
-            l3var1z = l3var1z->list();
+        enumTyp.rep()->start = poolCnt;
+        enumId = enumTyp.rep()->enums;
+        while (enumId) {
+            toPool(enumId->id);
+            enumId = enumId->list();
         }
         backToText();
     }
@@ -6996,15 +6990,15 @@ bool isMain(IdentRecPtr rout)
     return rout->id == toText("main") and curProcNesting == 2;
 } /* isMain */
 
-void parseDecls(int64_t l3arg1z)
+void parseDecls(int64_t declKind)
 {
     Word frame;
 
     IdentRecPtr &procName = programme::super.back()->procName;
     IdentRecPtr &curIdRec = programme::super.back()->curIdRec;
-    int64_t &l2var12z = programme::super.back()->l2var12z;
+    int64_t &errName = programme::super.back()->errName;
 
-    switch (l3arg1z) {
+    switch (declKind) {
     case 0: {
         lookupMode = lookDef;
         inSymbol();
@@ -7014,18 +7008,18 @@ void parseDecls(int64_t l3arg1z)
     case 1: {
         prevErrPos = 0;
         printf("IDENT ");
-        printTextWord(l2var12z);
+        printTextWord(errName);
         printf(" IN LINE %ld\n", (long)curIdRec->pck.offset);
     } break;
     case 2: {
         /* Entry.  See lib/frame.s. */
         padToLeft();
-        l3arg1z = procName->r1.pos;
+        declKind = procName->r1.pos;
         frame.ii = moduleOffset - 040000;
-        if (l3arg1z and not has(procName->flags(), 20))
-            symTab[l3arg1z - 074000] = 041000000 + (frame.ii & halfWord);
+        if (declKind and not has(procName->flags(), 20))
+            symTab[declKind - 074000] = 041000000 + (frame.ii & halfWord);
         procName->r1.pos = moduleOffset;
-        l3arg1z = argWords(procName->sig()) + (typeSize(procName->typ) > 1 ? 1 : 0);
+        declKind = argWords(procName->sig()) + (typeSize(procName->typ) > 1 ? 1 : 0);
         if (has(procName->flags(), 22)) {
             fprintf(asmOut, "    .globl ");
             putName(procName->id);
@@ -7036,7 +7030,7 @@ void parseDecls(int64_t l3arg1z)
         form1Insn(KITS+13);
         /* crt0 passes main three words whatever it declares. */
         formAndAlign(getHelperProc(
-            l3arg1z == 0 and not isMain(procName) ?
+            declKind == 0 and not isMain(procName) ?
             29 + curProcNesting : curProcNesting));
         savedHalf = objHalfIdx;
         form1Insn(0);
@@ -7103,12 +7097,12 @@ struct Statement {
     ExprPtr boundary;
     StrLabel * strLabPtr;
     bool flag;
-    IdClass l3var6z;
+    IdClass idCls;
     Word curOffset;
     int64_t startLine;
     int64_t ifWhlTarget, elseJump;
     ExprPtr whileExpr;
-    IdentRecPtr l3idr12z;
+    IdentRecPtr routRec;
 };
 
 std::vector<Statement*> Statement::super;
@@ -7168,46 +7162,46 @@ void badExpr()
    to call when the next token isn't a postfix at all (loop simply exits). */
 void parsePostfix()
 {
-    ExprPtr l4exp1z;
-    TPtr l4typ3z, l4typ5z;
-    Kind l4var4z;
-    int64_t l4step6z;
+    ExprPtr postNode;
+    TPtr opTyp, baseTyp;
+    Kind typKind;
+    int64_t idxStep;
 L13462:
-    l4typ3z = curExpr->vt.typ;
-    l4var4z = (Kind)l4typ3z.p.pk;
+    opTyp = curExpr->vt.typ;
+    typKind = (Kind)opTyp.p.pk;
     if (SY == ARROW) {
         /* '->' is deref + struct field selection; build DEREF here,
            then jump to label 55 to consume the field IDENT.  The pointee
-           goes through l4typ5z because it is needed again below, for the
-           DEREF node and for l4typ3z (mirrors work.p2c). */
-        l4exp1z = new Expr;
-        l4exp1z->expr1 = curExpr;
-        l4typ5z = l4var4z == kindPtr ? ptrBase(l4typ3z) : l4typ3z;
-        if (l4var4z == kindPtr and
-            l4typ5z.p.pk == kindStruct) {
+           goes through baseTyp because it is needed again below, for the
+           DEREF node and for opTyp (mirrors work.p2c). */
+        postNode = new Expr;
+        postNode->expr1 = curExpr;
+        baseTyp = typKind == kindPtr ? ptrBase(opTyp) : opTyp;
+        if (typKind == kindPtr and
+            baseTyp.p.pk == kindStruct) {
             // Through a register pointer the record is already pinned: stand
             // its `with` entry in for the deref, and the field access costs
             // the one instruction it costs under `with`.
             if (curExpr->op == GETVAR and curExpr->id1->pck.cl == REGID)
                 curExpr = reinterpret_cast<ExprPtr>(curExpr->id1->value());
             else {
-                l4exp1z->vt.typ = l4typ5z;
-                l4exp1z->op = DEREF;
-                curExpr = l4exp1z;
+                postNode->vt.typ = baseTyp;
+                postNode->op = DEREF;
+                curExpr = postNode;
             }
-            l4typ3z = l4typ5z;
+            opTyp = baseTyp;
             goto L55;
         } else {
             stmtName = "  ->  ";
             error(errWrongVarTypeBefore);
-            l4exp1z->vt.typ = l4typ3z;
+            postNode->vt.typ = opTyp;
         }
-        curExpr = l4exp1z;
+        curExpr = postNode;
         inSymbol();
     } else if (SY == PERIOD) {
-        if (l4var4z == kindStruct) {
+        if (typKind == kindStruct) {
 L55:        lookupMode = lookField;
-            typ121z = l4typ3z;
+            fieldOwner = opTyp;
             inSymbol();
             if (hashTravPtr == NULL) {
                 error(20); /* errDigitGreaterThan7 ??? */
@@ -7223,35 +7217,35 @@ L55:        lookupMode = lookField;
         }
     } else if (SY == LBRACK) {
         stmtName = "  [   ";
-        l4exp1z = curExpr;
+        postNode = curExpr;
         expression();
-        l4typ3z = l4exp1z->vt.typ;
-        l4step6z = eltStep(l4typ3z);
-        if (isCharPtr(l4typ3z))
-            curExpr = flatMemAt(mkByteAdd(l4exp1z, curExpr));
-        else if (l4step6z) {
+        opTyp = postNode->vt.typ;
+        idxStep = eltStep(opTyp);
+        if (isCharPtr(opTyp))
+            curExpr = flatMemAt(mkByteAdd(postNode, curExpr));
+        else if (idxStep) {
             /* p[i] is *(p + i), an lvalue like any other DEREF. */
-            curExpr = mkExpr(DEREF, ptrBase(l4typ3z),
-                             mkExpr(INTPLUS, l4typ3z, l4exp1z,
-                                    scaleIdx(curExpr, l4step6z)), NULL);
-        } else if (l4typ3z.p.pk != kindArray) {
+            curExpr = mkExpr(DEREF, ptrBase(opTyp),
+                             mkExpr(INTPLUS, opTyp, postNode,
+                                    scaleIdx(curExpr, idxStep)), NULL);
+        } else if (opTyp.p.pk != kindArray) {
             error(errWrongVarTypeBefore);
-        } else if (l4typ3z.rep()->base == CharType and not charAligned(l4exp1z)) {
+        } else if (opTyp.rep()->base == CharType and not charAligned(postNode)) {
             /* A char of an array that need not begin a word: through a char
                pointer to its first byte, with the bound checked here. */
             if (curExpr->op == GETENUM and
-                (curExpr->num1 < 0 or l4typ3z.rep()->asize <= curExpr->num1))
+                (curExpr->num1 < 0 or opTyp.rep()->asize <= curExpr->num1))
                 error(29); /* errIndexOutOfBounds */
-            curExpr = flatMemAt(mkByteAdd(charArrFat(l4exp1z), curExpr));
+            curExpr = flatMemAt(mkByteAdd(charArrFat(postNode), curExpr));
         } else {
-            l4exp1z = mkExpr(GETELT, l4typ3z.rep()->base,
-                             l4exp1z, curExpr);
-            curExpr = l4exp1z;
+            postNode = mkExpr(GETELT, opTyp.rep()->base,
+                             postNode, curExpr);
+            curExpr = postNode;
         }
         if (SY != RBRACK)
             error(67 /*errNeedBracketAfterIndices*/);
         inSymbol();
-    } else if (SY == LPAREN and isRoutinePtr(l4typ3z)) {
+    } else if (SY == LPAREN and isRoutinePtr(opTyp)) {
         /* A call through a pointer to a routine.  Unary '*' leaves such a
            pointer alone, so 'f(x)' and '(*f)(x)' arrive here alike. */
         parseCallArgs(NULL, curExpr);
@@ -7344,7 +7338,7 @@ void parseCallArgs(IdentRecPtr subroutine, ExprPtr callee)
     }
     callExpr = new Expr;
     argList = callExpr;
-    bool48z = true;
+    needsFrame = true;
     if (callee == NULL) {
         callExpr->vt.typ = subroutine->typ;
         callExpr->op = ALNUM;
@@ -7638,12 +7632,12 @@ struct Factor {
     Factor();
     ~Factor() { super.pop_back(); }
 
-    Word l4var1z;
-    Word l4var3z, l4var4z;
-    ExprPtr l4exp5z, newExpr, l4var7z, l4var8z;
+    Word setBits;
+    Word hiBit, loBit;
+    ExprPtr lowExpr, newExpr, setExpr;
     IdentRecPtr routine;
-    TPtr l4typ11z{};
-    bool l4var12z;
+    TPtr eltTyp{};
+    bool firstElt;
 
     void stdCall();
 };
@@ -7651,7 +7645,7 @@ std::vector<Factor*> Factor::super;
 
 void Factor::stdCall()
 {
-    TPtr l5var2z{};
+    TPtr argTyp{};
     int64_t asint64_t;
     int64_t stProcNo, checkMode, resultValue;
 
@@ -7668,15 +7662,15 @@ void Factor::stdCall()
         if (has(Bits(TYPESY, STRUCTSY, UNIONSY, ENUMSY) | Bits(CONSTSY), SY)) {
             /* A whole type name, declarator and all: sizeof(char *),
                sizeof(int[4]), offsetof(rec, f). */
-            l5var2z = readTypeName();
+            argTyp = readTypeName();
         } else {
             if (stProcNo == fnSIZEOF) {
                 readNext = false;
                 expression();
-                l5var2z = curExpr->vt.typ;
+                argTyp = curExpr->vt.typ;
             } else {
                 error(errNotAType);
-                l5var2z = IntegerType;
+                argTyp = IntegerType;
                 if (SY == IDENT)
                     inSymbol();
             }
@@ -7685,7 +7679,7 @@ void Factor::stdCall()
             /* Only a record has fields.  Error 22 names the construct it is
                reporting on, since stmtName otherwise still holds whatever
                operator set it last. */
-            bool hasFields = l5var2z.p.pk == kindStruct;
+            bool hasFields = argTyp.p.pk == kindStruct;
             if (not hasFields) {
                 stmtName = "OFFSET";
                 error(errWrongVarTypeBefore);
@@ -7693,7 +7687,7 @@ void Factor::stdCall()
             if (SY != COMMA)
                 requiredSymErr(COMMA);
             else {
-                typ121z = l5var2z;
+                fieldOwner = argTyp;
                 lookupMode = lookField;
                 inSymbol();
             }
@@ -7720,7 +7714,7 @@ void Factor::stdCall()
                 inSymbol();
             }
         } else {
-            resultValue = byteSize(l5var2z);
+            resultValue = byteSize(argTyp);
         }
         curExpr = mkIntLit(resultValue);
         checkSymAndRead(RPAREN);
@@ -7827,7 +7821,7 @@ Factor::Factor()
                    representation, so a cast between the two converts, the way
                    an assignment does; any other pair of types of the same size
                    is a reinterpretation, and costs nothing. */
-                l4typ11z = readTypeName();
+                eltTyp = readTypeName();
                 checkSymAndRead(RPAREN);
                 parseUnaryExpression();
                 /* An enumeration whose enumerators were left to run in
@@ -7836,15 +7830,15 @@ Factor::Factor()
                    which is what %t writes.  Not folded even for a constant
                    enumerator: the name lives in the constant pool, so it is
                    read there. */
-                if (isTextWord(l4typ11z) and
+                if (isTextWord(eltTyp) and
                     curExpr->vt.typ.p.pk == kindScalar and
                     curExpr->vt.typ.rep()->start != -1)
-                    curExpr = mkExpr(TONAME, l4typ11z, curExpr, NULL);
-                castArith(l4typ11z, curExpr);
-                convPtr(l4typ11z, curExpr);
-                if (typeSize(curExpr->vt.typ) != typeSize(l4typ11z))
+                    curExpr = mkExpr(TONAME, eltTyp, curExpr, NULL);
+                castArith(eltTyp, curExpr);
+                convPtr(eltTyp, curExpr);
+                if (typeSize(curExpr->vt.typ) != typeSize(eltTyp))
                     error(errNeedOtherTypesOfOperands);
-                curExpr->vt.typ = l4typ11z;
+                curExpr->vt.typ = eltTyp;
             } else {
                 readNext = false;
                 fullExpression();
@@ -7861,56 +7855,56 @@ Factor::Factor()
         case LBRACK: {
             curExpr = new Expr;
             inSymbol();
-            l4var8z = curExpr;
-            l4var1z.ii = Bits();
+            setExpr = curExpr;
+            setBits.ii = Bits();
             if (SY != RBRACK) {
-                l4var12z = true;
+                firstElt = true;
                 readNext = false;
                 do {
                     newExpr = curExpr;
                     expression();
-                    if (l4var12z) {
-                        l4typ11z = curExpr->vt.typ;
-                        if (l4typ11z.p.pk != kindScalar)
+                    if (firstElt) {
+                        eltTyp = curExpr->vt.typ;
+                        if (eltTyp.p.pk != kindScalar)
                             error(23); /* errTypeIdInsteadOfVar */
                     } else {
-                        if (not typeCheck(l4typ11z, curExpr->vt.typ))
+                        if (not typeCheck(eltTyp, curExpr->vt.typ))
                             error(24); /*errIncompatibleExprsInSetCtor*/
                     }
-                    l4var12z = false;
-                    l4exp5z = curExpr;
+                    firstElt = false;
+                    lowExpr = curExpr;
                     if (SY == COLON) {
                         expression();
-                        if (not typeCheck(l4typ11z, curExpr->vt.typ))
+                        if (not typeCheck(eltTyp, curExpr->vt.typ))
                             error(24); /*errIncompatibleExprsInSetCtor*/
-                        if (l4exp5z->op != GETENUM or
+                        if (lowExpr->op != GETENUM or
                             curExpr->op != GETENUM)
                             error(errNoConstant);
                         else {
-                            l4var4z.ii = l4exp5z->num1;
-                            l4var3z.ii = curExpr->num1;
-                            l4var1z.ii = l4var1z.ii |
-                                BitRange(l4var4z.ii, l4var3z.ii);
+                            loBit.ii = lowExpr->num1;
+                            hiBit.ii = curExpr->num1;
+                            setBits.ii = setBits.ii |
+                                BitRange(loBit.ii, hiBit.ii);
                             curExpr = newExpr;
                         }
                         goto L14567;
                     } else {
-                        if (l4exp5z->op == GETENUM) {
-                            l4var4z.ii = l4exp5z->num1;
-                            l4var1z.ii = l4var1z.ii | Bits(l4var4z.ii);
+                        if (lowExpr->op == GETENUM) {
+                            loBit.ii = lowExpr->num1;
+                            setBits.ii = setBits.ii | Bits(loBit.ii);
                             curExpr = newExpr;
                             goto L14567;
                         }
                         error(errNoConstant);
                     }
-                    curExpr = mkExpr(SETOR, IntegerType, newExpr, l4exp5z);
+                    curExpr = mkExpr(SETOR, IntegerType, newExpr, lowExpr);
 L14567:             ;
                 } while (SY == COMMA);
             }
             checkSymAndRead(RBRACK);
-            l4var8z->op = GETENUM;
-            l4var8z->vt.typ = IntegerType;
-            l4var8z->lit = l4var1z;
+            setExpr->op = GETENUM;
+            setExpr->vt.typ = IntegerType;
+            setExpr->lit = setBits;
         } break;
         default:
             break;
@@ -7931,9 +7925,9 @@ L14567:             ;
         if (not typeCheck(curExpr->vt.typ, IntegerType) and
             eltStep(curExpr->vt.typ) == 0)
             error(62);
-        l4var1z.b = (charClass == INCROP);
+        setBits.b = (charClass == INCROP);
         inSymbol();
-        curExpr = bldIncDec(curExpr, l4var1z.b, true);
+        curExpr = bldIncDec(curExpr, setBits.b, true);
     }
 } /* factor */
 
@@ -8910,9 +8904,9 @@ struct standProc {
     int64_t besmOpcode;
 
     standProc() { /* standProc */
-        IdentRecPtr &l3idr12z = Statement::super.back()->l3idr12z;
+        IdentRecPtr &routRec = Statement::super.back()->routRec;
 
-        curVal.ii = l3idr12z->low();
+        curVal.ii = routRec->low();
         procNo = curVal.ii;
         if (SY != LPAREN) {
             error(45); /* errNoOpenParenForStandProc */
@@ -8972,7 +8966,7 @@ Statement::Statement()
     int64_t &localSize = programme::super.back()->localSize;
     int64_t stmtLocalSize = localSize;
     setup(boundary);
-    bool110z = false;
+    bailOut = false;
     startLine = lineCnt;
     {
         try {
@@ -9072,10 +9066,10 @@ Statement::Statement()
 /*(ident)*/
             if (SY == IDENT) {
                 if (hashTravPtr) {
-                    l3var6z = (IdClass)hashTravPtr->pck.cl;
-                    if (l3var6z == ROUTINEID) {
-                        l3idr12z = hashTravPtr;
-                        if (l3idr12z->pck.offset == 0) {
+                    idCls = (IdClass)hashTravPtr->pck.cl;
+                    if (idCls == ROUTINEID) {
+                        routRec = hashTravPtr;
+                        if (routRec->pck.offset == 0) {
                             /* System procedure (BESM): special syntax,
                                handled directly. */
                             inSymbol();
@@ -9083,12 +9077,12 @@ Statement::Statement()
                             checkSymAndRead(SEMICOLON);
                             goto exit_ident;
                         }
-                        if (l3idr12z->typ == voidType) {
+                        if (routRec->typ == voidType) {
                             /* User procedure call (void return): not a valid
                                expression in factor(), so dispatch directly to
                                parseCallArgs. */
                             inSymbol();
-                            parseCallArgs(l3idr12z, NULL);
+                            parseCallArgs(routRec, NULL);
                             (void) formOperator(DOIT);
                             checkSymAndRead(SEMICOLON);
                             goto exit_ident;
@@ -9264,8 +9258,8 @@ Statement::Statement()
         }
       L_cleanup:
         myrollup(boundary);
-        if (bool110z) {
-            bool110z = false;
+        if (bailOut) {
+            bailOut = false;
             skip(skipToSet | statEndSys); /* goto 8888 */
             goto L_cleanup;
         }
@@ -9373,9 +9367,9 @@ void outputObjFile()
 
 void defineRoutine(bool bodyBlock = false)
 {
-    Word l3var1z;
-    IdentRecPtr l3idr5z = NULL;   /* only read when hasMain says it was found */
-    Word l3var7z;
+    Word startPos;
+    IdentRecPtr mainRec = NULL;   /* only read when hasMain says it was found */
+    Word tmpWord;
     bool hasMain = false;
     SigPtr mainSig = NULL;
     IdentRecPtr &procName = programme::super.back()->procName;
@@ -9386,18 +9380,18 @@ void defineRoutine(bool bodyBlock = false)
     objHalfIdx = 2;
     objBuffer[1] = 0;
     curInsnTemplate = InsnTemp[XTA];
-    bool48z = has(procName->flags(), 22) or has(procName->flags(), 23);
+    needsFrame = has(procName->flags(), 22) or has(procName->flags(), 23);
     if (curProcNesting == 1) {
         // Nothing is generated at level 1: crt0 calls main().
         bucket = bucketOf(toText("main"));
-        l3idr5z = symHash[bucket];
-        while (l3idr5z and l3idr5z->id != toText("main"))
-            l3idr5z = l3idr5z->next();
-        hasMain = l3idr5z != NULL and l3idr5z->pck.cl == ROUTINEID
-                  and l3idr5z->pck.offset != 0;
+        mainRec = symHash[bucket];
+        while (mainRec and mainRec->id != toText("main"))
+            mainRec = mainRec->next();
+        hasMain = mainRec != NULL and mainRec->pck.cl == ROUTINEID
+                  and mainRec->pck.offset != 0;
         if (hasMain) {
             // main must be declared as in C: main(int argc, char **argv).
-            mainSig = l3idr5z->sig();
+            mainSig = mainRec->sig();
             if (mainSig == NULL)
                 ;
             else if (mainSig->next == NULL or mainSig->next->next != NULL)
@@ -9407,14 +9401,14 @@ void defineRoutine(bool bodyBlock = false)
                 error(40); /*errIncompatibleArgumentTypes*/
         }
     }
-    l3var1z.ii = moduleOffset;    /* l3var1z := ; (accumulator = moduleOffset) */
+    startPos.ii = moduleOffset;    /* startPos := ; (accumulator = moduleOffset) */
     lookup2 = lookUse;
     pinList = NULL;
     arithMode = 1;
     liveRegs = Bits();
     freeRegs = BitRange(curProcNesting+1, 5);
     auxRegs = freeRegs & ~ Bits(minel(freeRegs));
-    l3var7z.ii = freeRegs;
+    tmpWord.ii = freeRegs;
     usedRegs = BitRange(1,15) & ~ freeRegs;
     if (curProcNesting != 1)
         parseDecls(2);
@@ -9445,20 +9439,20 @@ void defineRoutine(bool bodyBlock = false)
                 errAndSkip(errBadSymbol, skipToSet);
         } while (not done);
     }
-    procName->flags() = (usedRegs & BitRange(0,15)) | (procName->flags() & ~ l3var7z.ii);
+    procName->flags() = (usedRegs & BitRange(0,15)) | (procName->flags() & ~ tmpWord.ii);
     /* An empty body needs no frame: the return goes straight back through
        M13 and no register is disturbed.  A body with anything in it borrows
        a scratch display register to hold the link, and a routine without a
        frame has nowhere to save what it borrows -- its callers no longer
        rebuild the display, so it gets a frame like everything else. */
-    if (not bool48z and objHalfIdx == entryEnd and sizeCount == 0 and
+    if (not needsFrame and objHalfIdx == entryEnd and sizeCount == 0 and
         (usedRegs & BitRange(1,15)) != BitRange(1,15)) {
-        l3var7z.ii = argWords(procName->sig());
-        objBuffer[1] = l3var7z.ii < 2 ?
+        tmpWord.ii = argWords(procName->sig());
+        objBuffer[1] = tmpWord.ii < 2 ?
             int64_t(KUJ+I13) << 24 | KUTC :
-            int64_t(KUTM+SP + getValueOrAllocSymtab(1 - l3var7z.ii)) << 24 | (KUJ+I13);
+            int64_t(KUTM+SP + getValueOrAllocSymtab(1 - tmpWord.ii)) << 24 | (KUJ+I13);
         objHalfIdx = 4;
-        moduleOffset = l3var1z.ii + 1;
+        moduleOffset = startPos.ii + 1;
         procName->flags() = procName->flags() | Bits(25);
     } else {
         formReturn();
@@ -9468,19 +9462,17 @@ void defineRoutine(bool bodyBlock = false)
 } /* defineRoutine */
 
 struct initScalars {
-    Word l3var1z, savedIdent;
-    int64_t l3var5z, l3var6z;
-    IdentRecPtr l3var7z;
-    int64_t l3var8z, sysProcNum;
+    Word savedIdent;
+    int64_t topSize;
+    int64_t sysProcNum;
     TPtr temptype;
-    Word l3var11z;
     IdentRecPtr &curIdRec;
 
-    void regSysProc(int64_t l4arg1z) {
+    void regSysProc(int64_t procId) {
         curIdRec = besm6_alloc_record<IdentRec>(
             offsetof(IdentRec, szSys));
-        // curIdRec@ := [l4arg1z, 0, , temptype, ROUTINEID, sysProcNum];
-        curIdRec->id = l4arg1z;
+        // curIdRec@ := [procId, 0, , temptype, ROUTINEID, sysProcNum];
+        curIdRec->id = procId;
         curIdRec->pck.offset = 0;
         curIdRec->typ = temptype;
         curIdRec->pck.cl = ROUTINEID;
@@ -9628,8 +9620,6 @@ initScalars::initScalars() :
     // names must already be registered.  lookupMode is still lookUse.
     inSymbol();
 
-    l3var11z.ii = 30;
-    l3var11z.ii = (l3var11z.ii & halfWord) | Bits(24,27,28,29);
     programObj = besm6_alloc_record<IdentRec>(
         offsetof(IdentRec, szRoutine));
     symTabPos = 074004;
@@ -9648,10 +9638,10 @@ initScalars::initScalars() :
     externFileList = NULL;
 
     lookupMode = lookUse;
-    l3var6z = 1;        // not 0, which is what brought us here
+    topSize = 1;        // not 0, which is what brought us here
     moduleDataSize = 0;
     do {
-        programme(l3var6z, programObj, false);
+        programme(topSize, programObj, false);
     } while (CH);
     readToPos80();
 } /* initScalars */
@@ -9685,7 +9675,7 @@ void parseParameters(SigPtr matchTo)
     bool noComma, matching, sawEllips;
     int64_t ii;
     IdentRecPtr &curIdRec = programme::super.back()->curIdRec;
-    int64_t &l2int18z = programme::super.back()->l2int18z;
+    int64_t &formalWords = programme::super.back()->formalWords;
 
     formalCnt = 0;
     lastSig = NULL;
@@ -9720,7 +9710,7 @@ void parseParameters(SigPtr matchTo)
                     error(40); /* errIncompatibleArgumentTypes */
                 matchTo = matchTo == NULL ? NULL : matchTo->next;
             } else {
-                newSig = mkEllipsisSig(l2int18z);
+                newSig = mkEllipsisSig(formalWords);
                 if (lastSig == NULL)
                     curIdRec->setSig(newSig);
                 else
@@ -9767,7 +9757,7 @@ void parseParameters(SigPtr matchTo)
             newSig = new SigRec;
             newSig->s1.pclass = VARID;
             newSig->ptyp = d.type;
-            newSig->s1.poffset = l2int18z;
+            newSig->s1.poffset = formalWords;
             newSig->next = NULL;
             if (lastSig == NULL)
                 curIdRec->setSig(newSig);
@@ -9776,7 +9766,7 @@ void parseParameters(SigPtr matchTo)
             lastSig = newSig;
             // A formal claims one argument slot per word, so a struct's own
             // words are the ones the caller pushes.
-            l2int18z = l2int18z + typeSize(d.type);
+            formalWords = formalWords + typeSize(d.type);
         }
         // The name is remembered, not registered: with no identrec yet there
         // is nothing to hash, so a repeated formal is caught against the
@@ -9807,7 +9797,7 @@ void parseParameters(SigPtr matchTo)
            they are where r6 points, the first at 0, as in C. */
         ii = argWords(curIdRec->sig()) +
              (typeSize(programme::super.back()->typedRetType) > 1 ? 1 : 0);
-        l2int18z = 0;
+        formalWords = 0;
         if (not has(curIdRec->flags(), 23)) {
             ii = -7 - (isMain(curIdRec) ? 3 : ii);
             for (newSig = curIdRec->sig(); newSig; newSig = newSig->next)
@@ -9846,7 +9836,7 @@ void parseParameters(SigPtr matchTo)
 // In parseParameters, store the name where the offset already goes, and
 // check for a repeated formal against the chain instead of the array:
 //
-//       newSig->s1.poffset = l2int18z;
+//       newSig->s1.poffset = formalWords;
 //       newSig->pname = d.name;
 //   ...
 //       if (d.name != 0) {
@@ -9941,11 +9931,11 @@ void exitScope(IdentRecPtr arg[128])
     }
 } /* exitScope */
 
-programme::programme(int64_t & l2arg1z, IdentRecPtr const l2idr2z_, bool bodyBlock_)
+programme::programme(int64_t & argRetSizePtr, IdentRecPtr const l2idr2z_, bool bodyBlock_)
     : procName(l2idr2z_)
 {
     super.push_back(this);
-    localSize = l2arg1z;
+    localSize = argRetSizePtr;
     retRec = sretRec;
     if (curProcNesting == 1 and localSize == 0) {
         initScalars();          // reads the first token itself
@@ -10099,7 +10089,7 @@ programme::programme(int64_t & l2arg1z, IdentRecPtr const l2idr2z_, bool bodyBlo
     // typedefs are over.  Not between two of them: the next may define it.
     if (SY != TYPEDEFSY and typelist) {
         while (typelist) {
-            l2var12z = typelist->id;
+            errName = typelist->id;
             curIdRec = typelist;
             parseDecls(1);
             error(79); /* errNotFullyDefined */
@@ -10252,16 +10242,16 @@ programme::programme(int64_t & l2arg1z, IdentRecPtr const l2idr2z_, bool bodyBlo
                     not externDecl and
                     SY != BECOMES)
                     error(64); /* errIncorrectRangeDefinition */
-                l2bool8z = true;
+                declFlag = true;
                 if (curProcNesting == 1) {
                     curExternFile = externFileList;
                     // A reference to the library's or another module's
                     // variable, not a common: a common would satisfy the
                     // linker and keep it from pulling in the definition.
                     toAlloc = extSymMask;
-                    while (l2bool8z and curExternFile) {
+                    while (declFlag and curExternFile) {
                         if (curExternFile->id == d.name) {
-                            l2bool8z = false;
+                            declFlag = false;
                             if (curExternFile->line == 0) {
                                 curVal.ii = curExternFile->offset;
                                 curIdRec->value() = allocExtSymbol(toAlloc);
@@ -10272,7 +10262,7 @@ programme::programme(int64_t & l2arg1z, IdentRecPtr const l2idr2z_, bool bodyBlo
                         }
                     }
                 }
-                if (l2bool8z) {
+                if (declFlag) {
                     if (staticDecl) {
                         curIdRec->value() = moduleDataSize;
                     } else if (curProcNesting == 1) {
@@ -10350,7 +10340,7 @@ programme::programme(int64_t & l2arg1z, IdentRecPtr const l2idr2z_, bool bodyBlo
                 curFrameRegTemplate = curFrameRegTemplate + frameRegTemplate;
                 /* A result wider than a word comes back through a pointer
                    passed ahead of the arguments: the first word is its. */
-                l2int18z = typeSize(typedRetType) > 1 ? 1 : 0;
+                formalWords = typeSize(typedRetType) > 1 ? 1 : 0;
                 curProcNesting = curProcNesting + 1;
                 /* The display takes one index register per level, and
                    freeRegs is [curProcNesting+1:6]: level 5 leaves the
@@ -10368,7 +10358,7 @@ programme::programme(int64_t & l2arg1z, IdentRecPtr const l2idr2z_, bool bodyBlo
                         error(errArrayResult);
                 }
             } else /*23167*/ {
-                l2int18z = hashTravPtr->r2.level;
+                formalWords = hashTravPtr->r2.level;
                 curFrameRegTemplate = curFrameRegTemplate + indexreg[1];
                 curProcNesting = curProcNesting + 1;
                 if (preDefHead == hashTravPtr) {
@@ -10402,7 +10392,7 @@ programme::programme(int64_t & l2arg1z, IdentRecPtr const l2idr2z_, bool bodyBlo
                 setup(scopeBound);
                 makeFormals();
                 inSymbol();
-                programme(l2int18z, curIdRec, true);
+                programme(formalWords, curIdRec, true);
                 // The formals are above the mark now, so the hash buckets
                 // have to be walked before the rollback releases them.
                 exitScope(symHash);
@@ -10417,7 +10407,7 @@ programme::programme(int64_t & l2arg1z, IdentRecPtr const l2idr2z_, bool bodyBlo
                took it off the pending list, and here it goes back on. */
             if ((curProcNesting == 2 or externDecl) and not staticDecl)
                 curIdRec->flags() = curIdRec->flags() | Bits(20);
-            curIdRec->r2.level = l2int18z;
+            curIdRec->r2.level = formalWords;
             curIdRec->setPreDef(preDefHead);
             preDefHead = curIdRec;
 L23301:
@@ -10503,7 +10493,7 @@ L23301:
         putchar(' ');
         error(18); /* errLabelNotDefined */
     }
-    l2arg1z = sizeCount;
+    argRetSizePtr = sizeCount;
     /* 23364 */
 } /* programme */
 
@@ -10511,29 +10501,29 @@ struct initTables {
     int64_t idx, jdx;
 
     void initInsnTemplates() {
-        Insn l3var1z;
-        Operator l3var2z;
+        Insn insn;
+        Operator op;
 
-        for (l3var1z = ATX; l3var1z <= MADDJ; succ(l3var1z))
-            InsnTemp[l3var1z] = l3var1z * 010000;
+        for (insn = ATX; insn <= MADDJ; succ(insn))
+            InsnTemp[insn] = insn * 010000;
         InsnTemp[ELFUN] = 0500000;
         jdx = KUTC;
-        for (l3var1z = UTC; l3var1z <= VJM; succ(l3var1z)) {
-            InsnTemp[l3var1z] = jdx;
+        for (insn = UTC; insn <= VJM; succ(insn)) {
+            InsnTemp[insn] = jdx;
             jdx = (jdx + 0100000);
         }
         for (idx=1; idx <= 15; ++idx)
             indexreg[idx] = idx * frameRegTemplate;
         jumpType = InsnTemp[UJ];
-        for (l3var2z = MUL; l3var2z<=ASSIGNOP; succ(l3var2z)) {
-            if (has(Bits(MUL, RDIVOP, PLUSOP, MINUSOP), l3var2z)) {
-                opToMode[l3var2z] = 3;
-            } else if (has(Bits(IDIVOP, IMODOP), l3var2z)) {
-                opToMode[l3var2z] = 2;
-            } else if (has(Bits(IMULOP, INTPLUS, INTMINUS), l3var2z)) {
-                opToMode[l3var2z] = 1;
+        for (op = MUL; op<=ASSIGNOP; succ(op)) {
+            if (has(Bits(MUL, RDIVOP, PLUSOP, MINUSOP), op)) {
+                opToMode[op] = 3;
+            } else if (has(Bits(IDIVOP, IMODOP), op)) {
+                opToMode[op] = 2;
+            } else if (has(Bits(IMULOP, INTPLUS, INTMINUS), op)) {
+                opToMode[op] = 1;
             } else {
-                opToMode[l3var2z] = 0;
+                opToMode[op] = 0;
             }
         }
     } /* initInsnTemplates */
@@ -10674,7 +10664,7 @@ void initOptions(int argc, char **argv)
     errsInLine = 0;
     lineCnt = 1;
     eofOverreads = 0;
-    bool110z = false;
+    bailOut = false;
     lookup2 = lookupMode = lookUse;
     moduleOffset = 16384;
     condLabCnt = 1;
