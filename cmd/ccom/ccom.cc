@@ -1533,7 +1533,7 @@ struct programme {
     StrLabel * strLabList;
     /* The switch being parsed.  A label reaches it from wherever it is
        written. */
-    SwState curSwitch;
+    SwState curSwitch{};          // zero, as stmt.p2c's static starts
     /* Non-zero while a switch body is being parsed, so a label knows it has
        one to bind to.  caseStatement counts it up and down, which nests by
        itself. */
