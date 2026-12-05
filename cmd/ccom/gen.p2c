@@ -1,0 +1,2185 @@
+/* The code generator: expression trees to instruction lists. */
+int forValue;
+int curInsnTemplate;
+int condLabCnt;
+insnltyp *insnList;
+int indexreg[16];               // indexreg[0] unused
+/* Shared by formOperator and genFullExpr; none of them outlives the call that
+   sets it. */
+static int nextInsn, rhsMode;
+static insnltyp *saved;
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+static void addToInsnList(int insn) {
+oiptr elt;
+    elt = malloc(sizeof(oneinsn));
+    { register oneinsn *oi = elt;
+        oi->next  =  NULL;
+        oi->mode  =  0;
+        oi->code  =  insn;
+        oi->offset  =  0;
+    }
+    { register insnltyp *il = insnList;
+        if (il->tail == NULL)
+            il->head  =  elt;
+        else
+            il->tail->next  =  elt;
+        il->tail  =  elt;
+    }
+} /* addToInsnList */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+static void addInsnAndOffset(int insn, int l4arg2z) {
+    addToInsnList(insn);
+    insnList->tail->offset  =  l4arg2z;
+} /* addInsnAndOffset */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+static void prependToInsnList(int insn) {
+oiptr elt;
+    elt = malloc(sizeof(oneinsn));
+    { register oneinsn *oi = elt;
+        oi->next  =  insnList->head;
+        oi->mode  =  0;
+        oi->code  =  insn;
+        oi->offset  =  0;
+    }
+    if (insnList->head == NULL) {
+        insnList->tail  =  elt;
+    }
+    insnList->head  =  elt;
+} /* prependToInsnList */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* Extract the packed field described by insnList->shift/width out of the
+   word that is already in the accumulator, and mark the list a plain word.
+   Both of prepLoad's arms need this: an addressable operand loads its word
+   first, while a value -- a function result, a ternary -- is in ACC from the
+   start.  Leaving the second case out is what made `f(x).packedfield` yield
+   the whole word. */
+static void genSliceExtract() {
+kind l4var5z;
+int isSimple, sh, wd, ends;
+    l4var5z  =  insnList->typ.p.pk;
+    isSimple  =  l4var5z < kindArray ||
+                (l4var5z == kindStruct && insnList->typ.rep->lsbord);
+    sh  =  insnList->shift;
+    wd  =  insnList->width;
+    ends  =  sh + wd;
+    if (isSimple) {
+// The commented out optimization is specific to the original BESM-6
+// without a barrel shifter; it is not needed here.
+//      if (30 < sh) {
+//          addToInsnList(ASN64-48 + sh);
+//          addToInsnList(KYTA);
+//      } else {
+            if (sh)
+                addToInsnList(ASN64 + sh);
+//      }
+        if (ends != 48) {
+            curVal.i  =  all1 >> (48 - wd);
+            addToInsnList(KAAX+getFCSToffset());
+        }
+    } else {
+        if (ends != 48)
+            addToInsnList(ASN64-48 + ends);
+        curVal.i  =  all1 << (48 - wd);
+        addToInsnList(KAAX+getFCSToffset());
+    }
+    insnList->st  =  stWORD;
+} /* genSliceExtract */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+static void prepLoad() {
+int helper, l4int2z, l4int3z;
+tptr valueType;
+kind l4var5z;
+state l4st6z;
+int isSimple;
+    { register insnltyp *il = insnList;
+        valueType  =  il->typ;
+        switch (il->ilm) {
+        case ilCONST:
+            curVal.i  =  il->payload;
+            if (typeSize(valueType) == 1) {
+                addToInsnList(curInsnTemplate + getFCSToffset());
+            } else {
+                addToInsnList(KUTC +
+                    allocSymtab((macro * 074001 + curVal.i) & 0777777777777U));
+                addToInsnList(curInsnTemplate);
+            }
+            break;
+        case ilLVAL: {
+            helper  =  il->addrmd;
+            l4int2z  =  il->payload;
+            l4int3z  =  il->disp;
+            if (15 < helper) {
+                /* empty */
+            } else if (helper == 15) {
+                addToInsnList(macro + mcACC2ADDR);
+            } else {
+                helper  =  indexreg[il->addrmd];
+                if ((l4int2z == 0) && (il->st == stWORD)) {
+                    addInsnAndOffset(helper + curInsnTemplate,
+                                     l4int3z);
+                    break; // goto L4602;
+                } else {
+                    addToInsnList(helper + KUTC);
+                }
+            }
+            l4st6z  =  il->st;
+            if (l4st6z == stWORD) {
+                addInsnAndOffset(l4int2z + curInsnTemplate, l4int3z);
+            } else if (l4st6z == stSLICE) {
+                if (l4int3z != l4int2z ||
+                   helper != 15 ||
+                   l4int2z)
+                    addInsnAndOffset(l4int2z + KXTA,
+                                     l4int3z);
+                genSliceExtract();
+            } else {
+                l4var5z  =  valueType.p.pk;
+                if (l4var5z < kindArray ||
+                   (l4var5z == kindStruct && valueType.rep->lsbord)) {
+                    isSimple  =  true;
+                } else {
+                    isSimple  =  false;
+                }
+                addToInsnList(getHelperProc(il->shift ? 41 /* "C/LDB" */ :
+                    isSimple ? 20 /* "C/LDAR" */ : 14 /* "C/RR" */));
+                il->tail->mode  =  1;
+            }
+            // FALLTHRU
+        } /* ilLVAL */
+        case ilRVAL:
+            /* A value already in ACC can still be a slice: GETFIELD on a
+               function result records shift/width without an address to
+               load from.  genSliceExtract clears st, so the fallthrough
+               from ilLVAL cannot extract twice. */
+            if (il->st == stSLICE)
+                genSliceExtract();
+            if (forValue && (valueType == boolType) &&
+               ((il->regsused >> (47-16)) & 1))
+                addToInsnList(KAEX+E1);
+            break;
+        case ilCOND:
+            if (forValue)
+                addInsnAndOffset(macro+mcCOND2INT,
+                    ((il->regsused >> (47-16)) & 1)*010000 + il->payload);
+        } /* switch */
+        il->ilm  =  ilRVAL;
+        il->st   =  stWORD;   /* the value is a plain word in ACC now */
+        il->regsused |= E48;
+    }
+} /* prepLoad */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+static void push() {
+    prepLoad();
+    addToInsnList(macro + mcPUSH);
+} /* push */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+static int omegaIsZeroTest(eptr e) {
+/* True when the value about to be branched on reached the accumulator through
+   a load, so omega already means "is it zero".  Anything else leaves whatever
+   omega the arithmetic set, which is a sign test, and needs an AEX to fix it.
+   NOTOP only flips the polarity bit -- a do-while wraps its condition in one
+   -- and a comma answers with its right operand, so look under both. */
+    while (true) {
+        if (e->op == NOTOP)
+            e  =  e->expr1;
+        else if (e->op == COMMAOP)
+            e  =  e->expr2;
+        else
+            break;
+    }
+    return (e->typ == boolType) |
+           has([SHLEFT..SETOR,GETELT..ALNUM], e->op);
+} /* omegaIsZeroTest */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+static void prepBoolArg(eptr e) {
+/* Load one && / || operand and leave omega meaning "is it zero", for the
+   conditional jump genBoolAnd is about to emit on it.  Same two obligations
+   formOperator(BRANCH) has: a load must survive the peephole, and a value
+   that did not come from one needs the AEX. */
+int wasLval;
+    wasLval  =  insnList->ilm == ilLVAL;
+    prepLoad();
+    if (wasLval)
+        insnList->tail->mode |= mdNoElide;
+    else if (! omegaIsZeroTest(e))
+        addToInsnList(KAEX);
+} /* prepBoolArg */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+static void setAddrTo(int reg) { /* setAddrTo */
+int l4var1z, l4int2z, opCode, l4var4z, l4var5z,
+    l4var6z, regField;
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+void getOffset() {
+      l4var6z = insnList->disp & 077777;
+} /* getOffset */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+    { register insnltyp *il = insnList;
+        l4int2z  =  il->addrmd;
+        opCode  =  KVTM;
+        regField  =  indexreg[reg];
+        l4var4z  =  il->payload;
+        il->regsused |= E48 >> reg;
+        if (il->ilm == ilCONST) {
+            curVal.i  =  il->payload;
+            if (typeSize(il->typ) == 1) {
+                l4var1z  =  openPool();
+                toPool(curVal.i);
+                backToText();
+                curVal.i  =  l4var1z;
+            }
+            l4var6z  =  curVal.i;
+            l4var5z  =  074001;
+            goto L4654;
+        } else if (l4int2z == 18) {
+L4650:      getOffset();
+            if (l4var4z == indexreg[1]) {
+                l4var5z  =  074003;
+L4654:          l4var1z  =  macro * l4var5z + l4var6z;
+                l4var6z  =  allocSymtab(l4var1z & 0777777777777U);
+                addToInsnList(regField + opCode + l4var6z);
+            } else if (l4var4z) {
+                addInsnAndOffset(l4var4z + KUTC, l4var6z);
+                addToInsnList(regField + opCode);
+            } else {
+                addInsnAndOffset(regField + opCode, l4var6z);
+            }
+        } else if (l4int2z == 17) {
+            getOffset();
+            l4var4z  =  insnList->disp;
+            l4var5z  =  insnList->tail->code - KUTC;
+            if (l4var4z) {
+                l4var1z  =  macro * l4var5z + l4var4z;
+                l4var5z  =  allocSymtab(l4var1z & 0777777777777U);
+            }
+            insnList->tail->code  =  regField + l4var5z + opCode;
+        } else if (l4int2z == 16) {
+            getOffset();
+            if (l4var4z)
+                addToInsnList(l4var4z + KUTC);
+            addInsnAndOffset(regField + opCode, l4var6z);
+        } else if (l4int2z == 15) {
+            addToInsnList(KATI + reg);
+            opCode  =  KUTM;
+            goto L4650;
+        } else {
+            addToInsnList(indexreg[l4int2z] + KUTC);
+            goto L4650;
+        }
+    } /* register block */
+    { register insnltyp *il = insnList;
+        il->ilm  =  ilLVAL;
+        il->addrmd  =  reg;
+        il->disp  =  0;
+        il->payload  =  0;
+    }
+} /* setAddrTo */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+static void prepStore() {
+int l4int1z;
+int l4int2z, l4int3z;
+int l4bool4z, l4bool5z;
+state l4st6z;
+kind l4var7z;
+    l4int1z  =  insnList->addrmd;
+    if (15 < l4int1z) {
+        /* nothing? */
+    } else if (l4int1z == 15) {
+        addToInsnList(macro + mcACC2ADDR);
+    } else {
+        addToInsnList(indexreg[l4int1z] + KUTC);
+    }
+    l4bool4z  =  insnList->regsused >> (47-0);
+    l4st6z  =  insnList->st;
+    if (l4st6z != stWORD || l4bool4z)
+        prependToInsnList(macro + mcPUSH);
+    if (l4st6z == stWORD) {
+        if (l4bool4z) {
+            addInsnAndOffset(insnList->payload + KUTC,
+                             insnList->disp);
+            addToInsnList(macro+mcPOP2ADDR);
+        } else {
+            addInsnAndOffset(insnList->payload, insnList->disp);
+        }
+    } else {
+        l4var7z  =  insnList->typ.p.pk;
+        l4int1z  =  typeBits(insnList->typ);
+        l4bool5z  =  l4var7z < kindArray ||
+                     (l4var7z == kindStruct && insnList->typ.rep->lsbord);
+        if (l4st6z == stSLICE) {
+            l4int2z  =  insnList->shift;
+            l4int3z  =  l4int2z + insnList->width;
+            if (l4bool5z) {
+                if (l4int2z)
+                    prependToInsnList(ASN64 - l4int2z);
+            } else {
+                if (l4int3z != 48)
+                    prependToInsnList(ASN64 + 48 - l4int3z);
+            }
+            addInsnAndOffset(KUTC + insnList->payload,
+                             insnList->disp);
+            // binary negation of [(48-l4int3z)..(47 -l4int2z)]
+            curVal.i = all1 << l4int3z | all1 >> (48-l4int2z);
+            addInsnAndOffset(macro+mcPCKSTORE, getFCSToffset());
+        } else {
+            if (! l4bool5z) {
+                l4int2z  =  (insnList->width - l4int1z);
+                if (l4int2z)
+                    prependToInsnList(ASN64 - l4int2z);
+                prependToInsnList(KYTA);
+                prependToInsnList(ASN64 - l4int1z);
+            }
+            addToInsnList(getHelperProc(insnList->shift ?
+                              42 /* "C/STB" */ : 22 /* "C/STAR" */));
+            insnList->tail->mode  =  1;
+        }
+    }
+} /* prepStore */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+static int insnCount() {
+int cnt;
+oiptr cur;
+    cnt  =  0;
+    cur  =  insnList->head;
+    while (cur) {
+        cur  =  cur->next;
+        ++cnt;
+    }
+    return cnt;
+} /* insnCount */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+static void startLVal() {
+    prepLoad();
+    {
+        register insnltyp * il = insnList;
+        il->ilm  =  ilLVAL;
+        il->st  =  stWORD;
+        il->disp  =  0;
+        il->payload  =  0;
+        il->addrmd  =  18;
+    }
+} /* startLVal */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+static void genDeref() {
+int l5var1z, l5var2z;
+    /* The optimised path manipulates addrmd/disp/payload, which only
+       carry meaning for ilLVAL (addressable) operands.  For ilRVAL --
+       e.g. a function-call result whose pointer value is already in ACC
+       -- those fields are uninitialised and would yield garbage; in
+       that case fall through to the general mcACC2ADDR path below. */
+    if (insnList->ilm == ilLVAL && (
+        (insnList->st == stWORD) ||
+        (insnList->st == stSLICE) &&
+        (insnList->shift == 0)))
+     {
+        l5var1z  =  insnList->addrmd;
+        l5var2z  =  insnList->disp;
+        if ((l5var1z == 18) || (l5var1z == 16)) {
+L5220:      addInsnAndOffset((insnList->payload + KWTC), l5var2z);
+        } else {
+            if (l5var1z == 17) {
+                if (l5var2z == 0) {
+                    insnList->tail->code  =  insnList->tail->code +
+                                                KXTA;
+                } else
+                    goto L5220;
+            } else if (l5var1z == 15) {
+                addToInsnList(macro + mcACC2ADDR);
+                goto L5220;
+            } else {
+                addInsnAndOffset((indexreg[l5var1z] + KWTC),
+                                 l5var2z);
+            }
+        }
+    } else {
+        /* A right-aligned pointer field needs no extraction in this mode
+           either: mcACC2ADDR is ATI, which takes A[15:1], exactly the bits
+           WTC takes above.  Without this, prepLoad's stSLICE arm would emit
+           a redundant shift/mask first. */
+        if (insnList->st == stSLICE && insnList->shift == 0)
+            insnList->st  =  stWORD;
+        startLVal();
+        addToInsnList(macro + mcACC2ADDR);
+    }
+    insnList->disp  =  0;
+    insnList->payload  =  0;
+    insnList->addrmd  =  16;
+    insnList->st = stWORD;
+} /* genDeref */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+static void negateCond() {
+    if (insnList->ilm == ilCONST) {
+        insnList->payload  =  ! insnList->payload;
+    } else {
+        insnList->regsused  =  insnList->regsused ^ [16];
+    }
+} /* negateCond */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* Peel constant terms from a dynamic array index.  Pointer subscripts do not
+   reach this helper: they are lowered to pointer arithmetic and DEREF before
+   code generation.  A constant-only index stays intact so genGetElt can keep
+   doing compile-time bounds checking against the declared bounds. */
+static eptr stripIdx(eptr idx, int *offset) {
+eptr c;
+    *offset = 0;
+    while ((idx->op == INTPLUS) || (idx->op == INTMINUS)) {
+        c = idx->expr2;
+        if ((c->op == GETENUM) && (c->typ == intType)) {
+            if (idx->op == INTPLUS)
+                *offset += c->num1;
+            else
+                *offset -= c->num1;
+            idx = idx->expr1;
+        } else if ((idx->op == INTPLUS) &&
+                   (idx->expr1->op == GETENUM) &&
+                   (idx->expr1->typ == intType)) {
+            *offset += idx->expr1->num1;
+            idx = idx->expr2;
+        } else
+            return idx;
+    }
+    return idx;
+} /* stripIdx */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+static int allocGlobalObject(irptr arg) {
+    if (arg->r1.pos == 0) {
+        if (arg->flags & [20, 21]) {
+            curVal.i  =  arg->id;
+            arg->r1.pos  =  allocExtSymbol(extSymMask);
+        } else {
+            arg->r1.pos  =  symTabPos;
+            putToSymTab(0U);
+        }
+    }
+    return arg->r1.pos;
+} /* allocGlobalObject */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+static int isCheapLval(eptr e) {
+/* An lvalue whose address is reached without touching the accumulator and
+   without side effects: a plain variable, a dereference of one, a field of
+   such an lvalue, or an element at a variable index.  genRMWAssign may walk
+   one of these twice instead of materializing its address on the stack.
+   The element case does not look at the base for the same reason the field
+   case does not add code: reaching it only adjusts the displacement.
+   A pinned base (NOOP) is the cheapest of all -- genFullExpr answers it with
+   a bare descriptor, and at most a WTC/VTM reload for a base sharing the
+   fallback register, neither of which touches the accumulator -- but only on
+   that path: the arm that finds the register no longer live rebuilds the
+   address from expr2, which does cost instructions and the accumulator. */
+int idxOffset;
+    switch (e->op) {
+    case GETVAR:   return true;
+    case DEREF:    return e->expr1->op == GETVAR;
+    case GETFIELD: return isCheapLval(e->expr1);
+    case GETELT:   return stripIdx(e->expr2, &idxOffset)->op == GETVAR;
+    case NOOP:     return (e->typ.p.psize != 0) | has(liveRegs, e->typ.p.pad);
+    default:       return false;
+    }
+} /* isCheapLval */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+void genFullExpr(eptr exprToGen) { /* genFullExpr */
+int arg1Const, arg2Const;
+insnltyp *otherIns;
+word arg1Val, arg2Val;
+operator curOP;
+int work;
+irptr varRec;                   /* the variable or field being reached */
+/* The normalization mode to stamp on the instruction being emitted, which
+   every arm settles before jumping to the one place that stores it. */
+int insnMode;
+/* The instruction each standard function lowers to, read once, below. */
+static int funcInsn[7] = {
+    [fnABS]    = KAMX,
+    [fnCARD]   = KACX,
+    [fnMINEL]  = macro + mcMINEL,
+    [fnMALLOC] = macro + mcMALLOC,
+    [fnABSI]   = KAMX };
+/* What genRecip answered about the constant divisor: read by genConstDiv,
+   and by opfMOD to tell a power of two from anything else. */
+int recip;
+/* SHLEFT is 0, so the operators SHLEFT..STKLVAL are simply the first 35: the
+   fill gives every one of them the quiet default, and the designators name
+   the ones that differ. */
+static int opToInsn[STKLVAL+1] = {
+    0:34,
+    [SHLEFT]=28, [SHRIGHT]=29,
+    [SETAND]=KAAX, [SETXOR]=KAEX, [SETOR]=KAOX,
+    [MUL]=KMUL, [RDIVOP]=KDIV,
+    [IDIVOP]=8, /* C/DI */
+    [IMODOP]=6,  /* C/MD */
+    [PLUSOP]=KADD, [MINUSOP]=KSUB,
+    [IMULOP]=KMUL, [INTPLUS]=KADD, [INTMINUS]=KSUB };
+static opflg opFlags[STKLVAL+1] = {
+    opfCOMM:34,
+    [SHLEFT]=opfSHIFT, [SHRIGHT]=opfSHIFT,
+    [ANDOP]=opfAND, [IDIVOP]=opfDIV, [IMODOP]=opfMOD,
+    [OROP]=opfOR, [IMULOP]=opfMULMSK, [ASSIGNOP]=opfASSN };
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+void genHelper() {
+    push();
+    saved  =  insnList;
+    insnList  =  otherIns;
+    prepLoad();
+    addToInsnList(getHelperProc(nextInsn));
+    insnList->regsused  =  insnList->regsused | saved->regsused | [11:14];
+    saved->tail->next  =  insnList->head;
+    insnList->head  =  saved->head;
+} /* genHelper */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+void prepMultiWord() {
+int l5var1z;
+insnltyp *l5var2z;
+    l5var1z  =  (otherIns->regsused >> (47-12)) & 1;
+    setAddrTo(12);
+    if (l5var1z) {
+        addToInsnList(KITA+12);
+        addToInsnList(macro + mcPUSH);
+    }
+    l5var2z  =  insnList;
+    insnList  =  otherIns;
+    setAddrTo(14);
+    if (l5var1z) {
+        addToInsnList(macro + mcPOP);
+        addToInsnList(KATI+12);
+    }
+    l5var2z->regsused  =  insnList->regsused | l5var2z->regsused;
+    l5var2z->tail->next  =  insnList->head;
+    l5var2z->tail  =  insnList->tail;
+    insnList  =  l5var2z;
+} /* prepMultiWord */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+void tryFlip(int commutes) {
+int l5var1z;
+insnltyp *l5var2z;
+    if (! (otherIns->regsused >> (47-0))) {
+        l5var1z  =  0;
+    } else if (insnList->regsused >> (47-0)) {
+        l5var1z  =  3;
+    } else {
+        l5var1z  =  commutes + 1;
+    }
+    switch (l5var1z) {
+    case 2:
+L22:
+        saved  =  insnList;
+        insnList  =  otherIns;
+        otherIns  =  saved;
+    // FALLTHRU
+    case 0:
+        prepLoad();
+        saved  =  insnList;
+        insnList  =  otherIns;
+        curInsnTemplate  =  nextInsn;
+        prepLoad();
+        curInsnTemplate  =  KXTA;
+        break;
+    case 1:
+        if (nextInsn == KSUB) {
+            nextInsn  =  KRSUB;
+            goto L22;
+        }
+        // FALLTHRU
+    case 3:
+        prepLoad();
+        addToInsnList(indexreg[15] + nextInsn);
+        l5var2z  =  insnList;
+        insnList  =  otherIns;
+        push();
+        saved  =  insnList;
+        insnList  =  l5var2z;
+    } /* switch */
+    insnList->tail->mode  =  0;
+    saved->tail->next  =  insnList->head;
+    insnList->head  =  saved->head;
+    insnList->regsused  =  insnList->regsused | E48;
+} /* tryFlip */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+void genBoolAnd() {
+/* A one-constant pair still takes the ordinary chain path.  OROP has already
+   negated both lists before calling here, and a constant right operand must
+   not discard the left operand's side effects.  The chain also normalizes a
+   surviving nonzero operand to Boolean 1.  Two constants fold in mkExprFold. */
+int lhsNeg, rhsNeg;
+int lhsLab, rhsLab, joinLab;
+insnltyp *lhsList;
+int allRegs, oldFVal;
+    lhsNeg  =  (insnList->regsused >> (47-16)) & 1;
+    rhsNeg  =  (otherIns->regsused >> (47-16)) & 1;
+    joinLab  =  condLabCnt;
+    ++condLabCnt;
+    oldFVal  =  forValue;
+    forValue  =  false;
+    if (insnList->ilm == ilCOND) {
+        lhsLab  =  insnList->payload;
+    } else {
+        lhsLab  =  0;
+        prepBoolArg(exprToGen->expr1);
+    }
+    if (otherIns->ilm == ilCOND)
+        rhsLab  =  otherIns->payload;
+    else
+        rhsLab  =  0;
+    allRegs  =  insnList->regsused | otherIns->regsused;
+    lhsList  =  insnList;
+    if (rhsLab == 0) {
+        insnList  =  otherIns;
+        prepBoolArg(exprToGen->expr2);
+        otherIns  =  insnList;
+        insnList  =  lhsList;
+    }
+    if (lhsLab == 0) {
+        if (rhsLab == 0) {
+            addInsnAndOffset(macro + lhsNeg, joinLab);
+            lhsList  =  insnList;
+            insnList  =  otherIns;
+            addInsnAndOffset(macro + rhsNeg, joinLab);
+        } else {
+            if (rhsNeg) {
+                addInsnAndOffset(macro + lhsNeg, joinLab);
+                lhsList  =  insnList;
+                insnList  =  otherIns;
+                addInsnAndOffset(macro + mcJUMP,
+                                 (joinLab << 12) + rhsLab);
+            } else {
+                addInsnAndOffset(macro + lhsNeg, rhsLab);
+                joinLab  =  rhsLab;
+                lhsList  =  insnList;
+                insnList  =  otherIns;
+            }
+        }
+    } else {
+        if (rhsLab == 0) {
+            if (lhsNeg) {
+                addInsnAndOffset(macro + mcJUMP,
+                                 (joinLab << 12) + lhsLab);
+                lhsList  =  insnList;
+                insnList  =  otherIns;
+                addInsnAndOffset(macro + rhsNeg, joinLab);
+            } else {
+                lhsList  =  insnList;
+                insnList  =  otherIns;
+                addInsnAndOffset(macro + rhsNeg, lhsLab);
+                joinLab  =  lhsLab;
+            }
+        } else {
+            if (lhsNeg) {
+                if (rhsNeg) {
+                    addInsnAndOffset(macro + mcJUMP,
+                                     (joinLab << 12) + lhsLab);
+                    lhsList  =  insnList;
+                    insnList  =  otherIns;
+                    addInsnAndOffset(macro + mcJUMP,
+                                     (joinLab << 12) + rhsLab);
+                } else {
+                    addInsnAndOffset(macro + mcJUMP,
+                                     (rhsLab << 12) + lhsLab);
+                    lhsList  =  insnList;
+                    insnList  =  otherIns;
+                    joinLab  =  rhsLab;
+                }
+            } else {
+                lhsList  =  insnList;
+                insnList  =  otherIns;
+                joinLab  =  lhsLab;
+                if (rhsNeg)
+                    addInsnAndOffset(macro + mcJUMP,
+                                     (lhsLab << 12) + rhsLab);
+                else
+                    addInsnAndOffset(macro + 3,
+                                     (lhsLab << 12) + rhsLab);
+            }
+        }
+    }
+    insnList->regsused  =  allRegs & (~[16]);
+    lhsList->tail->next  =  insnList->head;
+    insnList->head  =  lhsList->head;
+    insnList->ilm  =  ilCOND;
+    insnList->payload  =  joinLab;
+    forValue  =  oldFVal;
+} /* genBoolAnd */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+void genGetElt() { /* genGetElt */
+int l5var1z, dimCnt, curDim, l5var4z, l5var5z, l5var6z,
+        l5var7z, l5var8z;
+insnltyp insnCopy;
+insnltyp *copyPtr, *l5ins21z;
+int l5var22z, l5var23z;
+int l5var24z;
+int isPacked;
+tptr l5var26z;
+ilmode l5ilm28z;
+eptr l5var29z, idxExpr, baseExpr;
+insnltyp *getEltInsns[10];
+int idxOffsets[10];
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+    dimCnt  =  0;
+    baseExpr = exprToGen;
+    while (baseExpr->op == GETELT)
+        baseExpr = baseExpr->expr1;
+    if (baseExpr->op == GETVAR && baseExpr->id1 == flatMemVar) {
+        /* A byte through a char pointer: the pointer in the accumulator, and
+           a shift, which no packed element has here, to say that it is one. */
+        genFullExpr(exprToGen->expr2);
+        prepLoad();
+        { register insnltyp *il = insnList;
+            il->ilm  =  ilLVAL;
+            il->st  =  stPACKED;
+            il->typ  =  charType;
+            il->addrmd  =  16;
+            il->disp  =  0;
+            il->payload  =  0;
+            il->width  =  8;
+            il->shift  =  1;
+            il->regsused |= [0, 11:14];
+        }
+        return;
+    }
+    /* An array of chars that need not begin a word is reached through a char
+       pointer; one that gets here was missed. */
+    if ((exprToGen->typ.p.pk == kindArray) && isCharBased(exprToGen->typ) &&
+        ! charAligned(exprToGen))
+        error(206);
+    l5var29z  =  exprToGen;
+    while (l5var29z->op == GETELT) {
+        idxExpr = stripIdx(l5var29z->expr2, &idxOffsets[dimCnt]);
+        genFullExpr(idxExpr);
+        getEltInsns[dimCnt]  =  insnList;
+        ++dimCnt;
+        l5var29z  =  l5var29z->expr1;
+    }
+    genFullExpr(l5var29z);
+    l5ins21z  =  insnList;
+    insnCopy  =  *insnList;
+    copyPtr  =  &insnCopy;
+    l5var22z  =  freeRegs;
+    for (curDim = 0; curDim < dimCnt; ++curDim)
+        l5var22z &= ~getEltInsns[curDim]->regsused;
+    for (curDim = dimCnt - 1; curDim >= 0; --curDim) {
+        l5var26z  =  insnCopy.typ.rep->base;
+        isPacked  =  insnCopy.typ.p.pad;
+        l5var7z  =  0;
+        l5var8z  =  typeSize(l5var26z);
+        insnList  =  getEltInsns[curDim];
+        l5ilm28z  =  insnList->ilm;
+        /* A literal index was deliberately not stripped: the declared size
+           still governs the compile-time check.  Only a dynamic index uses
+           an effective base after its constant terms have been peeled. */
+        if (l5ilm28z != ilCONST)
+            l5var7z -= idxOffsets[curDim];
+        if (! isPacked)
+            insnCopy.disp  =  insnCopy.disp - l5var8z * l5var7z;
+        if (l5ilm28z == ilCONST) {
+            curVal.i  =  insnList->payload;
+            if ((curVal.i < l5var7z) ||
+               (insnCopy.typ.rep->asize <= curVal.i))
+                error(29); /* errIndexOutOfBounds */
+            if (isPacked) {
+                l5var4z  =  curVal.i - l5var7z;
+                l5var5z  =  insnCopy.typ.rep->perword;
+                insnCopy.regsused |= E48;
+                insnCopy.disp  =  l5var4z / l5var5z + insnCopy.disp;
+                l5var6z  =  (l5var5z-1-l5var4z % l5var5z) *
+                           insnCopy.typ.p.pad;
+                switch (insnCopy.st) {
+                case stWORD: insnCopy.shift  =  l5var6z; break;
+                case stSLICE: insnCopy.shift  =  insnCopy.shift + l5var6z +
+                                           typeBits(insnCopy.typ) - 48; break;
+                case stPACKED: error(errUsingVarAfterIndexingPackedArray);
+                } /* switch */
+                insnCopy.width  =  insnCopy.typ.p.pad;
+                insnCopy.st  =  stSLICE;
+            }  else {
+                insnCopy.disp  =  curVal.i  * typeSize(l5var26z) +
+                                  insnCopy.disp;
+            }
+        } else {
+            if (l5var8z != 1) {
+                prepLoad();
+                curVal.i  =  typeSize(l5var26z) | E48;
+                addToInsnList(KMUL + getFCSToffset());
+                insnList->tail->mode  =  1;
+                if (l5var7z >= 0)
+                    addToInsnList(KYTA+64);
+                else
+                    addToInsnList(macro + mcMULTI);
+           }
+           if ((l5ilm28z == ilCOND) ||
+              (l5ilm28z == ilLVAL) &&
+              (insnList->st != stWORD))
+               prepLoad();
+           l5var23z  =  insnCopy.regsused | insnList->regsused;
+           if (! isPacked) {
+               if (insnCopy.addrmd == 18) {
+                    if (insnList->ilm == ilRVAL) {
+                        insnCopy.addrmd  =  15;
+                    } else {
+                        insnCopy.addrmd  =  16;
+                        curInsnTemplate  =  KWTC;
+                        prepLoad();
+                        curInsnTemplate  =  KXTA;
+                    }
+                    insnCopy.tail  =  insnList->tail;
+                    insnCopy.head  =  insnList->head;
+                } else {
+                    if (insnCopy.addrmd >= 15) {
+                        l5var1z  =   minel(l5var22z);
+                        if (0 >= l5var1z) {
+                            l5var1z  =  minel(freeRegs & (~ insnCopy.regsused));
+                            if (0 >= l5var1z)
+                                l5var1z  =  9;
+                        }
+                        saved  =  insnList;
+                        insnList  =  copyPtr;
+                        l5var23z |= E48 >> l5var1z;
+                        if (insnCopy.addrmd == 15) {
+                            addToInsnList(KATI + l5var1z);
+                        } else {
+                            addToInsnList(indexreg[l5var1z] + KVTM);
+                        }
+                        insnCopy.addrmd  =  l5var1z;
+                        insnCopy.regsused |= E48 >> l5var1z;
+                        insnList  =  saved;
+                    } else {
+                            l5var1z  =  insnCopy.addrmd;
+                    }
+                    if (has(insnList->regsused, l5var1z)) {
+                         push();
+                         insnList->tail->next  =  insnCopy.head;
+                         insnCopy.head  =  insnList->head;
+                         insnList  =  copyPtr;
+                         addInsnAndOffset(macro+mcADDSTK2REG, l5var1z);
+                    } else {
+                         if (insnList->ilm == ilRVAL) {
+                             addInsnAndOffset(macro+mcADDACC2REG, l5var1z);
+                         } else {
+                             curInsnTemplate  =  KWTC;
+                             prepLoad();
+                             curInsnTemplate  =  KXTA;
+                             addToInsnList(indexreg[l5var1z] + KUTM);
+                         }
+                         insnCopy.tail->next  =  insnList->head;
+                         insnCopy.tail  =  insnList->tail;
+                     }
+                }
+           } else {
+                if (insnCopy.st == stWORD) {
+                    prepLoad();
+                    if (l5var7z) {
+                        curVal.i  =  0 - l5var7z;
+                        addToInsnList(KADD+getFCSToffset());
+                        insnList->tail->mode  =  1;
+                    }
+                    l5var24z  =  insnCopy.regsused >> (47-0);
+                    if (l5var24z)
+                        addToInsnList(macro + mcPUSH);
+                    saved  =  insnList;
+                    insnList  =  copyPtr;
+                    setAddrTo(14);
+                    if (l5var24z)
+                        addToInsnList(macro + mcPOP);
+                    l5var23z |= [0, 10, 11, 13, 14];
+                    insnCopy.st  =  stPACKED;
+                    insnCopy.disp  =  0;
+                    insnCopy.payload  =  0;
+                    insnCopy.width  =  insnCopy.typ.p.pad;
+                    curVal.i  =  insnCopy.width;
+                    if (curVal.i == 24)
+                        curVal.i  =  7;
+                    addToInsnList(allocSymtab(  /* c$00 */
+                        (helperNames[21] | curVal.i) << 24 | extSymMask)+(KVTM+I11));
+                    insnCopy.addrmd  =  16;
+                    insnCopy.shift  =  0;
+                    saved->tail->next  =  insnCopy.head;
+                    insnCopy.head  =  saved->head;
+                } else {
+                    error(errUsingVarAfterIndexingPackedArray);
+                }
+            }
+            insnCopy.regsused  =  l5var23z;
+        }
+        insnCopy.typ  =  l5var26z;
+    }
+    insnList  =  l5ins21z;
+    *insnList  =  insnCopy;
+} /* genGetElt */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+void genEntry() { /* genEntry */
+/* A struct argument at least this wide is streamed onto the stack by
+   C/LNGPAR instead of by one load per word.  The call is three instructions,
+   or four where the struct is the first argument and has to load word 0
+   itself, whatever the width; below this the unrolled run is shorter.  The
+   width is where size turns, not speed: C/LNGPAR runs about three
+   instructions per word against the unrolled one. */
+const int loopArgSz = 4;
+eptr l5exp1z, l5exp2z, calleeExp;
+irptr l5idr5z;
+/* needPush says the accumulator holds a value that has to be pushed before
+   another is loaded over it -- which is the same thing as "this is not the
+   first argument", and after the list the same thing again as "argument 1 is
+   on the stack" for the indirect call's tail macro. */
+int isProc, needPush, isIndir;
+int calleeFl, nWords, tailMacro, slot;
+int isVarArg, tmpOff;
+irptr tmp;
+insnltyp *l5inl20z;
+tptr routTyp, resTyp;
+sigptr curSig;
+//
+    l5exp1z  =  exprToGen->expr1;
+    isIndir  =  exprToGen->op == INDCALL;
+    if (isIndir) {
+        /* Everything about the callee comes from the type it is reached
+           through: the result, the parameter list, and the flags that shape
+           the call.  Nothing is known about the registers the routine at the
+           other end uses, so every one of them counts as clobbered. */
+        calleeExp  =  exprToGen->expr2;
+        routTyp  =  ptrBase(calleeExp->typ);
+        resTyp  =  routTyp.rep->rresult;
+        curSig  =  routTyp.rep->rparams;
+        calleeFl  =  routTyp.rep->rflags | [0:15];
+    } else {
+        l5idr5z  =  exprToGen->id2;
+        resTyp  =  l5idr5z->typ;
+        curSig  =  l5idr5z->r1.sig;
+        calleeFl  =  l5idr5z->flags;
+    }
+    isProc  =  resTyp == voidType;
+    isVarArg  =  (calleeFl >> (47-23)) & 1;
+    insnList = malloc(sizeof(insnltyp));
+    insnList->head  =  NULL;
+    insnList->tail  =  NULL;
+    insnList->typ  =  resTyp;
+    /* The display registers the callee names are not the caller's business:
+       calleeSaved is put back before the call returns.  Leaving them in
+       regsused would fold them into usedRegs when the list is emitted, and
+       genOneOp would then take a base pinned there out of liveRegs. */
+    insnList->regsused  =  ((calleeFl & ~calleeSaved) | [7:15]) & [0:8, 10:15];
+    insnList->ilm  =  ilRVAL;
+    insnList->st  =  stWORD;   /* prepLoad reads st on every ilRVAL list */
+    /* C's convention: every argument in its own words, pushed in the order
+       written, the last word left in the accumulator and M14 counting them
+       down from zero.  A tail actual is one word like any other. */
+    needPush  =  false;
+    nWords  =  0;
+    /* A result wider than a word is written by the callee into a frame
+       temporary of this statement, whose address is passed ahead of the
+       arguments; the call's value is then that temporary. */
+    tmpOff  =  -1;
+    if (! isProc && typeSize(resTyp) > 1) {
+        tmp = malloc(offsetof(identrec, szIdent));
+        tmpOff  =  localSize;
+        localSize += typeSize(resTyp);
+        if (sizeCount < localSize)
+            sizeCount  =  localSize;
+        { register identrec *ir = tmp;
+            ir->pck.p.offset  =  curFrameRegTemplate;
+            ir->pck.p.cl  =  VARID;
+            ir->typ  =  resTyp;
+            ir->value  =  tmpOff;
+        }
+        l5inl20z  =  insnList;
+        genFullExpr(mkExpr(GETVAR, resTyp, (eptr)tmp, NULL));
+        setAddrTo(14);
+        addToInsnList(KITA+14);
+        nWords  =  1;
+        needPush  =  true;
+        insnList->regsused  =  insnList->regsused | l5inl20z->regsused;
+    }
+    while (l5exp1z) {
+        l5exp2z  =  l5exp1z->expr2;
+        l5exp1z  =  l5exp1z->expr1;
+        l5inl20z  =  insnList;
+        genFullExpr(l5exp2z);
+        /* The formal says how many argument slots the actual fills, since it
+           is the formal that laid the callee's frame out.  One wider than a
+           word claims that many, and the struct's own words go into them:
+           passed by value in the literal sense.  Each push fuses with the
+           load that follows it into an XTS, and the last word is left in the
+           accumulator, where an argument of one word would have been.
+           A formal one word wide takes an address instead of a value when the
+           value does not fit one. */
+        if (isVarArg && curSig && curSig->next == NULL)
+            curSig  =  NULL;      // the marker: the rest is the tail
+        nWords += curSig ? typeSize(curSig->ptyp) : 1;
+        if (curSig == NULL || typeSize(curSig->ptyp) == 1) {
+            if (typeSize(insnList->typ) == 1) {
+                prepLoad();
+            } else {
+                setAddrTo(14);
+                addToInsnList(KITA+14);
+            }
+        } else if (typeSize(curSig->ptyp) < loopArgSz) {
+            setAddrTo(14);
+            for (slot = 0; slot < typeSize(curSig->ptyp); ++slot) {
+                if (slot)
+                    addToInsnList(macro + mcPUSH);
+                addInsnAndOffset(I14 + KXTA, slot);
+            }
+        } else {
+            /* C/LNGPAR streams the words instead.  Its opening XTS pushes
+               whatever is in the accumulator, which is the previous argument
+               -- so that push is the one this loop would have prepended, and
+               word 0 is read from where the address register already points.
+               As the first argument there is nothing to push ahead of the
+               struct, so word 0 is loaded here and the register starts one
+               past it. */
+            slot  =  typeSize(curSig->ptyp) - 1;
+            if (! needPush) {
+                ++insnList->disp;
+                setAddrTo(14);
+                addInsnAndOffset(I14 + KXTA, -1);
+                --slot;
+            } else {
+                setAddrTo(14);
+                needPush  =  false;
+            }
+            addToInsnList(KVTM+I12 + getValueOrAllocSymtab(-slot));
+            addToInsnList(getHelperProc(19)); /* "C/LNGPAR" */
+            insnList->regsused |= (E48 >> 12) | (E48 >> 13);
+        }
+        if (curSig)
+            curSig  =  curSig->next;
+        if (needPush)
+            prependToInsnList(macro + mcPUSH);
+        needPush  =  true;
+        if (l5inl20z->tail) {
+            l5inl20z->tail->next  =  insnList->head;
+            insnList->head  =  l5inl20z->head;
+        }
+        insnList->regsused  =  insnList->regsused | l5inl20z->regsused;
+    }
+    if (isIndir) {
+        /* A directly addressable pointer -- one whose whole insnList is a
+           deferred address -- is reached by WTC, which puts the entry address
+           in C for the VJM and touches neither the accumulator, where the
+           last argument is sitting, nor the mode register.
+           Any other pointer has to be loaded, and the load wants the
+           accumulator, so it is marshalled like one more argument: the push
+           takes the last one out of the accumulator and fuses with the load
+           that follows into a single XTS.  STI then does both halves at once,
+           taking the address into M12 and popping the argument back.  With no
+           arguments there is nothing to pop and ATI serves.  One based on M14
+           has to be loaded before the count goes in there. */
+        l5inl20z  =  insnList;
+        genFullExpr(calleeExp);
+        if (insnList->head || insnList->ilm != ilLVAL ||
+            insnList->st != stWORD || insnList->addrmd == 15 ||
+            insnList->addrmd == 14 || insnList->payload == I14) {
+            prepLoad();
+            if (needPush)
+                prependToInsnList(macro + mcPUSH);
+            tailMacro  =  needPush ? KSTI+12 : KATI+12;
+        } else {
+            if (nWords)
+                prependToInsnList(KVTM+I14 + getValueOrAllocSymtab(-nWords));
+            curInsnTemplate  =  KWTC;
+            prepLoad();
+            curInsnTemplate  =  KXTA;
+            tailMacro  =  0;
+        }
+        if (l5inl20z->tail) {
+            l5inl20z->tail->next  =  insnList->head;
+            insnList->head  =  l5inl20z->head;
+        }
+        insnList->regsused  =  insnList->regsused | l5inl20z->regsused;
+        if (tailMacro) {
+            addToInsnList(tailMacro);
+            if (nWords)
+                addToInsnList(KVTM+I14 + getValueOrAllocSymtab(-nWords));
+            addToInsnList(KUTC+I12);
+        }
+        addToInsnList(KVJM+I13);
+    } else {
+        if (nWords)
+            addToInsnList(KVTM+I14 + getValueOrAllocSymtab(-nWords));
+        addToInsnList(allocGlobalObject(l5idr5z) + (KVJM+I13));
+    }
+    /* Entered with R = 7, which is how it comes back. */
+    insnList->tail->mode  =  1;
+    /* Nothing follows the call: the callee pops its arguments, and its entry
+       helper saves M1..M6.  A frameless routine has no helper to do that,
+       which is why one that uses a display register does not get to stay
+       frameless. */
+    /* Registers 2..6 are callee-saved, so a pinned base in one of them already
+       survives the call.  Reload only a spilled base in a caller-clobbered
+       fallback register (normally M14).  WTC takes the saved address from the
+       slot into C, VTM then lands it in the register; neither touches the
+       accumulator, which may hold a function result. */
+    l5exp2z  =  pinList;
+    while (l5exp2z) {
+        if (l5exp2z->typ.p.psize &&
+            6 < l5exp2z->typ.p.pad &&
+            E48 >> l5exp2z->typ.p.pad & calleeFl) {
+            addInsnAndOffset(curFrameRegTemplate + KWTC, l5exp2z->typ.p.psize - 1);
+            addToInsnList(KVTM + indexreg[l5exp2z->typ.p.pad]);
+        }
+        l5exp2z  =  l5exp2z->expr1;
+    }
+    usedRegs  =  (usedRegs | (calleeFl & ~calleeSaved)) & [1:15];
+    if (! isProc) {
+        insnList->typ  =  resTyp;
+        insnList->regsused  =  insnList->regsused | E48;
+        insnList->ilm  =  ilRVAL;
+        liveRegs &= ~(calleeFl & ~calleeSaved);
+        if (tmpOff >= 0) {
+            /* The value is the temporary, read as a local struct is. */
+            insnList->ilm  =  ilLVAL;
+            insnList->st  =  stWORD;
+            insnList->payload  =  curFrameRegTemplate;
+            insnList->disp  =  tmpOff;
+            insnList->addrmd  =  18;
+        }
+    }
+} /* genEntry */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+void startInsnList() {
+    insnList = malloc(sizeof(insnltyp));
+    insnList->tail  =  NULL;
+    insnList->head  =  NULL;
+    insnList->typ  =  exprToGen->typ;
+    insnList->regsused  =  0U;
+    insnList->ilm  =  ilCONST;
+    insnList->payload  =  exprToGen->num1;
+    insnList->addrmd  =  exprToGen->num2;
+    insnList->st  =  stWORD;
+} /* startInsnList */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+void genCopy() {
+int size;
+insnltyp *lhsIns, *rhsIns;
+    size  =  typeSize(insnList->typ);
+    if (size == 1) {
+        lhsIns  =  insnList;
+        insnList  =  otherIns;
+        prepLoad();
+        rhsIns  =  insnList;
+        insnList  =  lhsIns;
+        prepStore();
+        lhsIns  =  insnList;
+        if (rhsIns->tail == NULL) {
+            rhsIns->head  =  lhsIns->head;
+        } else {
+            rhsIns->tail->next  =  lhsIns->head;
+        }
+        if (lhsIns->tail)
+            rhsIns->tail  =  lhsIns->tail;
+        rhsIns->regsused  =  rhsIns->regsused | lhsIns->regsused | E48;
+        rhsIns->ilm  =  ilRVAL;
+        insnList  =  rhsIns;
+    } else {
+        prepMultiWord();
+        genOneOp();
+        --size;
+        formAndAlign(KVTM+I13 + getValueOrAllocSymtab(-size));
+        work  =  moduleOffset;
+        form2Insn(KUTC+I14 + size, KXTA+I13);
+        form3Insn(KUTC+I12 + size, KATX+I13,
+                  KVLM+I13 + work);
+        usedRegs |= [12:14];
+    }
+} /* genCopy */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+void genComparison() {
+/* Which comparison, as its distance from NEOP: the pair for one relation is
+   adjacent, so the low bit is the negated sense and comes off into negate. */
+int cmpIdx;
+kind curVarKind;
+int negate;
+tptr cmpType;
+int mode, size;
+    cmpIdx  =  curOP - NEOP;
+    negate  =  cmpIdx & 1U;
+    cmpIdx -= negate;
+    cmpType  =  insnList->typ;
+    curVarKind  =  cmpType.p.pk;
+    size  =  typeSize(cmpType);
+    if (cmpType == realType) {
+        work  =  1;
+    } else if (curVarKind == kindScalar)
+        work  =  3;
+    else {
+        work  =  4;
+    }
+    if (size != 1) {
+        prepMultiWord();
+        addInsnAndOffset(KVTM+I11, 1 - size);
+        work = cmpIdx == 4 ? 26 : 23 + (cmpIdx >> 1);
+        addToInsnList(getHelperProc(work)); /* P/EQ */
+        insnList->ilm  =  ilRVAL;
+        negate  =  ! negate;
+    } else if (cmpIdx == 0) {
+        nextInsn  =  KAEX;
+        tryFlip(true);
+L7504:      insnList->ilm  =  ilCOND;
+        insnList->payload  =  0;
+    } else {
+        if (isFatPtr(cmpType)) {
+            nextInsn  =  45;                        /* c$cmp */
+            genHelper();
+            insnList->tail->mode  =  1;
+            addToInsnList(KSUB);    /* for the omega of a sign test */
+            insnList->tail->mode  =  1;
+            goto L7504;
+        }
+        switch (work) {
+        case 1:
+            mode  =  3;
+L7514:          nextInsn  =  KSUB;
+            tryFlip(false);
+            insnList->tail->mode  =  mode;
+            if (mode == 3) {
+                addToInsnList(KNTR+023);
+                insnList->tail->mode  =  2;
+            }
+            goto L7504;
+        case 3:
+            mode  =  1;
+            goto L7514;
+        case 4:
+            nextInsn  =  KARX;
+            prepLoad();
+            addToInsnList(KAEX+ALLONES);
+            tryFlip(true);
+            goto L7504;
+        } /* switch */
+    }
+    insnList->regsused  =  insnList->regsused & (~[16]);
+    if (negate)
+         negateCond();
+} /* genComparison */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+void genCondOp() {
+/*
+ * Code generation for the ternary conditional operator
+ *      exprToGen = CONDOP{cond, ALTERN{then, else}}
+ *
+ * Strategy: build a single deferred ilRVAL insnList that, when committed by
+ * the surrounding expression via genOneOp, emits the full branching
+ * sequence and leaves the result in the accumulator. Both branches simply
+ * leave their value in ACC -- no PUSH/POP is needed inside genCondOp,
+ * because the framework (tryFlip / genCopy / genEntry) takes care of
+ * spilling ACC to the hardware stack only when the surrounding expression
+ * actually contends for reg 0.
+ *
+ * The emitted layout is:
+ *
+ *      <cond chain>             ; sets ACC, leaving sign per direction
+ *      UZA/U1A elseLab          ; jump to elseLab on FALSE
+ *      <then chain>             ; ACC := then-value
+ *      UJ   endLab
+ *  elseLab:
+ *      <else chain>             ; ACC := else-value
+ *  endLab:
+ *                               ; result of CONDOP is in ACC
+ *
+ * Building this deferred chain reuses the same macro machinery that
+ * genBoolAnd / genComparison use to express forward jumps and labels:
+ *
+ *   macro + 0, label           -> UZA forward jump to label (jump on FALSE)
+ *   macro + 1, label           -> U1A forward jump to label (jump on TRUE-side
+ *                                 of an inverted/negated condition)
+ *   macro + 2, hi*010000 + lo  -> UJ to label `hi` AND define label `lo` here
+ *   macro + 21, label          -> define label here (no jump)
+ *
+ * Labels are simply unique integers drawn from condLabCnt. When genOneOp later
+ * processes a macro+0/1/2 entry, addJumpInsn looks up an existing label
+ * record by `mode = label`; if found (findLabel), the new jump is linked into
+ * that record's chain in the object buffer, so several jumps to the same
+ * logical label share one record and are all patched together by fixup.
+ */
+eptr altExpr;
+int elseLab, endLab;
+insnltyp *condChain, *thenChain;
+    altExpr = exprToGen->expr2;
+    /* Allocate two unique forward-label identifiers from the global
+       counter used by genBoolAnd. */
+    elseLab = condLabCnt;
+    ++condLabCnt;
+    endLab = condLabCnt;
+    ++condLabCnt;
+
+    /* Build the condition sub-chain: <cond chain> + branch-to-elseLab-if-false.
+       We set forValue := false before generating the condition so that
+       genComparison / genBoolAnd leave the chain in ilCOND form (deferred
+       conditional), avoiding the wasteful mcCOND2INT sequence that would
+       first materialize a 0/1 in ACC and then re-test it.
+       Direction = (regsused >> (47-16)) & 1 follows the convention used by
+       formOperator(BRANCH): when set, the embedded condition is "negated"
+       and a true-condition path is selected by U1A (macro+1); otherwise
+       UZA (macro+0) jumps when ACC>=0 (sign clear), i.e., on FALSE. */
+    forValue = false;
+    curExpr = exprToGen->expr1;
+    genFullExpr(curExpr);
+    if (insnList->ilm == ilCOND && insnList->payload) {
+        /* Compound boolean (a && b, a || b, ...): the chain already has an
+           embedded forward jump to label `payload`. */
+        if ((insnList->regsused >> (47-16)) & 1)
+            /* Set: an OR, which genBoolAnd built by De Morgan and negateCond
+               flipped, so the embedded jumps fire on TRUE.  Send the
+               fall-through to elseLab and define payload here, where the
+               then-branch starts, so those jumps land on it. */
+            addInsnAndOffset(macro + 2,
+                             (elseLab << 12) + insnList->payload);
+        else
+            /* Clear: an AND, whose short-circuit jumps already fire on
+               FALSE, which is where elseLab wants them.  Adopt their label
+               and emit nothing. */
+            elseLab = insnList->payload;
+    } else {
+        /* Simple ilCOND (single comparison, payload=0), or ilLVAL/ilRVAL/ilCONST:
+           its value goes to ACC, with omega meaning "is it zero". Then emit a
+           single deferred UZA/U1A to elseLab. */
+        prepBoolArg(exprToGen->expr1);
+        addInsnAndOffset(macro +
+            ((insnList->regsused >> (47-16)) & 1), elseLab);
+    }
+    forValue = true;
+    condChain = insnList;
+
+    /* Build the then-branch sub-chain:
+           <then chain> + "UJ endLab; elseLab:"
+       prepLoad materializes the then-value into ACC. The combined macro+2
+       entry then does two things at commit time: it emits the unconditional
+       jump to endLab (so the then-path skips over the else-path), and it
+       defines elseLab at the current emit position so the earlier UZA/U1A
+       forward jump can be patched here. */
+    curExpr = altExpr->expr1;
+    genFullExpr(curExpr);
+    prepLoad();
+    addInsnAndOffset(macro + 2, (endLab << 12) + elseLab);
+    thenChain = insnList;
+
+    /* Build the else-branch sub-chain:
+           <else chain> + "endLab:"
+       prepLoad materializes the else-value into ACC. macro+21 is a pure
+       label-definition marker: it requires findLabel to find an existing
+       label record for endLab (the macro+2 above already created it via
+       addJumpInsn) and patches the UJ jump to land here. */
+    curExpr = altExpr->expr2;
+    genFullExpr(curExpr);
+    prepLoad();
+    addInsnAndOffset(macro + 21, endLab);
+
+    /* Concatenate the three sub-chains head-to-tail in evaluation order:
+       cond -> then -> else. After this, condChain is the single chain
+       that represents the complete deferred ternary computation. */
+    condChain->tail->next = thenChain->head;
+    condChain->tail = thenChain->tail;
+    condChain->tail->next = insnList->head;
+    condChain->tail = insnList->tail;
+
+    /* Union the regsused sets of all three sub-chains so the surrounding
+       expression sees the full set of registers the ternary touches, and add
+       reg 0 (ACC) since the result lives there.  Bit 16 is the
+       condition-polarity flag, and each sub-chain's own is spent by
+       the time it is folded in -- the condition's by the UZA/U1A selected
+       above, an arm's by the prepLoad that materialized its value.  Carrying
+       one into the composite would tell the consumer that this ilRVAL is a
+       negated condition, and prepLoad or formOperator(BRANCH) would invert
+       the ternary's value.  genBoolAnd and genComparison mask it off here for
+       the same reason. */
+    condChain->regsused = (condChain->regsused | thenChain->regsused
+                          | insnList->regsused | [0]) & (~[16]);
+
+    /* Finalize the result insnList as an ilRVAL (rvalue-in-ACC). Both branches
+       leave their value in ACC and the chains rejoin at endLab, so the
+       composite chain already meets the ilRVAL contract without any extra
+       PUSH/POP. tryFlip / genCopy / genEntry integrate this value into
+       the surrounding expression exactly like any other ilRVAL chain, spilling
+       ACC to the hardware stack only when actually needed. */
+    insnList = condChain;
+    insnList->typ = exprToGen->typ;
+    insnList->ilm = ilRVAL;
+    insnList->st = stWORD;
+} /* genCondOp */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+void genRMWAssign() {
+/* Code-gen for RMWASSIGN(lhs, inner-op(rhs, NULL)): a read-modify-write
+   assignment (compound op-assign such as `lhs += rhs`, or pre-++/--).
+   The naked AST lowering ASSIGNOP(lhs, op(lhs, rhs)) evaluates `lhs`
+   twice, which is wrong when computing its address has side effects
+   (or even just clobbers ACC).
+   Strategy: compute lhs's address exactly once (walking the lvalue
+   subtree only once), push that address onto the BESM-6 stack TWICE,
+   then synthesise ASSIGNOP(stklval, op(stklval, rhs)) where stklval
+   is a sentinel STKLVAL node.  Each visit to STKLVAL (one for the
+   inner read, one for the outer write) emits `WTC SP' to pop one copy
+   of the address into the working tag, after which prepLoad/prepStore
+   append `XTA 0' / `ATX 0' to do the actual transfer.  Pushing twice
+   (rather than peeking SP-1) works around the BESM-6 not having a
+   non-popping SP-relative read.
+   For trivial lvalues that don't touch ACC (see isCheapLval) the
+   synthetic AST may share the original lvalue node directly -- re-
+   walking is cheap and side-effect free, and skips the push/pop
+   traffic entirely. */
+eptr innerNode, rhsExpr, lhsExpr, rmwLhs;
+eptr synthOp, synthAsn;
+operator innerOp;
+    lhsExpr = exprToGen->expr1;
+    innerNode = exprToGen->expr2;
+    innerOp = innerNode->op;
+    rhsExpr = innerNode->expr1;
+
+    if (!isCheapLval(lhsExpr)) {
+        rhsMode = false;
+        genFullExpr(lhsExpr);
+        rhsMode = true;
+        if (insnList->st != stWORD) {
+            error(errVarTooComplex);
+            return;
+        }
+        setAddrTo(14);
+        addToInsnList(KITA + 14);
+        addToInsnList(macro + mcPUSH);
+        addToInsnList(KITA + 14);
+        addToInsnList(macro + mcPUSH);
+        genOneOp();
+        insnList = NULL;
+        rmwLhs  =  mkExpr(STKLVAL, lhsExpr->typ, NULL, NULL);
+    } else {
+        rmwLhs = lhsExpr;
+    }
+
+    synthOp = mkExpr(innerOp, innerNode->typ, rmwLhs, rhsExpr);
+    synthAsn = mkExpr(ASSIGNOP, exprToGen->typ, rmwLhs, synthOp);
+
+    genFullExpr(synthAsn);
+} /* genRMWAssign */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+    if (exprToGen == NULL)
+        return;
+    if (exprToGen->op == DEREF && isCharPtr(exprToGen->expr1->typ))
+        exprToGen = flatMemAt(exprToGen->expr1);
+L7567:
+    curOP  =  exprToGen->op;
+    if (curOP == CONDOP) {
+        genCondOp();
+        return;
+    }
+    if (curOP == RMWASSIGN) {
+        genRMWAssign();
+        return;
+    }
+    if (curOP == COMMAOP) {
+        /* What the comma answers is the right operand; the left one is kept
+           for its effects.  Those go in front of the right operand's own
+           instructions, in the list the caller will emit -- not out through
+           genOneOp, which would put them where the tree is being built rather
+           than where its value is wanted, and so outside the arm of a ternary
+           or the short circuit of && and ||. */
+        genFullExpr(dropValue(exprToGen->expr1));
+        otherIns  =  insnList;
+        genFullExpr(exprToGen->expr2);
+        if (otherIns->tail) {
+            /* A constant answers with a value and no instructions at all, and
+               a consumer may fold it without ever emitting the list; load it
+               first, so that the effects on the left cannot go with it. */
+            if (insnList->ilm == ilCONST)
+                prepLoad();
+            if (insnList->tail == NULL) {
+                insnList->head  =  otherIns->head;
+                insnList->tail  =  otherIns->tail;
+            } else {
+                otherIns->tail->next  =  insnList->head;
+                insnList->head  =  otherIns->head;
+            }
+            insnList->regsused  =  insnList->regsused | otherIns->regsused;
+        }
+        return;
+    }
+    if (curOP < GETELT) {
+        genFullExpr(exprToGen->expr2);
+        otherIns  =  insnList;
+        if (curOP == ASSIGNOP)
+            rhsMode  =  false;
+        genFullExpr(exprToGen->expr1);
+        if (curOP == ASSIGNOP)
+            rhsMode  =  true;
+        if (insnList->ilm == ilCONST) {
+            arg1Const  =  true;
+            arg1Val.i  =  insnList->payload;
+        } else
+            arg1Const  =  false;
+        if (otherIns->ilm == ilCONST) {
+            arg2Const  =  true;
+            arg2Val.i  =  otherIns->payload;
+        } else
+            arg2Const  =  false;
+        if (has([NEOP, EQOP, LTOP, GEOP, GTOP, LEOP], curOP)) {
+            genComparison();
+        } else {
+            /* a foldable op with two constant operands is already folded to
+               GETENUM at construction (mkExprFold), so only the non-constant
+               codegen path remains here. */
+                insnMode  =  opToMode[curOP];
+                nextInsn  =  opToInsn[curOP];
+                switch (opFlags[curOP]) {
+                case opfCOMM:
+                    if (curOP == INTPLUS && isCharPtr(exprToGen->typ)) {
+                        if (arg2Const && (arg2Val.i == 1 || arg2Val.i == -1)) {
+                            prepLoad();
+                            addToInsnList(getHelperProc(  /* c$inc, c$dec */
+                                              arg2Val.i == 1 ? 43 : 44));
+                            insnList->regsused |= [13];
+                        } else {
+                            nextInsn  =  39;              /* b$padd */
+                            genHelper();
+                        }
+                        break;
+                    }
+                    if (curOP == INTMINUS && isCharPtr(exprToGen->expr1->typ)) {
+                        nextInsn  =  40;                  /* b$pdiff */
+                        genHelper();
+                        break;
+                    }
+                    tryFlip(has([MUL,PLUSOP,SETOR,SETAND,INTPLUS,IMULOP], curOP));
+                    break;
+                case opfHELP:
+                    genHelper();
+                    break;
+                case opfASSN:
+                    genCopy();
+                    if (insnList == NULL)
+                        return;
+                    { register insnltyp *il = insnList;
+                        il->typ  =  exprToGen->typ;
+                        il->regsused  =  il->regsused | E48;
+                        il->ilm  =  ilRVAL;
+                        il->st  =  stWORD;
+                    }
+                    return;
+                case opfAND:
+                    genBoolAnd();
+                    return;
+                case opfOR:
+                    negateCond();
+                    saved  =  insnList;
+                    insnList  =  otherIns;
+                    negateCond();
+                    otherIns  =  insnList;
+                    insnList  =  saved;
+                    genBoolAnd();
+                    negateCond();
+                    return;
+                /* Division by a constant, inline.  The reciprocal is a real
+                   in [0.5,1) and KMUL keeps the high half of the product,
+                   which is a shift by 40; ASN takes the rest of it.  No sign
+                   arises anywhere, because only an unsigned operand and a
+                   divisor above zero are admitted here -- either operand
+                   unsigned asks for this, the way either asks IMULOP for the
+                   unsigned multiply, and everything else takes C/DI or C/MD.
+
+                   The signed sequences cost five instructions against these
+                   two, which is too much to spend inline; a signed divide
+                   goes to C/DI instead.  They are written out here because
+                   they are what truncation costs if it is ever wanted, and
+                   they are also where a negative divisor would belong --
+                   there the magnitude would divide and one closing negation
+                   would carry the divisor's sign, which is meaningless while
+                   the dividend is unsigned.  KMUL's high half is an
+                   arithmetic shift and carries the sign, ASN does not, so the
+                   residual shift becomes a second multiply by an exact
+                   negative power of two, and what it leaves is the floor.
+                   Truncation is one step up from that wherever the dividend
+                   is negative, and which step depends on whether the
+                   reciprocal is exact:
+
+                     |c| = 2^k   the reciprocal is exact, so the floor is a
+                                 floor and the dividend is biased by |c|-1
+                                 where it is negative.  The bias also keeps it
+                                 off the range minimum, whose magnitude has
+                                 nowhere to go.
+
+                         ATX SP+1 ; MUL 2^-40 ; AAX |c|-1 ; ADD SP+1 ; MUL 2^-k
+
+                     otherwise   the reciprocal is rounded up, and that
+                                 overshoot drops a negative quotient exactly
+                                 one below its truncation, so the sign is
+                                 added back at the end.  The floor is negative
+                                 exactly where the dividend was, so it is its
+                                 own sign mask and the dividend never has to
+                                 be kept.
+
+                         MUL magic ; MUL 2^-k ; ATX SP+1 ; MUL 2^-40 ; RSUB SP+1
+
+                   The sign mask either shape wants is one more multiply:
+                   2^-40 keeps only the sign bit, giving 0 or -1.  Nothing in
+                   either branches, and the word above the stack top is the
+                   only scratch. */
+                case opfMOD:
+                case opfDIV:
+                    /* recip says which of three things the divisor is: 0 for
+                       one not to be divided by inline, 1 for a power of two,
+                       where the shift alone divides and no reciprocal is
+                       wanted, and otherwise the mantissa of 1.0/c, which is
+                       ceil(2^(40+k)/c) with k the index of c's top bit.  That
+                       mantissa is never below 2^39, so it cannot be taken for
+                       either of the other two.
+
+                       The division rounds either way and the product says
+                       which: below 1.0 the mantissa came back short and is
+                       stepped up to the ceiling.  That is the one place the
+                       two compilers meet by different routes, base.cc
+                       dividing in a host double and this on the machine.
+
+                       Rounding up is what makes the reciprocal usable and
+                       also what limits it: the mantissa overshoots
+                       2^(40+k)/c by some e, and the quotient it yields is one
+                       too high once a*e reaches 2^(40+k).  A dividend stops
+                       below 2^40, so the sequence holds exactly while
+                       e <= 2^k: the largest product it can then face is
+                       (2^40 - 1) * 2^k, which is 2^k short of reaching.
+                       Nothing reconstructs e -- m*c is 2^(40+k) + e and 40+k
+                       is at least 41, so the low half of that product is e
+                       alone, which is the half an unsigned multiply keeps. */
+                    recip  =  0;
+                    if (arg2Const && arg2Val.i > 0 &&
+                        (exprToGen->expr1->typ == uintType ||
+                         exprToGen->expr2->typ == uintType)) {
+                        if (card(arg2Val.i) == 1)
+                            recip  =  1;
+                        else {
+                            curVal.r  =  1.0 / arg2Val.i;
+                            recip  =  curVal.r * arg2Val.i < 1.0;
+                            curVal.i  =  (curVal.i & [7..47]) + recip;
+                            recip  =  0;
+                            if ((unsigned)curVal.i * (unsigned)arg2Val.i <=
+                                1 << (47 - minel(arg2Val.i)))
+                                recip  =  curVal.i;
+                        }
+                    }
+                    if (recip == 0) {
+                        genHelper();
+                        break;
+                    }
+                    prepLoad();
+                    insnMode  =  1;
+                    if (curOP == IMODOP) {
+                        if (recip == 1) {
+                            /* what is left over a power of two is a mask
+                               away, and wants no quotient at all */
+                            curVal.i  =  arg2Val.i - 1;
+                            addToInsnList(KAAX+getFCSToffset());
+                            insnMode  =  0;
+                            break;
+                        }
+                        /* the dividend is wanted again once the quotient is
+                           in, so it goes on the stack first */
+                        addToInsnList(macro + mcPUSH);
+                    }
+                    if (recip != 1) {
+                        curVal.i  =  recip | E48;
+                        addToInsnList(KMUL+getFCSToffset());
+                    }
+                    addToInsnList(ASN64+47-minel(arg2Val.i));
+                    if (curOP == IMODOP) {
+                        /* what is left is the dividend less the quotient
+                           times the divisor */
+                        insnList->tail->mode  =  1;
+                        curVal.i  =  arg2Val.i & (~[1, 3]) | [0];
+                        addToInsnList(KMUL+getFCSToffset());
+                        addToInsnList(KYTA+64);
+                        addToInsnList(KRSUB+SP);
+                    }
+                    break;
+                case opfMULMSK:
+                    if (arg1Const) {
+                        insnList->payload  =  (arg1Val.i | [0]) & (~[1, 3]);
+                    } else {
+                        if (arg2Const) {
+                            otherIns->payload  =  (arg2Val.i | [0]) & (~[1, 3]);
+                        } else {
+                            prepLoad();
+                            addToInsnList(KAEX+MSB);
+                        }
+                    }
+                    tryFlip(true);
+                    insnList->tail->mode  =  1;
+                    /* The unsigned product takes what the m- mode takes:
+                       the low half of it, with no C/MI fixup. */
+                    addToInsnList(exprToGen->typ == uintType
+                                  ? KYTA + 64 : macro + mcMULTI);
+                    break;
+                case opfSHIFT:
+                    if (!arg2Const) {
+                        genHelper();
+                    } else {
+                        prepLoad();
+                        addToInsnList(curOP == SHRIGHT ?
+                                      ASN64+arg2Val.i :
+                                      ASN64-arg2Val.i);
+                    }
+                    break;
+                } /* switch 10122 */
+L10122:         insnList->tail->mode  =  insnMode;
+        }
+    } else if (DEREF >= curOP) {
+        if (curOP == GETVAR) {
+            insnList = malloc(sizeof(insnltyp));
+            varRec  =  exprToGen->id1;
+            { register insnltyp *il = insnList;
+                il->tail  =  NULL;
+                il->head  =  NULL;
+                il->regsused  =  0U;
+                il->ilm  =  ilLVAL;
+                /* A static's offset field still names its lexical scope for
+                   lookDef/exitScope; its address is based on M1, the module's
+                   data. */
+                il->payload  =  varRec->pck.p.cl == STATICID ?
+                               I1 : varRec->pck.p.offset;
+                il->disp  =  varRec->high;
+                il->st  =  stWORD;
+                il->addrmd  =  18;
+            }
+            /* A variadic routine's own formal, through r6; another's, from a
+               routine nested in it, is out of reach. */
+            if ((varRec->pck.p.cl == VARID) && (insnList->disp >= VARFORMAL)) {
+                if (varRec->pck.p.offset != curFrameRegTemplate)
+                    error(10); /* errOuterVarFormal */
+                insnList->payload  =  indexreg[6];
+                insnList->disp  =  insnList->disp - VARFORMAL;
+            }
+            if (varRec->pck.p.cl == ROUTINEID) {
+                insnList->disp  =  3;
+                insnList->payload  =  (insnList->payload + frameRegTemplate);
+            } else if (insnList->disp >= 074000) {
+                addToInsnList(KUTC + insnList->disp);
+                insnList->disp  =  0;
+                insnList->addrmd  =  17;
+                insnList->payload  =  0;
+            }
+        } else if (curOP == GETFIELD) {
+            genFullExpr(exprToGen->expr1);
+            varRec  =  exprToGen->id2;
+            { register insnltyp *il = insnList;
+                il->disp += varRec->pck.p.offset;
+                if (varRec->fpk.p.pckfield) {
+                    switch (il->st) {
+                    case stWORD: {
+                        il->shift  =  varRec->fpk.p.shift;
+                        break;
+                    }
+                    case stSLICE: {
+                        il->shift += varRec->fpk.p.shift;
+                        if (! varRec->uptype.rep->lsbord)
+                            il->shift  =  il->shift +
+                                       typeBits(varRec->uptype) - 48;
+                        break;
+                    }
+                    case stPACKED:
+                        /* TODO: a store to a field of a packed element under a variable
+                           index, tab[i].f = v, which arrays of records under half a
+                           word now reach unasked: read-modify-write at the element's
+                           run-time shift plus the field's, a helper in libccom.a. */
+                        if (! rhsMode)
+                            error(errUsingVarAfterIndexingPackedArray);
+                        else {
+                            startLVal();
+                            insnList->shift  =  varRec->fpk.p.shift;
+                        }
+                    }
+                    insnList->width  =  varRec->fpk.p.width;
+                    insnList->st  =  stSLICE;
+                    insnList->regsused  =  insnList->regsused | E48;
+                }
+            }
+        } else if (curOP == GETELT)
+            genGetElt();
+        else if (curOP == DEREF) {
+            genFullExpr(exprToGen->expr1);
+            genDeref();
+        } else if (curOP == GETENUM)
+            startInsnList();
+    } else if (curOP == STKLVAL) {
+        /* Synthetic lvalue produced by genRMWAssign.  The address
+           of the real lvalue has been pushed onto the BESM-6 stack
+           TWICE by the RMW prologue, once for the rvalue read and
+           once for the lvalue write.  Each STKLVAL evaluation pops
+           one copy via `WTC SP' into the working tag M14, and the
+           standard prepLoad/prepStore appends `XTA 0' (load) or
+           `ATX 0' (store) so that the memory transfer uses that
+           popped address.  Pushing twice keeps stack accounting
+           trivial (each visit pops exactly one slot) and sidesteps
+           BESM-6's lack of true non-popping SP-relative addressing
+           for `WTC'. */
+        insnList = malloc(sizeof(insnltyp));
+        { register insnltyp *il = insnList;
+            il->tail = NULL;
+            il->head = NULL;
+            il->typ = exprToGen->typ;
+            il->regsused = [];
+            il->ilm = ilLVAL;
+            il->st = stWORD;
+            il->addrmd = 16;
+            il->payload = 0;
+            il->disp = 0;
+            il->width = 0;
+            il->shift = 0;
+        }
+        addToInsnList(KWTC + SP);
+    } else if (curOP == PROCADDR) {
+        /* A function designator: its entry address as a value.  VTM lands
+           the address the loader relocates into the instruction in the tag
+           register, ITA turns it into an integer word. */
+        insnList = malloc(sizeof(insnltyp));
+        { register insnltyp *il = insnList;
+            il->tail = NULL;
+            il->head = NULL;
+            il->typ = exprToGen->typ;
+            il->regsused = E48;
+            il->ilm = ilRVAL;
+            il->st = stWORD;
+            il->addrmd = 18;
+            il->payload = 0;
+            il->disp = 0;
+            il->width = 0;
+            il->shift = 0;
+        }
+        addToInsnList(allocGlobalObject(exprToGen->id2) + (KVTM+I14));
+        addToInsnList(KITA+14);
+    } else if (curOP == ADDROF) {
+        /* An lvalue's address as a value: setAddrTo lands the address in the
+           tag register and ITA turns it into an integer word, as just above
+           for a routine's entry. */
+        genFullExpr(exprToGen->expr1);
+        if (insnList->ilm == ilCONST &&
+           exprToGen->expr1->typ.p.pk != kindArray)
+            error(201);
+        setAddrTo(14);
+        addToInsnList(KITA+14);
+        { register insnltyp *il = insnList;
+            il->ilm  =  ilRVAL;
+            il->regsused |= E48;
+            /* The address of a packed member is its word's, a whole word. */
+            il->st  =  stWORD;
+        }
+    } else if (curOP == ALNUM || curOP == INDCALL)
+        genEntry();
+    else if (has([TOREAL..BITNEGOP], curOP)) {
+        genFullExpr(exprToGen->expr1);
+        /* a unary op with a constant operand is already folded at construction
+           (mkUnaryFold/castToReal), so there is no ilCONST case here. */
+        if (curOP == NOTOP) {
+            negateCond();
+        } else {
+            prepLoad();
+            if (curOP == TOREAL) {
+                addToInsnList(KAOX+INTEXP);
+                addToInsnList(KAVX);
+                insnMode  =  3;
+                goto L10122;
+            } else if (curOP == TOINT) {
+                /* Real to integer truncates toward zero, in C/TR (libc);
+                   the helper returns with the machine in integer mode. */
+                insnMode  =  2;
+                addToInsnList(getHelperProc(15)); /* "C/TR" */
+                goto L10122;
+            } else if (curOP == TONAME) {
+                /* The ordinal indexes the name table, which is laid into
+                   the constant pool here, on its first use. */
+                dumpEnumNames(exprToGen->expr1->typ);
+                addToInsnList(KATI+14);
+                addToInsnList(KUTC+I14 +
+                    allocSymtab((macro * 074001 +
+                        exprToGen->expr1->typ.rep->start) & 0777777777777U));
+                addToInsnList(KXTA);
+                insnMode = 1;
+                goto L10122;
+            } else if (curOP == BITNEGOP) {
+                addToInsnList(KAEX+ALLONES);
+                insnMode = 1;
+                goto L10122;
+             } else {
+                addToInsnList(KAVX+ALLONES);
+                insnMode  =  (curOP == RNEGOP) ? 3 : 1;
+                goto L10122;
+            }
+        }
+    } else if (curOP == STANDPROC) {
+        genFullExpr(exprToGen->expr1);
+        work  =  exprToGen->num2;
+        if (work == fnMALLOC)
+            ++heapCallsCnt;
+        if (insnList->ilm == ilCONST) {
+            arg1Const  =  true;
+            arg1Val.i  =  insnList->payload;
+        } else
+            arg1Const  =  false;
+        arg2Const  =  (insnList->typ == realType);
+        if (arg1Const) {
+            switch (work) {
+            case fnABS:   arg1Val.r  =  abs(arg1Val.r); break;
+            case fnCARD:  arg1Val.i  =  card(arg1Val.i); break;
+            case fnMINEL: arg1Val.i  =  minel(arg1Val.i); break;
+            case fnABSI:  arg1Val.i  =  abs(arg1Val.i); break;
+            case fnMALLOC:
+                addToInsnList(KVTM+I14 + getValueOrAllocSymtab(arg1Val.i));
+                addToInsnList(getHelperProc(13)); /*"C/NW"*/
+                { register insnltyp *il = insnList;
+                    il->ilm  =  ilRVAL;
+                    il->regsused |= E48;
+                    il->typ = exprToGen->typ;
+                };
+                return;
+            }
+            insnList->payload  =  arg1Val.i;
+        } else {
+            prepLoad();
+            if (work == fnCARD) {
+                insnMode  =  0;
+            } else if (work == fnABS)
+                insnMode  =  3;
+            else {
+                insnMode  =  1;
+            }
+            addToInsnList(funcInsn[work]);
+            goto L10122;
+        }
+    } else if (curOP == NOOP) {
+        curVal.i  =  exprToGen->typ.p.pad;
+        /* A spilled base has a frame slot to come back from, so it needs no
+           liveness test. */
+        if (exprToGen->typ.p.psize || has(liveRegs, curVal.i)) {
+            insnList = malloc(sizeof(insnltyp));
+            { register insnltyp *il = insnList;
+                il->typ  =  exprToGen->expr2->typ;
+                il->head  =  il->tail  =  NULL;
+                il->regsused  =  0U;
+                il->ilm  =  ilLVAL;
+                il->addrmd  =  18;
+                il->payload  =  indexreg[curVal.i];
+                il->disp  =  0;
+                il->st  =  stWORD;
+            }
+            /* Registers 2..6 hold one pinned base each -- SETREG takes the
+               register out of freeRegs -- so M[pad] still holds this one and
+               the descriptor above is the whole story.  Above 6 there is only
+               the shared fallback, which every base that ran out of registers
+               is given: the frame slot is what holds this one, and it has to
+               come back before each use, not just after a call.  WTC then VTM
+               leave the accumulator alone. */
+            if (6 < curVal.i) {
+                addInsnAndOffset(curFrameRegTemplate + KWTC,
+                                 exprToGen->typ.p.psize - 1);
+                addToInsnList(KVTM + indexreg[curVal.i]);
+            }
+        } else {
+            exprToGen->typ.p.pad  =  14;
+            exprToGen  =  exprToGen->expr2;
+            goto L7567;
+        }
+        return;
+    } else {
+        error(220);
+    }
+    insnList->typ  =  exprToGen->typ;
+} /* genFullExpr */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+void formOperator(opgen l3arg1z) { /* formOperator */
+int l3int2z;
+eptr helpExpr;
+int direction;
+int noTarget;
+int l3var10z, l3var11z;
+/* How many instructions SETREG's address took. */
+int insnCnt;
+/* BRANCH's own target: it starts as the one the caller left in jumpTarget and
+   is handed back through it, so the two are exchanged rather than shared. */
+int ownTarget;
+    rhsMode  =  true;
+    if (errors && l3arg1z != SETREG || curExpr == NULL)
+        return;
+    if (l3arg1z == DOIT)
+        curExpr = dropValue(curExpr);
+    if (l3arg1z != FORMOP)
+        genFullExpr(curExpr);
+    switch (l3arg1z) {
+    case DOIT:
+        genOneOp();
+        break;
+    case SETREG: {
+        { register insnltyp *il = insnList;
+            insnCnt  =  insnCount();
+            helpExpr = malloc(sizeof(expr));
+            helpExpr->expr1  =  pinList;
+            pinList  =  helpExpr;
+            helpExpr->op  =  NOOP;
+            /* The entry holds the index register carrying the record address
+               in typ.p.pad, and -- when that address was too costly to
+               recompute and went to a frame slot -- the slot number plus one
+               in typ.p.psize.  genEntry reloads the register from that slot
+               after every call that clobbers it, so a spilled entry's
+               register is valid throughout the body. */
+            helpExpr->typ.p.psize  =  0;
+            switch (il->st) {
+            case stWORD:
+                if (insnCnt == 0) {
+                    l3int2z  =  14;
+                } else {
+                    l3var10z  =  auxRegs & freeRegs;
+                    if (l3var10z) {
+                        l3int2z  =  minel(l3var10z);
+                    } else {
+                        l3int2z  =  14;
+                    }
+                    if (insnCnt != 1) {
+                        setAddrTo(l3int2z);
+                        addToInsnList(KITA + l3int2z);
+                        addInsnAndOffset(curFrameRegTemplate, localSize);
+                        genOneOp();
+                        helpExpr->typ.p.psize  =  localSize + 1;
+                        ++localSize;
+                        if (sizeCount < localSize)
+                            sizeCount  =  localSize;
+                    } else if (l3int2z != 14) {
+                        setAddrTo(l3int2z);
+                        genOneOp();
+                    }
+                    l3var11z  =  (E48 >> l3int2z) & (~[14]);
+                    usedRegs &= ~l3var11z;
+                    freeRegs &= ~l3var11z;
+                    liveRegs |= l3var11z;
+                }
+                curVal.i  =  l3int2z;
+                helpExpr->typ.p.pad  =  l3int2z;
+                break;
+            case stSLICE:
+                curVal.i  =  14;
+                helpExpr->typ.p.pad  =  14;
+                break;
+            case stPACKED:
+                error(errVarTooComplex);
+            } /* switch */
+        } /* register block */
+        helpExpr->expr2  =  curExpr;
+        break;
+    } /* SETREG */
+    case STORE:
+        prepStore();
+        genOneOp();
+        break;
+    case FORMOP:
+        curInsnTemplate  =  curVal.i;
+        formOperator(LOAD);
+        curInsnTemplate  =  KXTA;
+        break;
+    case SETREG12:
+        /* A bit slice has no address of its own to put in a register. */
+        if (insnList->st != stWORD)
+            error(errVarTooComplex);
+        initPos  =  insnList->disp;
+        setAddrTo(12);
+        genOneOp();
+        break;
+    case LOAD:
+        prepLoad();
+        genOneOp();
+        break;
+    case BRANCH:
+        { register insnltyp *il = insnList;
+            noTarget  =  jumpTarget == 0;
+            ownTarget  =  jumpTarget;
+            if (il->ilm == ilCONST) {
+                if (il->payload) {
+                    jumpTarget  =  0;
+                } else {
+                    if (noTarget) {
+                        formJump(&jumpTarget);
+                    } else {
+                        form1Insn(KUJ + jumpTarget);
+                    }
+                }
+            } else {
+                /* GETELT..ALNUM is the set whose value reaches the
+                   accumulator through a load, so omega already means "is it
+                   zero"; anything else needs an AEX to set it, since the omega
+                   standing after arithmetic is a sign test.  Look through
+                   NOTOP first: a do-while wraps its condition in one to branch
+                   back on true, and NOTOP only flips the polarity bit -- what
+                   the accumulator holds is decided by what is under it. */
+                if (! omegaIsZeroTest(curExpr))
+                    addToInsnList(KAEX);
+                direction  =  (insnList->regsused >> (47-16)) & 1;
+                if (insnList->ilm == ilCOND &&
+                    insnList->payload) {
+                    genOneOp();
+                    if (direction) {
+                        if (noTarget)
+                            formJump(&ownTarget);
+                        else
+                            form1Insn(KUJ + ownTarget);
+                        fixup(0, jumpTarget);
+                        jumpTarget  =  ownTarget;
+                    } else {
+                        if (! noTarget) {
+                            if (objHalfIdx & 1)
+                                padToLeft();
+                            fixup(ownTarget, jumpTarget);
+                        }
+                    }
+                } else {
+                    if (insnList->ilm == ilLVAL) {
+                        forValue  =  false;
+                        prepLoad();
+                        forValue  =  true;
+                        /* This load is what sets the omega the jump below
+                           reads, so the peephole must not drop it as a repeat
+                           of the store before it.  The tail is the right
+                           instruction in either mode: the load itself for a
+                           whole word, and genSliceExtract's closing AAX for a
+                           slice, which is logical and sets omega correctly
+                           anyway. */
+                        insnList->tail->mode |= mdNoElide;
+                    }
+                    genOneOp();
+                    nextInsn  =  direction ? KU1A : KUZA;
+                    if (noTarget) {
+                        jumpType  =  nextInsn;
+                        formJump(&ownTarget);
+                        jumpType  =  KUJ;
+                        jumpTarget  =  ownTarget;
+                    } else {
+                        form1Insn(nextInsn + ownTarget);
+                    }
+                }
+            }
+            break;
+        } /* BRANCH */
+    } /* switch */
+} /* formOperator */

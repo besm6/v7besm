@@ -11,7 +11,7 @@ case $1 in
 workmain) exec cat workmain.p2c ;;
 esac
 cat defs.p2c
-for u in lex out expr work; do
+for u in lex out expr gen work; do
     [ "$u" = "$1" ] || cat "$u.def"
 done | awk -v unit="$1.p2c" '
     BEGIN {

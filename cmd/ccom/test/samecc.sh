@@ -24,8 +24,8 @@ for f in "$root"/cmd/ccom/test/run/*.p2c "$root"/cmd/ccom/test/bad/*.p2c; do
         cp "$f" "$tmp/in/$n.p2c"
     fi
 done
-for u in lex out expr work workmain; do
-    cp "$tmp/ref/$u.p2c" "$tmp/in/unit-$u.p2c"
+for f in "$tmp"/ref/*.p2c; do
+    cp "$f" "$tmp/in/unit-$(basename "$f")"
 done
 export B6CCOMERR="$root/cmd/ccom/ccom.err"
 bad=0

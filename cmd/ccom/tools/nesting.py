@@ -186,4 +186,5 @@ def main():
             print(f"L{r['level']} {r['name']:22s} in {r['parent']['name']:14s} uses {sorted(deps[r['name']])}")
 
 
-main()
+if __name__ == '__main__':
+    main()

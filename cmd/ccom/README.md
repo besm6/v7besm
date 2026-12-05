@@ -7,7 +7,7 @@ uses this tree's C ABI and links with `libc.a`. Real C is still ahead.
 | File | What it is |
 |---|---|
 | `ccom.cc` | **`b6ccom`**, the host cross-compiler: P2C source in, `b6as` text out |
-| `lex.p2c` `out.p2c` `expr.p2c` `work.p2c` `workmain.p2c` | **`ccom`**, the same compiler in its own language |
+| `lex.p2c` `out.p2c` `expr.p2c` `gen.p2c` `work.p2c` `workmain.p2c` | **`ccom`**, the same compiler in its own language |
 | `defs.p2c`, `*.def` | what those units share, and what each offers the others |
 | `unit.sh`, `native.sh` | put a unit together; build `ccom` with `b6ccom` |
 | `lib/` | `libccom.a`, the support library |
@@ -21,7 +21,7 @@ byte, and the text was checked against it word for word; commit 7f60925 is the l
 From here on running programs are the test.
 
 **The fixpoint holds.** `ccom`, compiled by `b6ccom`, writes the same text as `b6ccom` byte for byte, of
-its own five units and of every file under `test/`, messages included: ctest `ccom_self`. The same five
+its own six units and of every file under `test/`, messages included: ctest `ccom_self`. The same six
 compiled to the same text inside Unix under SIMH, where `as` and `ld` then built and ran a program:
 `test/simh.sh`, by hand, a quarter of a minute. A change to one compiler is a change to both.
 
@@ -107,13 +107,17 @@ reaches it off r1; the others pay a `utc`, in some 400 places.
 
 | Unit | Text | Arena while compiling it |
 |---|--:|--:|
-| `lex` | 1,090 | 4,421 |
-| `out` | 1,129 | 4,012 |
-| `expr` | 1,580 | 4,993 |
-| `work` | 7,291 | 6,323 |
+| `lex` | 1,081 | 4,413 |
+| `out` | 1,129 | 4,025 |
+| `expr` | 1,598 | 5,025 |
+| `gen` | 2,518 | 4,664 |
+| `work` | 5,029 | 6,252 |
 
-`work` is still the largest by far: what is nested in `programme` shares its locals, and would have to
-be hoisted to file scope before it could move. Two names had to change on becoming shared, `strLen` and
+`gen`, the code generator, left `work` once its two routines nested in `programme`, `genFullExpr` and
+`formOperator`, could stand at file scope. They took the three of `programme`'s locals only they used;
+`localSize` and `sizeCount`, the frame of the routine being compiled, became `work`'s, which
+`programme` keeps around a nested routine's compilation; the two it used as scratch became its own.
+That cost 77 words of image, in the `utc`s of the shared variables, and gave `work` 245 of arena. Two names had to change on becoming shared, `strLen` and
 `abort`, libc's `printf` being none too pleased with a variable called `strlen`.
 
 ## The support library
@@ -315,8 +319,8 @@ of image.
 
 ## Does the compiler fit?
 
-`/usr/bin/ccom` is 20,731 words of 28,672, and its arena takes what is left: 6,848 words, of which
-compiling `work` needs 6,497, and that is the tightest thing about it. The two big files use the buffers
+`/usr/bin/ccom` is 20,808 words of 28,672, and its arena takes what is left: 6,784 words, of which
+compiling `work` needs 6,252, and that is the tightest thing about it. The two big files use the buffers
 stdio keeps for stdin and stdout (`lib/iobufs.c`), since nothing is left for malloc; a first version let
 it fail, and made a system call per character. A program of one's own starts with 6,733 of them free.
 Before the port I had estimated 28,297 in all, arena included.
@@ -331,8 +335,11 @@ long as the scope it is declared in, and `work`'s peak falls in `programme`'s ow
 out from level 3 was alive there anyway; one from level 4 was not, and costs its record at the peak.
 The first nine, which reach no frame (`escape` in `lex`, and in `work` `isCheapLval`, `enterType`,
 `mkStandIn`, `isMain` and the initializer's `addInitItem`, `putGap`, `emitInit`, `packsChars`), left
-the image as it was and cost 72 words there, six of them from level 4. All 39 at level 4 would cost
-about 470 of the 351 left, so `work` will have to become two units before the end.
+the image as it was and cost 72 words there, six of them from level 4. Moving the routines of level 3
+is no cheaper once they use `programme`'s locals, 190 words of frame reached through the display.
+Reached through a pinned pointer instead, `P->x`, they cost code and, worse, trees, three nodes for
+one in every expression, and only 19 words of arena would have been left; made file-scope statics,
+they cost their storage in the image. So `gen` was split off first, to make the room.
 
 **What a header costs** (`test/hdrcost.sh`). A routine declared takes 8 words of arena and each parameter
 3 more, `...` included, whatever its type: the parameter names stay in the signature. `<stdio.h>`, 58
