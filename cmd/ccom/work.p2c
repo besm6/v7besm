@@ -7,7 +7,7 @@ static int statBegSys = [IDENT, EXPROP, LPAREN, INTCONST, REALCONST,
                   BREAKSY, CONTSY, RETURNSY, SEMICOLON];
 int skipToSet;
 int lvalOpSet = [GETELT, GETVAR, GETFIELD, DEREF];
-static int bool48z;
+static int needsFrame;
 int jumpTarget;
 symbol SY;
 static int savedHalf;
@@ -49,7 +49,7 @@ int bailOut;
 int errors;
 static irptr uProcPtr;
 irptr hashTravPtr;
-tptr typ121z;
+tptr fieldOwner;
 tptr voidType;
 tptr voidPtr;
 tptr boolType;
@@ -232,12 +232,12 @@ typedef struct {
 typedef dclOp dclOpList[24];
 //
 // The state of programme: the routine being compiled.
-static irptr l2var4z, curIdRec, workidr;
-static int isPredefined, l2bool8z, retSeen, inTypeDef, hadParens, externDecl,
+static irptr curIdRec, workidr;
+static int isPredefined, declFlag, retSeen, inTypeDef, hadParens, externDecl,
     staticDecl, undefSeen;
 static int bodyStatSys;
-static int l2var12z;
-static tptr l2typ13z, l2typ14z, typedRetType, ceTyp;
+static int errName;
+static tptr specType, standIn, typedRetType, ceTyp;
 static int ceVal;
 static int initRegs;
 static irptr initVar;
@@ -253,7 +253,7 @@ static int switchDepth;
 static casechain *curClause, *clause, *chain;
 static tptr itemtype;
 static int itemvalue;
-static int l2int18z, ii, jj;
+static int formalWords, ii, jj;
 static int toAlloc;
 // File scope, so the shared declarator parser below -- a sibling of
 // parseTypeRef, not nested inside it -- can read them right after each
@@ -616,16 +616,16 @@ typedef struct {
 int cond;
 int typeIsUnion;
 caserec cases;
-int numBits, l3int22z, span, rangeCnt, curDim;
+int numBits, bitWidth, span, rangeCnt, curDim;
 int nextEnum, hasExplicit, enumName, enumBucket, enumLookup;
 irptr curEnum, curField;
 tptr arrayType, nestedType, tempType, curType;
 rangeList ranges;
 rangeRec curRange;
-irptr l3idr31z;
+irptr lastEnum;
 irptr tag;
 int tagName, tagBucket;
-tptr outer121z;
+tptr outerOwner;
 //
 /* The keyword and the tag after it, if any.  A tag without a body: the type
    it names is curType, and the answer true.  Otherwise tag is the entry the
@@ -910,9 +910,9 @@ int recIsLsb, fieldIsInt, fieldIsNarrow, declWidth, anonymous;
                 if (curType.rep->fields == NULL) {
                     curType.rep->fields  =  curField;
                 } else {
-                    l3idr31z->list  =  curField;
+                    lastEnum->list  =  curField;
                 }
-                l3idr31z  =  curEnum;
+                lastEnum  =  curEnum;
                 // Pack the group; in a union each declarator overlaps at the
                 // base (reset cases before each), tracking the max extent.
                 do {
@@ -1105,9 +1105,9 @@ L12366:             error(errNotAType);
             if (SY != INTCONST)
                 error(errNumberTooLarge);
             else {
-                l3int22z = curToken.i;
+                bitWidth = curToken.i;
                 inSymbol();
-                curType = mkIntScl(l3int22z);
+                curType = mkIntScl(bitWidth);
             }
         }
     } else {
@@ -1136,17 +1136,17 @@ L12366:             error(errNotAType);
             curType.p.bits  =  48;
             curType.p.pk  =  kindStruct;
             /* Captured after curType's word is fully set (psize/bits/pk),
-               not right after malloc: typ121z is compared word-for-word
+               not right after malloc: fieldOwner is compared word-for-word
                against each field's uptype in the lookField lexer case, so
                a premature snapshot here would silently defeat every
                "already a field of this record" duplicate check. */
-            outer121z  =  typ121z;   /* a record defined inside another's body */
-            typ121z  =  curType;
+            outerOwner  =  fieldOwner;   /* a record defined inside another's body */
+            fieldOwner  =  curType;
             cases.size  =  0;
             cases.count  =  0;
             cases.runFree  =  0;
             parseRecordDecl(&curType, true, typeIsUnion);
-            typ121z  =  outer121z;
+            fieldOwner  =  outerOwner;
         } else {
             error(errNotAType);
         }
@@ -1187,8 +1187,8 @@ static void formReturn() {
 } /* formReturn */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-static void parseDecls(int l3arg1z) {
-    switch (l3arg1z) {
+static void parseDecls(int declKind) {
+    switch (declKind) {
     case 0:
         lookupMode  =  lookDef;
         inSymbol();
@@ -1198,18 +1198,18 @@ static void parseDecls(int l3arg1z) {
     case 1:
         prevErrPos  =  0;
         printf("IDENT ");
-        printTextWord(l2var12z);
+        printTextWord(errName);
         printf(" IN LINE %d\n", curIdRec->pck.p.offset);
         break;
     case 2:
         /* Entry.  See lib/frame.s. */
         padToLeft();
-        l3arg1z  =  curRout.procName->r1.pos;
-        if (l3arg1z && ! has(curRout.procName->flags, 20))
-            symTab[l3arg1z - 074000]  =
+        declKind  =  curRout.procName->r1.pos;
+        if (declKind && ! has(curRout.procName->flags, 20))
+            symTab[declKind - 074000]  =
                 041000000 + (moduleOffset - 040000 & halfWord);
         curRout.procName->r1.pos  =  moduleOffset;
-        l3arg1z  =  argWords(curRout.procName->r1.sig) + (typeSize(curRout.procName->typ) > 1);
+        declKind  =  argWords(curRout.procName->r1.sig) + (typeSize(curRout.procName->typ) > 1);
         if (has(curRout.procName->flags, 22)) {
             fprintf(asmOut, "    .globl ");
             putName(curRout.procName->id);
@@ -1220,7 +1220,7 @@ static void parseDecls(int l3arg1z) {
         form1Insn(KITS+13);
         /* crt0 passes main three words whatever it declares. */
         formAndAlign(getHelperProc(
-            l3arg1z == 0 && ! isMain(curRout.procName) ?
+            declKind == 0 && ! isMain(curRout.procName) ?
             29 + curProcNesting : curProcNesting));
         savedHalf  =  objHalfIdx;
         form1Insn(0);
@@ -1295,21 +1295,21 @@ static void parseCallArgs(irptr subroutine, eptr callee);
    of an index list.  Safe to call when the next token isn't a postfix
    at all (loop simply exits). */
 static void parsePostfix() {
-eptr l4exp1z, l4exp2z;
-tptr l4typ3z, l4typ5z;
-kind l4var4z;
-int l4step6z;
+eptr postNode;
+tptr opTyp, baseTyp;
+kind typKind;
+int idxStep;
 L13462:
-    l4typ3z  =  curExpr->typ;
-    l4var4z  =  l4typ3z.p.pk;
+    opTyp  =  curExpr->typ;
+    typKind  =  opTyp.p.pk;
     if (SY == ARROW) {
         /* '->' is deref + struct field selection; build DEREF here,
            then jump to label 55 to consume the field IDENT.  The pointee
-           goes through l4typ5z because it is needed again below, for the
-           DEREF node and for l4typ3z. */
-        if (l4var4z == kindPtr) {
-            l4typ5z  =  ptrBase(l4typ3z);
-            if (l4typ5z.p.pk == kindStruct) {
+           goes through baseTyp because it is needed again below, for the
+           DEREF node and for opTyp. */
+        if (typKind == kindPtr) {
+            baseTyp  =  ptrBase(opTyp);
+            if (baseTyp.p.pk == kindStruct) {
                 /* Through a register pointer the record is already pinned:
                    stand its `with` entry in for the deref, and the field
                    access costs the one instruction it costs under `with`. */
@@ -1317,23 +1317,23 @@ L13462:
                     (curExpr->id1->pck.p.cl == REGID))
                     curExpr  =  (eptr)curExpr->id1->value;
                 else
-                    curExpr  =  mkExpr(DEREF, l4typ5z, curExpr, NULL);
-                l4typ3z  =  l4typ5z;
+                    curExpr  =  mkExpr(DEREF, baseTyp, curExpr, NULL);
+                opTyp  =  baseTyp;
                 goto L55;
             }
         }
         stmtName  =  '  ->  ';
         error(errWrongVarTypeBefore);
-        l4exp1z = malloc(sizeof(expr));
-        l4exp1z->expr1  =  curExpr;
-        l4exp1z->typ  =  l4typ3z;
-        curExpr  =  l4exp1z;
+        postNode = malloc(sizeof(expr));
+        postNode->expr1  =  curExpr;
+        postNode->typ  =  opTyp;
+        curExpr  =  postNode;
         inSymbol();
     } else if (SY == PERIOD) {
-        if (l4var4z == kindStruct) {
+        if (typKind == kindStruct) {
 L55:
             lookupMode  =  lookField;
-            typ121z  =  l4typ3z;
+            fieldOwner  =  opTyp;
             inSymbol();
             if (hashTravPtr == NULL) {
                 error(20); /* errDigitGreaterThan7 ??? */
@@ -1349,35 +1349,35 @@ L55:
         }
     } else if (SY == LBRACK) {
         stmtName  =  '  [   ';
-        l4exp1z  =  curExpr;
+        postNode  =  curExpr;
         expression();
-        l4typ3z  =  l4exp1z->typ;
-        l4step6z  =  eltStep(l4typ3z);
-        if (isCharPtr(l4typ3z))
-            curExpr = flatMemAt(mkByteAdd(l4exp1z, curExpr));
-        else if (l4step6z) {
+        opTyp  =  postNode->typ;
+        idxStep  =  eltStep(opTyp);
+        if (isCharPtr(opTyp))
+            curExpr = flatMemAt(mkByteAdd(postNode, curExpr));
+        else if (idxStep) {
             /* p[i] is *(p + i), an lvalue like any other DEREF. */
-            curExpr = mkExpr(DEREF, ptrBase(l4typ3z),
-                             mkExpr(INTPLUS, l4typ3z, l4exp1z,
-                                    scaleIdx(curExpr, l4step6z)), NULL);
-        } else if (l4typ3z.p.pk != kindArray) {
+            curExpr = mkExpr(DEREF, ptrBase(opTyp),
+                             mkExpr(INTPLUS, opTyp, postNode,
+                                    scaleIdx(curExpr, idxStep)), NULL);
+        } else if (opTyp.p.pk != kindArray) {
             error(errWrongVarTypeBefore);
-        } else if (l4typ3z.rep->base == charType && ! charAligned(l4exp1z)) {
+        } else if (opTyp.rep->base == charType && ! charAligned(postNode)) {
             /* A char of an array that need not begin a word: through a char
                pointer to its first byte, with the bound checked here. */
             if ((curExpr->op == GETENUM) &&
-                ((curExpr->num1 < 0) || (l4typ3z.rep->asize <= curExpr->num1)))
+                ((curExpr->num1 < 0) || (opTyp.rep->asize <= curExpr->num1)))
                 error(29); /* errIndexOutOfBounds */
-            curExpr = flatMemAt(mkByteAdd(charArrFat(l4exp1z), curExpr));
+            curExpr = flatMemAt(mkByteAdd(charArrFat(postNode), curExpr));
         } else {
-            l4exp1z  =  mkExpr(GETELT, l4typ3z.rep->base,
-                              l4exp1z, curExpr);
-            curExpr  =  l4exp1z;
+            postNode  =  mkExpr(GETELT, opTyp.rep->base,
+                              postNode, curExpr);
+            curExpr  =  postNode;
         }
         if (SY != RBRACK)
             error(67 /*errNeedBracketAfterIndices*/);
         inSymbol();
-    } else if ((SY == LPAREN) && isRoutinePtr(l4typ3z)) {
+    } else if ((SY == LPAREN) && isRoutinePtr(opTyp)) {
         /* A call through a pointer to a routine.  Unary '*' leaves such a
            pointer alone, so 'f(x)' and '(*f)(x)' arrive here alike. */
         parseCallArgs(NULL, curExpr);
@@ -1427,7 +1427,7 @@ tptr routTyp, formType;
     }
     callExpr = malloc(sizeof(expr));
     argList  =  callExpr;
-    bool48z  =  true;
+    needsFrame  =  true;
     { register expr *ex = callExpr;
         if (callee == NULL) {
             ex->typ  =  subroutine->typ;
@@ -1521,16 +1521,15 @@ tptr routTyp, formType;
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 static void factor() { /* factor */
-int l4var1z, l4var3z, l4var4z;
-eptr l4exp5z, newExpr, l4var7z, l4var8z;
+int setBits, hiBit, loBit;
+eptr lowExpr, newExpr, setExpr;
 irptr routine;
-tptr l4typ11z;
-int l4var12z;
+tptr eltTyp;
+int firstElt;
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 void stdCall() {
-operator l5op1z;
-tptr l5var2z;
+tptr argTyp;
 int asBitset;
 int stProcNo, checkMode, resultValue;
 int hasFields;
@@ -1546,15 +1545,15 @@ int hasFields;
         if (has([TYPESY, STRUCTSY, UNIONSY, ENUMSY, CONSTSY], SY)) {
             /* A whole type name, declarator and all: sizeof(char *),
                sizeof(int[4]), offsetof(rec, f). */
-            l5var2z = readTypeName();
+            argTyp = readTypeName();
         } else {
             if (stProcNo == fnSIZEOF) {
                 readNext = false;
                 expression();
-                l5var2z = curExpr->typ;
+                argTyp = curExpr->typ;
             } else {
                 error(errNotAType);
-                l5var2z = intType;
+                argTyp = intType;
                 if (SY == IDENT)
                     inSymbol();
             }
@@ -1563,7 +1562,7 @@ int hasFields;
             /* Only a record has fields.  Error 22 names the construct it is
                reporting on, since stmtName otherwise still holds whatever
                operator set it last. */
-            hasFields  =  l5var2z.p.pk == kindStruct;
+            hasFields  =  argTyp.p.pk == kindStruct;
             if (! hasFields) {
                 stmtName  =  'OFFSET';
                 error(errWrongVarTypeBefore);
@@ -1571,7 +1570,7 @@ int hasFields;
             if (SY != COMMA)
                 requiredSymErr(COMMA);
             else {
-                typ121z = l5var2z;
+                fieldOwner = argTyp;
                 lookupMode = lookField;
                 inSymbol();
             }
@@ -1598,7 +1597,7 @@ int hasFields;
                 inSymbol();
             }
         } else {
-            resultValue = byteSize(l5var2z);
+            resultValue = byteSize(argTyp);
         }
         curExpr = mkIntLit(resultValue);
         checkSymAndRead(RPAREN);
@@ -1697,7 +1696,7 @@ int hasFields;
                representation, so a cast between the two converts, the way an
                assignment does; any other pair of types of the same size is a
                reinterpretation, and costs nothing. */
-            l4typ11z  =  readTypeName();
+            eltTyp  =  readTypeName();
             checkSymAndRead(RPAREN);
             parseUnaryExpression();
             /* An enumeration whose enumerators were left to run in sequence
@@ -1705,15 +1704,15 @@ int hasFields;
                answers the name rather than the ordinal, which is what %t
                writes.  Not folded even for a constant enumerator: the name
                lives in the constant pool, so it is read there. */
-            if (isTextWord(l4typ11z) &&
+            if (isTextWord(eltTyp) &&
                 curExpr->typ.p.pk == kindScalar &&
                 curExpr->typ.rep->start != -1)
-                curExpr = mkExpr(TONAME, l4typ11z, curExpr, NULL);
-            castArith(l4typ11z, &curExpr);
-            convPtr(l4typ11z, &curExpr);
-            if (typeSize(curExpr->typ) != typeSize(l4typ11z))
+                curExpr = mkExpr(TONAME, eltTyp, curExpr, NULL);
+            castArith(eltTyp, &curExpr);
+            convPtr(eltTyp, &curExpr);
+            if (typeSize(curExpr->typ) != typeSize(eltTyp))
                 error(errNeedOtherTypesOfOperands);
-            curExpr->typ  =  l4typ11z;
+            curExpr->typ  =  eltTyp;
         } else {
             readNext  =  false;
             fullExpression();
@@ -1730,56 +1729,56 @@ int hasFields;
     case LBRACK: {
         curExpr = malloc(sizeof(expr));
         inSymbol();
-        l4var8z  =  curExpr;
-        l4var1z  =  0U;
+        setExpr  =  curExpr;
+        setBits  =  0U;
         if (SY != RBRACK) {
-            l4var12z  =  true;
+            firstElt  =  true;
             readNext  =  false;
             do {
                 newExpr  =  curExpr;
                 expression();
-                if (l4var12z) {
-                    l4typ11z  =  curExpr->typ;
-                    if (l4typ11z.p.pk != kindScalar)
+                if (firstElt) {
+                    eltTyp  =  curExpr->typ;
+                    if (eltTyp.p.pk != kindScalar)
                         error(23); /* errTypeIdInsteadOfVar */
                 } else {
-                    if (! typeCheck(l4typ11z, curExpr->typ))
+                    if (! typeCheck(eltTyp, curExpr->typ))
                         error(24); /*errIncompatibleExprsInSetCtor*/
                 }
-                l4var12z  =  false;
-                l4exp5z  =  curExpr;
+                firstElt  =  false;
+                lowExpr  =  curExpr;
                 if (SY == COLON) {
                     expression();
-                    if (! typeCheck(l4typ11z, curExpr->typ))
+                    if (! typeCheck(eltTyp, curExpr->typ))
                         error(24); /*errIncompatibleExprsInSetCtor*/
-                    if ((l4exp5z->op != GETENUM) ||
+                    if ((lowExpr->op != GETENUM) ||
                        (curExpr->op != GETENUM))
                         error(errNoConstant);
-                    l4var4z  =  l4exp5z->num1;
-                    l4var3z  =  curExpr->num1;
-                    l4var1z  =  l4var1z |
-                    // [l4var4z..l4var3z];
-                    ((all1 >> l4var4z) ^ (all1 >> 1 >> l4var3z));
+                    loBit  =  lowExpr->num1;
+                    hiBit  =  curExpr->num1;
+                    setBits  =  setBits |
+                    // [loBit..hiBit];
+                    ((all1 >> loBit) ^ (all1 >> 1 >> hiBit));
                     curExpr  =  newExpr;
                     goto L14567;
                 } else {
-                    if (l4exp5z->op == GETENUM) {
-                        l4var4z  =  l4exp5z->num1;
-                        l4var1z |= E48 >> l4var4z;
+                    if (lowExpr->op == GETENUM) {
+                        loBit  =  lowExpr->num1;
+                        setBits |= E48 >> loBit;
                         curExpr  =  newExpr;
                         goto L14567;
                     }
                     error(errNoConstant);
                 }
-                curExpr  =  mkExpr(SETOR, intType, newExpr, l4exp5z);
+                curExpr  =  mkExpr(SETOR, intType, newExpr, lowExpr);
 L14567:         ;
             } while (SY == COMMA);
         }
         checkSymAndRead(RBRACK);
-        { register expr *ex = l4var8z;
+        { register expr *ex = setExpr;
             ex->op  =  GETENUM;
             ex->typ  =  intType;
-            ex->num1  =  l4var1z;
+            ex->num1  =  setBits;
         }
         break;
     }; /* LBRACK */
@@ -1798,9 +1797,9 @@ L14567:         ;
             error(27);
         if (! typeCheck(curExpr->typ, intType) && eltStep(curExpr->typ) == 0)
             error(62);
-        l4var1z = (charClass == INCROP);
+        setBits = (charClass == INCROP);
         inSymbol();
-        curExpr = bldIncDec(curExpr, l4var1z, true);
+        curExpr = bldIncDec(curExpr, setBits, true);
     }
 } /* factor */
 //
@@ -2154,12 +2153,12 @@ eptr boundary;
 int stmtLocalSize;
 strLabel *strLabPtr;
 int flag;
-idclass l3var6z;
+idclass idCls;
 int curOffset;
 int startLine;
 int ifWhlTarget, elseJump;
 eptr whileExpr;
-irptr l3idr12z;
+irptr routRec;
 int jb8888[8];
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -2733,7 +2732,7 @@ eptr retPtr;
 void standProc() { /* standProc */
 int procNo;
 int besmOpcode;
-    curVal.i  =  l3idr12z->low;
+    curVal.i  =  routRec->low;
     procNo  =  curVal.i;
     if (SY != LPAREN) {
         error(45); /* errNoOpenParenForStandProc */
@@ -2877,10 +2876,10 @@ int besmOpcode;
 L8888:      skip(skipToSet | statEndSys);
             break;
         }
-        l3var6z  =  hashTravPtr->pck.p.cl;
-        if (l3var6z == ROUTINEID) {
-            l3idr12z  =  hashTravPtr;
-            if (l3idr12z->pck.p.offset == 0) {
+        idCls  =  hashTravPtr->pck.p.cl;
+        if (idCls == ROUTINEID) {
+            routRec  =  hashTravPtr;
+            if (routRec->pck.p.offset == 0) {
                 /* System procedure (BESM): special syntax, handled
                    directly. */
                 inSymbol();
@@ -2888,11 +2887,11 @@ L8888:      skip(skipToSet | statEndSys);
                 checkSymAndRead(SEMICOLON);
                 break;
             }
-            if (l3idr12z->typ == voidType) {
+            if (routRec->typ == voidType) {
                 /* User procedure call (void return): not a valid expression
                    in factor(), so dispatch directly to parseCallArgs. */
                 inSymbol();
-                parseCallArgs(l3idr12z, NULL);
+                parseCallArgs(routRec, NULL);
                 formOperator(DOIT);
                 checkSymAndRead(SEMICOLON);
                 break;
@@ -3095,23 +3094,23 @@ int wasText;
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 static void defineRoutine(int bodyBlock) {
-int l3var1z;
-irptr l3idr5z;
-int l3var7z;
+int startPos;
+irptr mainRec;
+int tmpWord;
 sigptr mainSig;
     objHalfIdx  =  2;
     objBuffer.words[1]  =  0U;
     curInsnTemplate  =  KXTA;
-    bool48z  =  has(curRout.procName->flags, 22) || has(curRout.procName->flags, 23);
+    needsFrame  =  has(curRout.procName->flags, 22) || has(curRout.procName->flags, 23);
     if (curProcNesting == 1) {
         /* Nothing is generated at level 1: crt0 calls main(), which must be
            declared as in C, main(int argc, char **argv), or with nothing. */
         bucket  =  bucketOf(t'main');
-        l3idr5z  =  symHash[bucket];
-        while (l3idr5z && l3idr5z->id != t'main')
-            l3idr5z  =  l3idr5z->pck.p.next;
-        if (l3idr5z && l3idr5z->pck.p.cl == ROUTINEID &&
-            l3idr5z->pck.p.offset && (mainSig = l3idr5z->r1.sig)) {
+        mainRec  =  symHash[bucket];
+        while (mainRec && mainRec->id != t'main')
+            mainRec  =  mainRec->pck.p.next;
+        if (mainRec && mainRec->pck.p.cl == ROUTINEID &&
+            mainRec->pck.p.offset && (mainSig = mainRec->r1.sig)) {
             if (mainSig->next == NULL || mainSig->next->next != NULL)
                 error(errNoCommaOrParenOrTooFewArgs);
             else if (!isIntTyp(mainSig->ptyp) ||
@@ -3119,7 +3118,7 @@ sigptr mainSig;
                 error(40); /*errIncompatibleArgumentTypes*/
         }
     }
-    l3var1z  =  moduleOffset;
+    startPos  =  moduleOffset;
     lookup2  =  lookUse;
     pinList  =  NULL;
     arithMode  =  1;
@@ -3127,7 +3126,7 @@ sigptr mainSig;
     // [curProcNesting+1..6];
     freeRegs  = (all1 >> 1 >> curProcNesting) & (all1 << 42);
     auxRegs  =  freeRegs & (~(E48 >> minel(freeRegs)));
-    l3var7z  =  freeRegs;
+    tmpWord  =  freeRegs;
     usedRegs  =  [1:15] & (~freeRegs);
     if (curProcNesting != 1)
         parseDecls(2);
@@ -3153,25 +3152,25 @@ sigptr mainSig;
     } else if (CH != '\0') {
         do {
             statement();
-            l2bool8z = has(blockBegSys | [TYPESY], SY) | (CH == '\0');
-            if (! l2bool8z)
+            declFlag = has(blockBegSys | [TYPESY], SY) | (CH == '\0');
+            if (! declFlag)
                 errAndSkip(errBadSymbol, skipToSet);
-        } while (! l2bool8z);
+        } while (! declFlag);
     }
-    curRout.procName->flags  =  usedRegs & [0:15] | curRout.procName->flags & ~l3var7z;
+    curRout.procName->flags  =  usedRegs & [0:15] | curRout.procName->flags & ~tmpWord;
     /* An empty body needs no frame: the return goes straight back through
        M13 and no register is disturbed.  A body with anything in it borrows
        a scratch display register to hold the link, and a routine without a
        frame has nowhere to save what it borrows -- its callers no longer
        rebuild the display, so it gets a frame like everything else. */
-    if (! bool48z && objHalfIdx == entryEnd && curRout.sizeCount == 0 &&
+    if (! needsFrame && objHalfIdx == entryEnd && curRout.sizeCount == 0 &&
        (usedRegs & [1:15]) != [1:15]) {
-        l3var7z  =  argWords(curRout.procName->r1.sig);
-        objBuffer.words[1]  =  l3var7z < 2 ?
+        tmpWord  =  argWords(curRout.procName->r1.sig);
+        objBuffer.words[1]  =  tmpWord < 2 ?
             (KUJ+I13) << 24 | KUTC :
-            (KUTM+SP + getValueOrAllocSymtab(1 - l3var7z)) << 24 | (KUJ+I13);
+            (KUTM+SP + getValueOrAllocSymtab(1 - tmpWord)) << 24 | (KUJ+I13);
         objHalfIdx  =  4;
-        moduleOffset  =  l3var1z + 1;
+        moduleOffset  =  startPos + 1;
         curRout.procName->flags |= [25];
     } else {
         formReturn();
@@ -3182,18 +3181,17 @@ sigptr mainSig;
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 static void mainProgram() { /* mainProgram */
-int l3var1z, l3var5z, l3var6z, savedIdent;
-irptr l3var7z, programObj;
-int l3var8z, sysProcNum;
+int topSize, savedIdent;
+irptr programObj;
+int sysProcNum;
 tptr temptype;
-int l3var11z;
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-void regSysProc(int l4arg1z) {
+void regSysProc(int procId) {
     curIdRec = malloc(offsetof(identrec, szSys));
     { register identrec *ir = curIdRec;
         ir->pck.next  =  NULL;
-        ir->id  =  l4arg1z;
+        ir->id  =  procId;
         ir->typ  =  temptype;
         ir->sysnum  =  sysProcNum;
     }
@@ -3343,10 +3341,10 @@ void regSysProc(int l4arg1z) {
     lookupMode  =  lookDef;
     externFileList  =  NULL;
     lookupMode  =  lookUse;
-    l3var6z  =  1;          // not 0, which is what brought us here
+    topSize  =  1;          // not 0, which is what brought us here
     moduleDataSize  =  0;
     do {
-        programme(&l3var6z, programObj, false);
+        programme(&topSize, programObj, false);
     } while (CH != '\0');
 } /* mainProgram */
 //
@@ -3401,7 +3399,7 @@ int noComma, matching, ii, sawEllips;
                     error(40); /* errIncompatibleArgumentTypes */
                 matchTo  =  matchTo == NULL ? NULL : matchTo->next;
             } else {
-                newSig  =  mkEllipsisSig(l2int18z);
+                newSig  =  mkEllipsisSig(formalWords);
                 if (lastSig == NULL)
                     curIdRec->r1.sig  =  newSig;
                 else
@@ -3442,7 +3440,7 @@ int noComma, matching, ii, sawEllips;
             newSig = malloc(sizeof(sigrec));
             { register sigrec *sg = newSig;
                 sg->s1.p.pclass  =  VARID;
-                sg->s1.p.poffset  =  l2int18z;
+                sg->s1.p.poffset  =  formalWords;
                 sg->ptyp  =  curDeclarator.typ;
                 sg->next  =  NULL;
             }
@@ -3453,7 +3451,7 @@ int noComma, matching, ii, sawEllips;
             lastSig  =  newSig;
             /* A formal claims one argument slot per word, so a struct's own
                words are the ones the caller pushes. */
-            l2int18z += typeSize(curDeclarator.typ);
+            formalWords += typeSize(curDeclarator.typ);
         }
         /* The name is remembered, not registered: with no identrec yet there
            is nothing to hash, so a repeated formal is caught against the
@@ -3494,7 +3492,7 @@ int noComma, matching, ii, sawEllips;
            fixed offsets from the locals -- unless they vary in number: then
            they are where r6 points, the first at 0, as in C. */
         ii  =  argWords(curIdRec->r1.sig) + (typeSize(typedRetType) > 1);
-        l2int18z  =  0;
+        formalWords  =  0;
         if (! has(curIdRec->flags, 23)) {
             ii  =  -7 - (isMain(curIdRec) ? 3 : ii);
             for (newSig = curIdRec->r1.sig; newSig; newSig = newSig->next)
@@ -3522,7 +3520,7 @@ int noComma, matching, ii, sawEllips;
 // In parseParameters, store the name where the offset already goes, and
 // check for a repeated formal against the chain instead of the array:
 //
-//       sg->s1.p.poffset  =  l2int18z;
+//       sg->s1.p.poffset  =  formalWords;
 //       sg->pname  =  curDeclarator.name;
 //   ...
 //       if (curDeclarator.name) {
@@ -3661,12 +3659,12 @@ routState saved;
                 inSymbol();
         } else {
             lookup2  =  lookupMode  =  lookDef;
-            l2typ13z = parseTypeRef(skipToSet | [IDENT, LPAREN, COMMA,
+            specType = parseTypeRef(skipToSet | [IDENT, LPAREN, COMMA,
                                                  SEMICOLON]);
             moreDecls  =  true;
             while (moreDecls) {
                 noExtentOk  =  true;
-                parseOneDeclarator(&curDeclarator, l2typ13z,
+                parseOneDeclarator(&curDeclarator, specType,
                                    isForwardRef);
                 noExtentOk  =  false;
                 lookup2  =  lookupMode  =  lookUse;
@@ -3727,23 +3725,23 @@ routState saved;
         inTypeDef  =  true;
         lookup2  =  lookupMode  =  lookDef;
         inSymbol();
-        l2typ13z = parseTypeRef(skipToSet | [IDENT, SEMICOLON]);
+        specType = parseTypeRef(skipToSet | [IDENT, SEMICOLON]);
         do {
-            parseOneDeclarator(&curDeclarator, l2typ13z, isForwardRef);
+            parseOneDeclarator(&curDeclarator, specType, isForwardRef);
             if (curDeclarator.name) {
                 if (curDeclarator.wasDefined)
                     error(errIdentAlreadyDefined);
                 if (knownInType(&curIdRec, curDeclarator.name)) {
-                    l2typ14z  =  curIdRec->typ;
-                    if (l2typ14z.rep->base == boolType) {
+                    standIn  =  curIdRec->typ;
+                    if (standIn.rep->base == boolType) {
                         if (curDeclarator.typ.p.pk != kindPtr) {
-                            l2var12z  =  curDeclarator.name;
+                            errName  =  curDeclarator.name;
                             parseDecls(1);
                             error(78); /* errPredefinedAsPointer */
                         }
-                        l2typ14z.rep->base  =  curDeclarator.typ.rep->base;
+                        standIn.rep->base  =  curDeclarator.typ.rep->base;
                     } else {
-                        l2typ14z.rep->base  =  curDeclarator.typ;
+                        standIn.rep->base  =  curDeclarator.typ;
                         curIdRec->typ  =  curDeclarator.typ;
                     }
                     curRout.typelist = hash(curRout.typelist, curIdRec);
@@ -3780,7 +3778,7 @@ routState saved;
     // routine declarations.
     if (SY != TYPEDEFSY && curRout.typelist) {
         while (curRout.typelist) {
-            l2var12z  =  curRout.typelist->id;
+            errName  =  curRout.typelist->id;
             curIdRec  =  curRout.typelist;
             parseDecls(1);
             error(79); /* errNotFullyDefined */
@@ -3839,7 +3837,7 @@ routState saved;
            parseTypeRef, whose own trailing inSymbol reads that name.  The
            typedef path does the same for the same reason. */
         lookup2  =  lookupMode  =  lookDef;
-        l2typ13z = parseTypeRef(skipToSet | [IDENT, LPAREN, COMMA, SEMICOLON]);
+        specType = parseTypeRef(skipToSet | [IDENT, LPAREN, COMMA, SEMICOLON]);
         if (SY == SEMICOLON) {
             /* 'struct X { ... };' declares the tag alone. */
             lookup2  =  lookupMode  =  lookUse;
@@ -3848,7 +3846,7 @@ routState saved;
             continue;
         }
         noExtentOk  =  true;
-        parseOneDeclarator(&curDeclarator, l2typ13z, isForwardRef);
+        parseOneDeclarator(&curDeclarator, specType, isForwardRef);
         lookup2  =  lookUse;
         noExtentOk  =  false;
         if (curDeclarator.name == 0) {
@@ -3859,7 +3857,7 @@ routState saved;
            for that reason; the redefinition test below compares it against the
            declaration's return type, which was recorded the same way. */
         typedRetType  =  curDeclarator.typ;
-        l2bool8z  =  typedRetType == voidType;
+        declFlag  =  typedRetType == voidType;
         isPredefined  =  false;
         /* A definition restates the whole header, so a redefinition is a
            name already in the symbol table and followed by its parameter
@@ -3935,18 +3933,18 @@ routState saved;
                     curDeclarator.typ.rep->asize == 0 && ! externDecl &&
                     SY != BECOMES)
                     error(64); /* errIncorrectRangeDefinition */
-                l2bool8z  =  true;
+                declFlag  =  true;
                 if (curProcNesting == 1) {
                     curExternFile  =  externFileList;
-                    l2var12z  =  curDeclarator.name;
+                    errName  =  curDeclarator.name;
                     curVal.i  =  jj;
                     /* A reference to the library's or another module's
                        variable, not a common: a common would satisfy the
                        linker and keep it from pulling in the definition. */
                     toAlloc  =  extSymMask;
-                    while (l2bool8z && curExternFile) {
-                        if (curExternFile->id == l2var12z) {
-                            l2bool8z  =  false;
+                    while (declFlag && curExternFile) {
+                        if (curExternFile->id == errName) {
+                            declFlag  =  false;
                             if (curExternFile->line == 0) {
                                 curVal.i  =  curExternFile->offset;
                                 curIdRec->value  =  allocExtSymbol(toAlloc);
@@ -3957,7 +3955,7 @@ routState saved;
                         }
                     }
                 }
-                if (l2bool8z) {
+                if (declFlag) {
                     if (staticDecl)
                         curIdRec->value  =  moduleDataSize;
                     else if (curProcNesting == 1)
@@ -4007,7 +4005,7 @@ routState saved;
                     lookup2  =  lookupMode  =  lookDef;   /* the next name is a definition too */
                     inSymbol();
                     noExtentOk  =  true;
-                    parseOneDeclarator(&curDeclarator, l2typ13z, isForwardRef);
+                    parseOneDeclarator(&curDeclarator, specType, isForwardRef);
                     lookup2  =  lookupMode  =  lookUse;
                     noExtentOk  =  false;
                 }
@@ -4037,7 +4035,7 @@ routState saved;
                     curFrameRegTemplate += frameRegTemplate;
                     /* A result wider than a word comes back through a pointer
                        passed ahead of the arguments: the first word is its. */
-                    l2int18z  =  typeSize(typedRetType) > 1;
+                    formalWords  =  typeSize(typedRetType) > 1;
                 }
                 ++curProcNesting;
                 /* The display takes one index register per level, and
@@ -4050,14 +4048,14 @@ routState saved;
                     parseParameters(NULL);
                 /* The result type comes from the declarator, ahead of the
                    name; there is no ':TYPE' suffix. */
-                if (! l2bool8z) {
+                if (! declFlag) {
                     curIdRec->typ = typedRetType;
                     if (curIdRec->typ.p.pk == kindArray)
                         error(errArrayResult);
                 }
             } else {
                 { register identrec *ir = hashTravPtr;
-                    l2int18z  =  ir->r2.level;
+                    formalWords  =  ir->r2.level;
                     curFrameRegTemplate += indexreg[1];
                     ++curProcNesting;
                     if (curRout.preDefHead == hashTravPtr) {
@@ -4093,7 +4091,7 @@ routState saved;
                 makeFormals();
                 inSymbol();
                 saved  =  curRout;
-                programme(&l2int18z, curIdRec, true);
+                programme(&formalWords, curIdRec, true);
                 curRout  =  saved;
                 freshState();
                 /* The formals are above the mark now, so the hash buckets
@@ -4111,7 +4109,7 @@ routState saved;
             { register identrec *ir = curIdRec;
                 if ((curProcNesting == 2 || externDecl) && ! staticDecl)
                     ir->flags  =  ir->flags | [20];
-                ir->r2.level  =  l2int18z;
+                ir->r2.level  =  formalWords;
                 ir->r2.preDefLink  =  curRout.preDefHead;
                 curRout.preDefHead  =  curIdRec;
             }
@@ -4188,16 +4186,16 @@ L23301:     ;
         printf(" Above function must return a value\n");
         error(200);
     }
-    l2bool8z  =  true;
+    declFlag  =  true;
     while (numLabTop > curRout.labFence) {
         --numLabTop;
         if (! numLabs[numLabTop].defined) {
             printTextWord(numLabs[numLabTop].id);
             putchar(':');
-            l2bool8z  =  false;
+            declFlag  =  false;
         }
     }
-    if (! l2bool8z) {
+    if (! declFlag) {
         printTextWord(curRout.procName->id);
         putchar(' ');
         error(18); /* errLabelNotDefined */

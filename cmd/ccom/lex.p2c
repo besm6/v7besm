@@ -474,7 +474,7 @@ void lexer() {
             while (hashTravPtr) {
                 { register identrec *ir = hashTravPtr;
                     if ((ir->id == curIdent) &&
-                       (typ121z == ir->uptype))
+                       (fieldOwner == ir->uptype))
                         return;
                     hashTravPtr  =  ir->pck.p.next;
                }

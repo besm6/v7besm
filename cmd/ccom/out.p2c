@@ -399,16 +399,16 @@ int pos;
 } /* allocExtSymbol */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-extern int getHelperProc(int l3arg1z) {
+extern int getHelperProc(int helper) {
 /* The external symbol allocated for each helper, remembered so that a helper
    named twice costs one symbol.  Nothing else reads it, and it has to survive
    the call, so it is this routine's own static. */
 static int helperMap[HELPERS];
-    if (helperMap[l3arg1z] == 0) {
-        curVal.i  =  helperNames[l3arg1z];
-        helperMap[l3arg1z]  =  allocExtSymbol(extSymMask);
+    if (helperMap[helper] == 0) {
+        curVal.i  =  helperNames[helper];
+        helperMap[helper]  =  allocExtSymbol(extSymMask);
     }
-    return  helperMap[l3arg1z] + (KVJM+I13);
+    return  helperMap[helper] + (KVJM+I13);
 } /*getHelperProc */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -511,14 +511,13 @@ int idx, nwords;
 extern void genOneOp() { /* genOneOp */
 int insnBufIdx;
 int noElide, bufMark;
-int i, l4var3z, l4var4z;
-oiptr l4inl6z, l4inl7z, l4inl8z;
-int l4var9z;
+int i, dest, bufPos;
+oiptr labels, lab, firstLab;
 int insnBuf[201];
 int curInsn;
 int tempInsn;
-oiptr l4oi212z;
-int l4var213z;
+oiptr elt;
+int cond;
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 void addInsnToBuf(int insn) {
@@ -535,15 +534,15 @@ void add2InsnsToBuf(int insn1, int insn2) {
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 int findLabel() {
-    l4inl7z  =  l4inl6z;
-    while (l4inl7z) {
-        if (l4inl7z->mode == curInsn) {
-            while (l4inl7z->code == macro) {
-                l4inl7z  =  (oiptr)l4inl7z->offset;
+    lab  =  labels;
+    while (lab) {
+        if (lab->mode == curInsn) {
+            while (lab->code == macro) {
+                lab  =  (oiptr)lab->offset;
             }
             return true;
         } else {
-            l4inl7z  =  l4inl7z->next;
+            lab  =  lab->next;
         }
     }
     return false;
@@ -552,24 +551,24 @@ int findLabel() {
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 void addJumpInsn(int opcode) {
     if (!findLabel()) {
-        l4inl7z = malloc(sizeof(oneinsn));
-        l4inl7z->next  =  l4inl6z;
-        l4inl7z->mode  =  curInsn;
-        l4inl7z->code  =  0;
-        l4inl7z->offset  =  0;
-        l4inl6z  =  l4inl7z;
+        lab = malloc(sizeof(oneinsn));
+        lab->next  =  labels;
+        lab->mode  =  curInsn;
+        lab->code  =  0;
+        lab->offset  =  0;
+        labels  =  lab;
     }
-    addInsnToBuf(macro + opcode + (int)l4inl7z);
+    addInsnToBuf(macro + opcode + (int)lab);
 } /* addJumpInsn */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 void processInsn() {
-        curInsn  =  insnBuf[l4var4z];
+        curInsn  =  insnBuf[bufPos];
         noElide  =  curInsn & insnNoElide;
         curInsn &= ~insnNoElide;
         tempInsn  =  curInsn & [23:32];
         if (tempInsn == KATX+SP) {
-            i  =  l4var4z + 1;
+            i  =  bufPos + 1;
             while (insnBufIdx + 1 != i) {
                 curVal.i  =  insnBuf[i] & [23, 28:35];
                 tempInsn  =  curVal.i & [23, 28:32];
@@ -605,13 +604,13 @@ void processInsn() {
         if (curInsn >= 3*macro) {
             curInsn  =  curInsn - 3*macro;
             if (curInsn >= 4096) {
-                l4var213z  =  true;
+                cond  =  true;
                 curInsn -= 4096;
             } else {
-                l4var213z  =  false;
+                cond  =  false;
             }
-            i  =  BOOLPAIR + l4var213z;
-            tempInsn  =  l4var213z ? -1 : 1;
+            i  =  BOOLPAIR + cond;
+            tempInsn  =  cond ? -1 : 1;
             if (curInsn == 0) {
                 padToLeft();
                 form1Insn(KUZA + moduleOffset + 1);
@@ -624,22 +623,22 @@ void processInsn() {
             if (curInsn) {
                 if (! findLabel())
                     error(211);
-                fixup(0, l4inl7z->code);
+                fixup(0, lab->code);
             }
             form1Insn(KXTA + i);
             return;
         }
         if (curInsn >= 2*macro) {
-            l4inl7z  =  (oiptr)(curInsn - 2*macro);
-            fixup(0, l4inl7z->code);
-            l4inl7z->offset  =  moduleOffset;
+            lab  =  (oiptr)(curInsn - 2*macro);
+            fixup(0, lab->code);
+            lab->offset  =  moduleOffset;
         } else {
             curInsn -= macro;
             curVal.i  =  curInsn & 03700000;
             jumpType  =  curVal.i;
             curVal.i  =  curInsn & 077777;
-            l4inl7z  =  (oiptr)curVal.i;
-            formJump(&l4inl7z->code);
+            lab  =  (oiptr)curVal.i;
+            formJump(&lab->code);
             jumpType  =  KUJ;
             return;
         }
@@ -649,21 +648,20 @@ void processInsn() {
     if (insnList == NULL)
          return;
     usedRegs |= insnList->regsused;
-    l4oi212z  =  insnList->head;
-    l4var9z  =  KNTR+7;
+    elt  =  insnList->head;
     insnBufIdx  =  1;
-    if (l4oi212z == NULL)
+    if (elt == NULL)
         return;
-    l4inl6z  =  NULL;
-    while (l4oi212z) {
-        tempInsn  =  l4oi212z->code;
-        l4var4z  =  tempInsn -  macro;
-        curInsn  =  l4oi212z->offset;
+    labels  =  NULL;
+    while (elt) {
+        tempInsn  =  elt->code;
+        bufPos  =  tempInsn -  macro;
+        curInsn  =  elt->offset;
         /* Read before the node is stepped past, applied after its
            instruction is buffered. */
-        noElide  =  l4oi212z->mode & mdNoElide;
+        noElide  =  elt->mode & mdNoElide;
         bufMark  =  insnBufIdx;
-        switch (l4oi212z->mode & 7) {
+        switch (elt->mode & 7) {
          case 0: break;
          case 1:
              if (arithMode != 1) {
@@ -680,9 +678,9 @@ void processInsn() {
              break;
          case 4: arithMode  =  2;
         } /* switch */
-        l4oi212z  =  l4oi212z->next;
-        if (l4var4z >= 0) {
-            switch (l4var4z) {
+        elt  =  elt->next;
+        if (bufPos >= 0) {
+            switch (bufPos) {
             case 0: addJumpInsn(KUZA); break;
             case 1: addJumpInsn(KU1A); break;
             case 2:
@@ -693,21 +691,21 @@ void processInsn() {
             // FALLTHRU
             case 21:
                 if (findLabel())
-                    addInsnToBuf(2*macro+(int)l4inl7z);
+                    addInsnToBuf(2*macro+(int)lab);
                 else
                     error(206);
                 break;
             case 3:
                  tempInsn  =  curInsn % 4096U;
                  curInsn /= 4096U;
-                 l4var213z  =   findLabel();
-                 l4inl8z  =  l4inl7z;
+                 cond  =   findLabel();
+                 firstLab  =  lab;
                  curInsn  =  tempInsn;
-                 l4var213z  =  l4var213z && findLabel();
-                 if (l4var213z)
-                    { register oneinsn *oi = l4inl7z;
+                 cond  =  cond && findLabel();
+                 if (cond)
+                    { register oneinsn *oi = lab;
                         oi->code  =  macro;
-                        oi->offset  =  (int)l4inl8z;
+                        oi->offset  =  (int)firstLab;
                     }
                 else
                     error(207);
@@ -722,10 +720,10 @@ void processInsn() {
                     addInsnToBuf(KXTA+SP);
                 break;
             case mcPUSH:
-                if (l4oi212z) {
-                    tempInsn  =  l4oi212z->code;
+                if (elt) {
+                    tempInsn  =  elt->code;
                     if ((tempInsn & [21:23, 28:35]) == [32]) {
-                        l4oi212z->code  =
+                        elt->code  =
                             tempInsn - KXTA + KXTS;
                         break;
                     }
@@ -798,37 +796,37 @@ void processInsn() {
             insnBuf[insnBufIdx-1] |= insnNoElide;
     }
     --insnBufIdx;
-    for (l4var4z = insnBufIdx; l4var4z >=1; --l4var4z) {
-        curInsn  =  insnBuf[l4var4z];
+    for (bufPos = insnBufIdx; bufPos >=1; --bufPos) {
+        curInsn  =  insnBuf[bufPos];
         if (curInsn == KNTR || curInsn == KNTR+7)
          {
-            l4var3z  =  l4var4z - 1;
-            l4var213z  =  false;
-            while (l4var3z >= 1) {
-                tempInsn  =  insnBuf[l4var3z] & 03700000U;
+            dest  =  bufPos - 1;
+            cond  =  false;
+            while (dest >= 1) {
+                tempInsn  =  insnBuf[dest] & 03700000U;
                 if ((tempInsn != KUTC) && (tempInsn != KWTC))
                     break;
-                --l4var3z;
+                --dest;
             }
-            ++l4var3z;
-            if (l4var3z != l4var4z) {
-                for (i = l4var4z-1; i >= l4var3z; --i) {
+            ++dest;
+            if (dest != bufPos) {
+                for (i = bufPos-1; i >= dest; --i) {
                     insnBuf[i+1]  =  insnBuf[i];
                 }
             }
-            insnBuf[l4var3z]  =  curInsn;
+            insnBuf[dest]  =  curInsn;
         }
     }
-    for (l4var4z = 1; l4var4z <= insnBufIdx; ++l4var4z)
+    for (bufPos = 1; bufPos <= insnBufIdx; ++bufPos)
         processInsn();
     insnList  =  NULL;
-    while (l4inl6z) {
-        { register oneinsn *oi = l4inl6z;
+    while (labels) {
+        { register oneinsn *oi = labels;
             if (oi->offset == 0) {
                 jumpTarget  =  oi->code;
                 return;
             } else
-                l4inl6z  =  oi->next;
+                labels  =  oi->next;
         }
     }
     liveRegs &= ~usedRegs;

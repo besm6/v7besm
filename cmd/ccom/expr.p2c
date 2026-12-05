@@ -159,16 +159,16 @@ extern int isTextArray(tptr arg) {
 // which a string constant relies on as much as a declaration does.  At
 // file scope because parseLiteral, below, types string constants with it.
 extern tptr makeArrayType(int asize, tptr elementType) {
-int makePacked, l3int22z, numBits;
+int makePacked, eltBits, numBits;
 int sizeVal, bitsVal, perwordVal, pcksizeVal;
 tptr arrayType;
 inptr icand;
-    l3int22z  =  typeBits(elementType);
+    eltBits  =  typeBits(elementType);
     /* An array of chars packs, six to a word as b6cc packs it, and so does
        one of narrow integers or of records narrower than a word; nothing
        wider than half a word does. */
     makePacked  =  ((elementType == charType) || isNarrowInt(elementType) ||
-                    (elementType.p.pk == kindStruct)) && (l3int22z <= 24);
+                    (elementType.p.pk == kindStruct)) && (eltBits <= 24);
     icand  =  internHead;
     while (icand) {
         arrayType  =  icand->ityp;
@@ -183,19 +183,19 @@ inptr icand;
     perwordVal  =  0;
     pcksizeVal  =  0;
     if (makePacked) {
-        l3int22z  =  48 / l3int22z;
-        if (l3int22z == 9) {
-            l3int22z  =  8;
-        } else if (l3int22z == 5) {
-            l3int22z  =  4;
+        eltBits  =  48 / eltBits;
+        if (eltBits == 9) {
+            eltBits  =  8;
+        } else if (eltBits == 5) {
+            eltBits  =  4;
         }
-        perwordVal  =  l3int22z;
-        pcksizeVal  =  48 / l3int22z;
-        l3int22z  =  asize * pcksizeVal;
-        numBits  =  (l3int22z % 48U == 0) ? 0 : 1;
-        sizeVal  =  l3int22z / 48U + numBits;
+        perwordVal  =  eltBits;
+        pcksizeVal  =  48 / eltBits;
+        eltBits  =  asize * pcksizeVal;
+        numBits  =  (eltBits % 48U == 0) ? 0 : 1;
+        sizeVal  =  eltBits / 48U + numBits;
         if (sizeVal == 1)
-            bitsVal  =  l3int22z;
+            bitsVal  =  eltBits;
     } else if (byteSize(elementType) % 6 != 0 && isCharBased(elementType)) {
         /* Rows of chars whose length is not whole words follow one another
            byte by byte, as b6cc lays them. */
@@ -231,12 +231,12 @@ extern int isIntTyp(tptr t) {
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 extern tptr parseLiteral(int *litValue, int allowSign) {
-operator l3var1z;
+operator sign;
 tptr ret;
     *litValue  =  curToken.i;
     if (SY > STRINGSY) {
         if (allowSign && has([PLUSOP, MINUSOP], charClass)) {
-            l3var1z  =  charClass;
+            sign  =  charClass;
             inSymbol();
             ret = parseLiteral(litValue, false);
             if (!isIntTyp(ret)) {
@@ -244,7 +244,7 @@ tptr ret;
                 ret  =  intType;
                 *litValue  =  1;
             } else {
-                if (l3var1z == MINUSOP)
+                if (sign == MINUSOP)
                     *litValue  =  -(*litValue);
             }
         } else
@@ -292,38 +292,38 @@ L99:    {
 } /* parseLiteral */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-extern irptr hash(irptr l3arg1z, irptr l3arg2z) {
-int l3var1z;
-int l3var2z;
-irptr l3var3z, l3var4z;
+extern irptr hash(irptr list, irptr rec) {
+int inTable;
+int bkt;
+irptr cur, prev;
 //
-    if (l3arg1z == NULL) {
-        l3var2z = bucketOf(l3arg2z->id);
-        l3var1z  =  true;
-        l3arg1z  =  symHash[l3var2z];
+    if (list == NULL) {
+        bkt = bucketOf(rec->id);
+        inTable  =  true;
+        list  =  symHash[bkt];
     } else {
-        l3var1z  =  false;
+        inTable  =  false;
     }
-    if (l3arg1z == l3arg2z) {
-        if (l3var1z) {
-            symHash[l3var2z]  =
-                symHash[l3var2z]->pck.p.next;
+    if (list == rec) {
+        if (inTable) {
+            symHash[bkt]  =
+                symHash[bkt]->pck.p.next;
         } else {
-            return l3arg2z->pck.p.next;
+            return rec->pck.p.next;
         }
     } else {
-        l3var3z  =  l3arg1z;
-        while (l3var3z != l3arg2z) {
-            l3var4z  =  l3var3z;
-            if (l3var3z) {
-                l3var3z  =  l3var3z->pck.p.next;
+        cur  =  list;
+        while (cur != rec) {
+            prev  =  cur;
+            if (cur) {
+                cur  =  cur->pck.p.next;
             } else {
-                return l3arg1z;
+                return list;
             }
         }
-        l3var4z->pck.p.next  =  l3arg2z->pck.p.next;
+        prev->pck.p.next  =  rec->pck.p.next;
     };
-    return l3arg1z;
+    return list;
 } /* hash */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -825,17 +825,17 @@ extern void markTypeSym() {
    where: 'start' is the offset the ordinal indexes from, and is what a cast
    to a text word reads.  Only a type that kept a dense name table gets one
    -- explicit enumerator values leave start at -1. */
-extern void dumpEnumNames(tptr l3arg1z) {
-irptr l3var1z;
-    if (l3arg1z.rep->start == 0) {
+extern void dumpEnumNames(tptr enumTyp) {
+irptr enumId;
+    if (enumTyp.rep->start == 0) {
         /* 0 says `not yet', so no table starts there. */
         if (openPool() == 0)
             toPool(0);
-        l3arg1z.rep->start  =  poolCnt;
-        l3var1z  =  l3arg1z.rep->enums;
-        while (l3var1z) {
-            toPool(l3var1z->id);
-            l3var1z  =  l3var1z->list;
+        enumTyp.rep->start  =  poolCnt;
+        enumId  =  enumTyp.rep->enums;
+        while (enumId) {
+            toPool(enumId->id);
+            enumId  =  enumId->list;
         }
         backToText();
     }
@@ -893,7 +893,7 @@ eptr arg;
 } /* castArith */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-static int areTypesCompatible(eptr *l4arg1z) {
+static int areTypesCompatible(eptr *exprp) {
     if (arg1Type == realType) {
         if (typeCheck(intType, arg2Type)) {
             castToReal(&curExpr);
@@ -901,7 +901,7 @@ static int areTypesCompatible(eptr *l4arg1z) {
         }
     } else if ((arg2Type == realType) &&
                typeCheck(intType, arg1Type)) {
-        castToReal(l4arg1z);
+        castToReal(exprp);
         return true;
     }
     return false;

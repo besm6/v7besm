@@ -29,9 +29,9 @@ oiptr elt;
 } /* addToInsnList */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-static void addInsnAndOffset(int insn, int l4arg2z) {
+static void addInsnAndOffset(int insn, int insnOff) {
     addToInsnList(insn);
-    insnList->tail->offset  =  l4arg2z;
+    insnList->tail->offset  =  insnOff;
 } /* addInsnAndOffset */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -58,11 +58,11 @@ oiptr elt;
    start.  Leaving the second case out is what made `f(x).packedfield` yield
    the whole word. */
 static void genSliceExtract() {
-kind l4var5z;
+kind valKind;
 int isSimple, sh, wd, ends;
-    l4var5z  =  insnList->typ.p.pk;
-    isSimple  =  l4var5z < kindArray ||
-                (l4var5z == kindStruct && insnList->typ.rep->lsbord);
+    valKind  =  insnList->typ.p.pk;
+    isSimple  =  valKind < kindArray ||
+                (valKind == kindStruct && insnList->typ.rep->lsbord);
     sh  =  insnList->shift;
     wd  =  insnList->width;
     ends  =  sh + wd;
@@ -91,10 +91,10 @@ int isSimple, sh, wd, ends;
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 static void prepLoad() {
-int helper, l4int2z, l4int3z;
+int helper, baseReg, disp;
 tptr valueType;
-kind l4var5z;
-state l4st6z;
+kind valKind;
+state storage;
 int isSimple;
     { register insnltyp *il = insnList;
         valueType  =  il->typ;
@@ -111,36 +111,36 @@ int isSimple;
             break;
         case ilLVAL: {
             helper  =  il->addrmd;
-            l4int2z  =  il->payload;
-            l4int3z  =  il->disp;
+            baseReg  =  il->payload;
+            disp  =  il->disp;
             if (15 < helper) {
                 /* empty */
             } else if (helper == 15) {
                 addToInsnList(macro + mcACC2ADDR);
             } else {
                 helper  =  indexreg[il->addrmd];
-                if ((l4int2z == 0) && (il->st == stWORD)) {
+                if ((baseReg == 0) && (il->st == stWORD)) {
                     addInsnAndOffset(helper + curInsnTemplate,
-                                     l4int3z);
+                                     disp);
                     break; // goto L4602;
                 } else {
                     addToInsnList(helper + KUTC);
                 }
             }
-            l4st6z  =  il->st;
-            if (l4st6z == stWORD) {
-                addInsnAndOffset(l4int2z + curInsnTemplate, l4int3z);
-            } else if (l4st6z == stSLICE) {
-                if (l4int3z != l4int2z ||
+            storage  =  il->st;
+            if (storage == stWORD) {
+                addInsnAndOffset(baseReg + curInsnTemplate, disp);
+            } else if (storage == stSLICE) {
+                if (disp != baseReg ||
                    helper != 15 ||
-                   l4int2z)
-                    addInsnAndOffset(l4int2z + KXTA,
-                                     l4int3z);
+                   baseReg)
+                    addInsnAndOffset(baseReg + KXTA,
+                                     disp);
                 genSliceExtract();
             } else {
-                l4var5z  =  valueType.p.pk;
-                if (l4var5z < kindArray ||
-                   (l4var5z == kindStruct && valueType.rep->lsbord)) {
+                valKind  =  valueType.p.pk;
+                if (valKind < kindArray ||
+                   (valKind == kindStruct && valueType.rep->lsbord)) {
                     isSimple  =  true;
                 } else {
                     isSimple  =  false;
@@ -215,65 +215,65 @@ int wasLval;
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 static void setAddrTo(int reg) { /* setAddrTo */
-int l4var1z, l4int2z, opCode, l4var4z, l4var5z,
-    l4var6z, regField;
+int symVal, addrMode, opCode, baseReg, symSeg,
+    addrOff, regField;
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 void getOffset() {
-      l4var6z = insnList->disp & 077777;
+      addrOff = insnList->disp & 077777;
 } /* getOffset */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
     { register insnltyp *il = insnList;
-        l4int2z  =  il->addrmd;
+        addrMode  =  il->addrmd;
         opCode  =  KVTM;
         regField  =  indexreg[reg];
-        l4var4z  =  il->payload;
+        baseReg  =  il->payload;
         il->regsused |= E48 >> reg;
         if (il->ilm == ilCONST) {
             curVal.i  =  il->payload;
             if (typeSize(il->typ) == 1) {
-                l4var1z  =  openPool();
+                symVal  =  openPool();
                 toPool(curVal.i);
                 backToText();
-                curVal.i  =  l4var1z;
+                curVal.i  =  symVal;
             }
-            l4var6z  =  curVal.i;
-            l4var5z  =  074001;
+            addrOff  =  curVal.i;
+            symSeg  =  074001;
             goto L4654;
-        } else if (l4int2z == 18) {
+        } else if (addrMode == 18) {
 L4650:      getOffset();
-            if (l4var4z == indexreg[1]) {
-                l4var5z  =  074003;
-L4654:          l4var1z  =  macro * l4var5z + l4var6z;
-                l4var6z  =  allocSymtab(l4var1z & 0777777777777U);
-                addToInsnList(regField + opCode + l4var6z);
-            } else if (l4var4z) {
-                addInsnAndOffset(l4var4z + KUTC, l4var6z);
+            if (baseReg == indexreg[1]) {
+                symSeg  =  074003;
+L4654:          symVal  =  macro * symSeg + addrOff;
+                addrOff  =  allocSymtab(symVal & 0777777777777U);
+                addToInsnList(regField + opCode + addrOff);
+            } else if (baseReg) {
+                addInsnAndOffset(baseReg + KUTC, addrOff);
                 addToInsnList(regField + opCode);
             } else {
-                addInsnAndOffset(regField + opCode, l4var6z);
+                addInsnAndOffset(regField + opCode, addrOff);
             }
-        } else if (l4int2z == 17) {
+        } else if (addrMode == 17) {
             getOffset();
-            l4var4z  =  insnList->disp;
-            l4var5z  =  insnList->tail->code - KUTC;
-            if (l4var4z) {
-                l4var1z  =  macro * l4var5z + l4var4z;
-                l4var5z  =  allocSymtab(l4var1z & 0777777777777U);
+            baseReg  =  insnList->disp;
+            symSeg  =  insnList->tail->code - KUTC;
+            if (baseReg) {
+                symVal  =  macro * symSeg + baseReg;
+                symSeg  =  allocSymtab(symVal & 0777777777777U);
             }
-            insnList->tail->code  =  regField + l4var5z + opCode;
-        } else if (l4int2z == 16) {
+            insnList->tail->code  =  regField + symSeg + opCode;
+        } else if (addrMode == 16) {
             getOffset();
-            if (l4var4z)
-                addToInsnList(l4var4z + KUTC);
-            addInsnAndOffset(regField + opCode, l4var6z);
-        } else if (l4int2z == 15) {
+            if (baseReg)
+                addToInsnList(baseReg + KUTC);
+            addInsnAndOffset(regField + opCode, addrOff);
+        } else if (addrMode == 15) {
             addToInsnList(KATI + reg);
             opCode  =  KUTM;
             goto L4650;
         } else {
-            addToInsnList(indexreg[l4int2z] + KUTC);
+            addToInsnList(indexreg[addrMode] + KUTC);
             goto L4650;
         }
     } /* register block */
@@ -287,25 +287,25 @@ L4654:          l4var1z  =  macro * l4var5z + l4var6z;
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 static void prepStore() {
-int l4int1z;
-int l4int2z, l4int3z;
-int l4bool4z, l4bool5z;
-state l4st6z;
-kind l4var7z;
-    l4int1z  =  insnList->addrmd;
-    if (15 < l4int1z) {
+int addrMode;
+int shift, topBit;
+int accUsed, simpleTyp;
+state storage;
+kind valKind;
+    addrMode  =  insnList->addrmd;
+    if (15 < addrMode) {
         /* nothing? */
-    } else if (l4int1z == 15) {
+    } else if (addrMode == 15) {
         addToInsnList(macro + mcACC2ADDR);
     } else {
-        addToInsnList(indexreg[l4int1z] + KUTC);
+        addToInsnList(indexreg[addrMode] + KUTC);
     }
-    l4bool4z  =  insnList->regsused >> (47-0);
-    l4st6z  =  insnList->st;
-    if (l4st6z != stWORD || l4bool4z)
+    accUsed  =  insnList->regsused >> (47-0);
+    storage  =  insnList->st;
+    if (storage != stWORD || accUsed)
         prependToInsnList(macro + mcPUSH);
-    if (l4st6z == stWORD) {
-        if (l4bool4z) {
+    if (storage == stWORD) {
+        if (accUsed) {
             addInsnAndOffset(insnList->payload + KUTC,
                              insnList->disp);
             addToInsnList(macro+mcPOP2ADDR);
@@ -313,32 +313,32 @@ kind l4var7z;
             addInsnAndOffset(insnList->payload, insnList->disp);
         }
     } else {
-        l4var7z  =  insnList->typ.p.pk;
-        l4int1z  =  typeBits(insnList->typ);
-        l4bool5z  =  l4var7z < kindArray ||
-                     (l4var7z == kindStruct && insnList->typ.rep->lsbord);
-        if (l4st6z == stSLICE) {
-            l4int2z  =  insnList->shift;
-            l4int3z  =  l4int2z + insnList->width;
-            if (l4bool5z) {
-                if (l4int2z)
-                    prependToInsnList(ASN64 - l4int2z);
+        valKind  =  insnList->typ.p.pk;
+        addrMode  =  typeBits(insnList->typ);
+        simpleTyp  =  valKind < kindArray ||
+                     (valKind == kindStruct && insnList->typ.rep->lsbord);
+        if (storage == stSLICE) {
+            shift  =  insnList->shift;
+            topBit  =  shift + insnList->width;
+            if (simpleTyp) {
+                if (shift)
+                    prependToInsnList(ASN64 - shift);
             } else {
-                if (l4int3z != 48)
-                    prependToInsnList(ASN64 + 48 - l4int3z);
+                if (topBit != 48)
+                    prependToInsnList(ASN64 + 48 - topBit);
             }
             addInsnAndOffset(KUTC + insnList->payload,
                              insnList->disp);
-            // binary negation of [(48-l4int3z)..(47 -l4int2z)]
-            curVal.i = all1 << l4int3z | all1 >> (48-l4int2z);
+            // binary negation of [(48-topBit)..(47 -shift)]
+            curVal.i = all1 << topBit | all1 >> (48-shift);
             addInsnAndOffset(macro+mcPCKSTORE, getFCSToffset());
         } else {
-            if (! l4bool5z) {
-                l4int2z  =  (insnList->width - l4int1z);
-                if (l4int2z)
-                    prependToInsnList(ASN64 - l4int2z);
+            if (! simpleTyp) {
+                shift  =  (insnList->width - addrMode);
+                if (shift)
+                    prependToInsnList(ASN64 - shift);
                 prependToInsnList(KYTA);
-                prependToInsnList(ASN64 - l4int1z);
+                prependToInsnList(ASN64 - addrMode);
             }
             addToInsnList(getHelperProc(insnList->shift ?
                               42 /* "C/STB" */ : 22 /* "C/STAR" */));
@@ -375,7 +375,7 @@ static void startLVal() {
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 static void genDeref() {
-int l5var1z, l5var2z;
+int addrMode, disp;
     /* The optimised path manipulates addrmd/disp/payload, which only
        carry meaning for ilLVAL (addressable) operands.  For ilRVAL --
        e.g. a function-call result whose pointer value is already in ACC
@@ -386,23 +386,23 @@ int l5var1z, l5var2z;
         (insnList->st == stSLICE) &&
         (insnList->shift == 0)))
      {
-        l5var1z  =  insnList->addrmd;
-        l5var2z  =  insnList->disp;
-        if ((l5var1z == 18) || (l5var1z == 16)) {
-L5220:      addInsnAndOffset((insnList->payload + KWTC), l5var2z);
+        addrMode  =  insnList->addrmd;
+        disp  =  insnList->disp;
+        if ((addrMode == 18) || (addrMode == 16)) {
+L5220:      addInsnAndOffset((insnList->payload + KWTC), disp);
         } else {
-            if (l5var1z == 17) {
-                if (l5var2z == 0) {
+            if (addrMode == 17) {
+                if (disp == 0) {
                     insnList->tail->code  =  insnList->tail->code +
                                                 KXTA;
                 } else
                     goto L5220;
-            } else if (l5var1z == 15) {
+            } else if (addrMode == 15) {
                 addToInsnList(macro + mcACC2ADDR);
                 goto L5220;
             } else {
-                addInsnAndOffset((indexreg[l5var1z] + KWTC),
-                                 l5var2z);
+                addInsnAndOffset((indexreg[addrMode] + KWTC),
+                                 disp);
             }
         }
     } else {
@@ -548,39 +548,39 @@ void genHelper() {
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 void prepMultiWord() {
-int l5var1z;
-insnltyp *l5var2z;
-    l5var1z  =  (otherIns->regsused >> (47-12)) & 1;
+int uses12;
+insnltyp *first;
+    uses12  =  (otherIns->regsused >> (47-12)) & 1;
     setAddrTo(12);
-    if (l5var1z) {
+    if (uses12) {
         addToInsnList(KITA+12);
         addToInsnList(macro + mcPUSH);
     }
-    l5var2z  =  insnList;
+    first  =  insnList;
     insnList  =  otherIns;
     setAddrTo(14);
-    if (l5var1z) {
+    if (uses12) {
         addToInsnList(macro + mcPOP);
         addToInsnList(KATI+12);
     }
-    l5var2z->regsused  =  insnList->regsused | l5var2z->regsused;
-    l5var2z->tail->next  =  insnList->head;
-    l5var2z->tail  =  insnList->tail;
-    insnList  =  l5var2z;
+    first->regsused  =  insnList->regsused | first->regsused;
+    first->tail->next  =  insnList->head;
+    first->tail  =  insnList->tail;
+    insnList  =  first;
 } /* prepMultiWord */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 void tryFlip(int commutes) {
-int l5var1z;
-insnltyp *l5var2z;
+int how;
+insnltyp *rhsList;
     if (! (otherIns->regsused >> (47-0))) {
-        l5var1z  =  0;
+        how  =  0;
     } else if (insnList->regsused >> (47-0)) {
-        l5var1z  =  3;
+        how  =  3;
     } else {
-        l5var1z  =  commutes + 1;
+        how  =  commutes + 1;
     }
-    switch (l5var1z) {
+    switch (how) {
     case 2:
 L22:
         saved  =  insnList;
@@ -604,11 +604,11 @@ L22:
     case 3:
         prepLoad();
         addToInsnList(indexreg[15] + nextInsn);
-        l5var2z  =  insnList;
+        rhsList  =  insnList;
         insnList  =  otherIns;
         push();
         saved  =  insnList;
-        insnList  =  l5var2z;
+        insnList  =  rhsList;
     } /* switch */
     insnList->tail->mode  =  0;
     saved->tail->next  =  insnList->head;
@@ -723,16 +723,16 @@ int allRegs, oldFVal;
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 void genGetElt() { /* genGetElt */
-int l5var1z, dimCnt, curDim, l5var4z, l5var5z, l5var6z,
-        l5var7z, l5var8z;
+int idxReg, dimCnt, curDim, eltIdx, perWord, eltShift,
+        lowBound, eltSize;
 insnltyp insnCopy;
-insnltyp *copyPtr, *l5ins21z;
-int l5var22z, l5var23z;
-int l5var24z;
+insnltyp *copyPtr, *savedList;
+int idxRegs, usedSet;
+int accBusy;
 int isPacked;
-tptr l5var26z;
-ilmode l5ilm28z;
-eptr l5var29z, idxExpr, baseExpr;
+tptr eltTyp;
+ilmode idxMode;
+eptr arrExpr, idxExpr, baseExpr;
 insnltyp *getEltInsns[10];
 int idxOffsets[10];
 //
@@ -764,75 +764,75 @@ int idxOffsets[10];
     if ((exprToGen->typ.p.pk == kindArray) && isCharBased(exprToGen->typ) &&
         ! charAligned(exprToGen))
         error(206);
-    l5var29z  =  exprToGen;
-    while (l5var29z->op == GETELT) {
-        idxExpr = stripIdx(l5var29z->expr2, &idxOffsets[dimCnt]);
+    arrExpr  =  exprToGen;
+    while (arrExpr->op == GETELT) {
+        idxExpr = stripIdx(arrExpr->expr2, &idxOffsets[dimCnt]);
         genFullExpr(idxExpr);
         getEltInsns[dimCnt]  =  insnList;
         ++dimCnt;
-        l5var29z  =  l5var29z->expr1;
+        arrExpr  =  arrExpr->expr1;
     }
-    genFullExpr(l5var29z);
-    l5ins21z  =  insnList;
+    genFullExpr(arrExpr);
+    savedList  =  insnList;
     insnCopy  =  *insnList;
     copyPtr  =  &insnCopy;
-    l5var22z  =  freeRegs;
+    idxRegs  =  freeRegs;
     for (curDim = 0; curDim < dimCnt; ++curDim)
-        l5var22z &= ~getEltInsns[curDim]->regsused;
+        idxRegs &= ~getEltInsns[curDim]->regsused;
     for (curDim = dimCnt - 1; curDim >= 0; --curDim) {
-        l5var26z  =  insnCopy.typ.rep->base;
+        eltTyp  =  insnCopy.typ.rep->base;
         isPacked  =  insnCopy.typ.p.pad;
-        l5var7z  =  0;
-        l5var8z  =  typeSize(l5var26z);
+        lowBound  =  0;
+        eltSize  =  typeSize(eltTyp);
         insnList  =  getEltInsns[curDim];
-        l5ilm28z  =  insnList->ilm;
+        idxMode  =  insnList->ilm;
         /* A literal index was deliberately not stripped: the declared size
            still governs the compile-time check.  Only a dynamic index uses
            an effective base after its constant terms have been peeled. */
-        if (l5ilm28z != ilCONST)
-            l5var7z -= idxOffsets[curDim];
+        if (idxMode != ilCONST)
+            lowBound -= idxOffsets[curDim];
         if (! isPacked)
-            insnCopy.disp  =  insnCopy.disp - l5var8z * l5var7z;
-        if (l5ilm28z == ilCONST) {
+            insnCopy.disp  =  insnCopy.disp - eltSize * lowBound;
+        if (idxMode == ilCONST) {
             curVal.i  =  insnList->payload;
-            if ((curVal.i < l5var7z) ||
+            if ((curVal.i < lowBound) ||
                (insnCopy.typ.rep->asize <= curVal.i))
                 error(29); /* errIndexOutOfBounds */
             if (isPacked) {
-                l5var4z  =  curVal.i - l5var7z;
-                l5var5z  =  insnCopy.typ.rep->perword;
+                eltIdx  =  curVal.i - lowBound;
+                perWord  =  insnCopy.typ.rep->perword;
                 insnCopy.regsused |= E48;
-                insnCopy.disp  =  l5var4z / l5var5z + insnCopy.disp;
-                l5var6z  =  (l5var5z-1-l5var4z % l5var5z) *
+                insnCopy.disp  =  eltIdx / perWord + insnCopy.disp;
+                eltShift  =  (perWord-1-eltIdx % perWord) *
                            insnCopy.typ.p.pad;
                 switch (insnCopy.st) {
-                case stWORD: insnCopy.shift  =  l5var6z; break;
-                case stSLICE: insnCopy.shift  =  insnCopy.shift + l5var6z +
+                case stWORD: insnCopy.shift  =  eltShift; break;
+                case stSLICE: insnCopy.shift  =  insnCopy.shift + eltShift +
                                            typeBits(insnCopy.typ) - 48; break;
                 case stPACKED: error(errUsingVarAfterIndexingPackedArray);
                 } /* switch */
                 insnCopy.width  =  insnCopy.typ.p.pad;
                 insnCopy.st  =  stSLICE;
             }  else {
-                insnCopy.disp  =  curVal.i  * typeSize(l5var26z) +
+                insnCopy.disp  =  curVal.i  * typeSize(eltTyp) +
                                   insnCopy.disp;
             }
         } else {
-            if (l5var8z != 1) {
+            if (eltSize != 1) {
                 prepLoad();
-                curVal.i  =  typeSize(l5var26z) | E48;
+                curVal.i  =  typeSize(eltTyp) | E48;
                 addToInsnList(KMUL + getFCSToffset());
                 insnList->tail->mode  =  1;
-                if (l5var7z >= 0)
+                if (lowBound >= 0)
                     addToInsnList(KYTA+64);
                 else
                     addToInsnList(macro + mcMULTI);
            }
-           if ((l5ilm28z == ilCOND) ||
-              (l5ilm28z == ilLVAL) &&
+           if ((idxMode == ilCOND) ||
+              (idxMode == ilLVAL) &&
               (insnList->st != stWORD))
                prepLoad();
-           l5var23z  =  insnCopy.regsused | insnList->regsused;
+           usedSet  =  insnCopy.regsused | insnList->regsused;
            if (! isPacked) {
                if (insnCopy.addrmd == 18) {
                     if (insnList->ilm == ilRVAL) {
@@ -847,40 +847,40 @@ int idxOffsets[10];
                     insnCopy.head  =  insnList->head;
                 } else {
                     if (insnCopy.addrmd >= 15) {
-                        l5var1z  =   minel(l5var22z);
-                        if (0 >= l5var1z) {
-                            l5var1z  =  minel(freeRegs & (~ insnCopy.regsused));
-                            if (0 >= l5var1z)
-                                l5var1z  =  9;
+                        idxReg  =   minel(idxRegs);
+                        if (0 >= idxReg) {
+                            idxReg  =  minel(freeRegs & (~ insnCopy.regsused));
+                            if (0 >= idxReg)
+                                idxReg  =  9;
                         }
                         saved  =  insnList;
                         insnList  =  copyPtr;
-                        l5var23z |= E48 >> l5var1z;
+                        usedSet |= E48 >> idxReg;
                         if (insnCopy.addrmd == 15) {
-                            addToInsnList(KATI + l5var1z);
+                            addToInsnList(KATI + idxReg);
                         } else {
-                            addToInsnList(indexreg[l5var1z] + KVTM);
+                            addToInsnList(indexreg[idxReg] + KVTM);
                         }
-                        insnCopy.addrmd  =  l5var1z;
-                        insnCopy.regsused |= E48 >> l5var1z;
+                        insnCopy.addrmd  =  idxReg;
+                        insnCopy.regsused |= E48 >> idxReg;
                         insnList  =  saved;
                     } else {
-                            l5var1z  =  insnCopy.addrmd;
+                            idxReg  =  insnCopy.addrmd;
                     }
-                    if (has(insnList->regsused, l5var1z)) {
+                    if (has(insnList->regsused, idxReg)) {
                          push();
                          insnList->tail->next  =  insnCopy.head;
                          insnCopy.head  =  insnList->head;
                          insnList  =  copyPtr;
-                         addInsnAndOffset(macro+mcADDSTK2REG, l5var1z);
+                         addInsnAndOffset(macro+mcADDSTK2REG, idxReg);
                     } else {
                          if (insnList->ilm == ilRVAL) {
-                             addInsnAndOffset(macro+mcADDACC2REG, l5var1z);
+                             addInsnAndOffset(macro+mcADDACC2REG, idxReg);
                          } else {
                              curInsnTemplate  =  KWTC;
                              prepLoad();
                              curInsnTemplate  =  KXTA;
-                             addToInsnList(indexreg[l5var1z] + KUTM);
+                             addToInsnList(indexreg[idxReg] + KUTM);
                          }
                          insnCopy.tail->next  =  insnList->head;
                          insnCopy.tail  =  insnList->tail;
@@ -889,20 +889,20 @@ int idxOffsets[10];
            } else {
                 if (insnCopy.st == stWORD) {
                     prepLoad();
-                    if (l5var7z) {
-                        curVal.i  =  0 - l5var7z;
+                    if (lowBound) {
+                        curVal.i  =  0 - lowBound;
                         addToInsnList(KADD+getFCSToffset());
                         insnList->tail->mode  =  1;
                     }
-                    l5var24z  =  insnCopy.regsused >> (47-0);
-                    if (l5var24z)
+                    accBusy  =  insnCopy.regsused >> (47-0);
+                    if (accBusy)
                         addToInsnList(macro + mcPUSH);
                     saved  =  insnList;
                     insnList  =  copyPtr;
                     setAddrTo(14);
-                    if (l5var24z)
+                    if (accBusy)
                         addToInsnList(macro + mcPOP);
-                    l5var23z |= [0, 10, 11, 13, 14];
+                    usedSet |= [0, 10, 11, 13, 14];
                     insnCopy.st  =  stPACKED;
                     insnCopy.disp  =  0;
                     insnCopy.payload  =  0;
@@ -920,11 +920,11 @@ int idxOffsets[10];
                     error(errUsingVarAfterIndexingPackedArray);
                 }
             }
-            insnCopy.regsused  =  l5var23z;
+            insnCopy.regsused  =  usedSet;
         }
-        insnCopy.typ  =  l5var26z;
+        insnCopy.typ  =  eltTyp;
     }
-    insnList  =  l5ins21z;
+    insnList  =  savedList;
     *insnList  =  insnCopy;
 } /* genGetElt */
 //
@@ -937,8 +937,8 @@ void genEntry() { /* genEntry */
    width is where size turns, not speed: C/LNGPAR runs about three
    instructions per word against the unrolled one. */
 const int loopArgSz = 4;
-eptr l5exp1z, l5exp2z, calleeExp;
-irptr l5idr5z;
+eptr args, actual, calleeExp;
+irptr callee;
 /* needPush says the accumulator holds a value that has to be pushed before
    another is loaded over it -- which is the same thing as "this is not the
    first argument", and after the list the same thing again as "argument 1 is
@@ -947,11 +947,11 @@ int isProc, needPush, isIndir;
 int calleeFl, nWords, tailMacro, slot;
 int isVarArg, tmpOff;
 irptr tmp;
-insnltyp *l5inl20z;
+insnltyp *prevList;
 tptr routTyp, resTyp;
 sigptr curSig;
 //
-    l5exp1z  =  exprToGen->expr1;
+    args  =  exprToGen->expr1;
     isIndir  =  exprToGen->op == INDCALL;
     if (isIndir) {
         /* Everything about the callee comes from the type it is reached
@@ -964,10 +964,10 @@ sigptr curSig;
         curSig  =  routTyp.rep->rparams;
         calleeFl  =  routTyp.rep->rflags | [0:15];
     } else {
-        l5idr5z  =  exprToGen->id2;
-        resTyp  =  l5idr5z->typ;
-        curSig  =  l5idr5z->r1.sig;
-        calleeFl  =  l5idr5z->flags;
+        callee  =  exprToGen->id2;
+        resTyp  =  callee->typ;
+        curSig  =  callee->r1.sig;
+        calleeFl  =  callee->flags;
     }
     isProc  =  resTyp == voidType;
     isVarArg  =  (calleeFl >> (47-23)) & 1;
@@ -1003,19 +1003,19 @@ sigptr curSig;
             ir->typ  =  resTyp;
             ir->value  =  tmpOff;
         }
-        l5inl20z  =  insnList;
+        prevList  =  insnList;
         genFullExpr(mkExpr(GETVAR, resTyp, (eptr)tmp, NULL));
         setAddrTo(14);
         addToInsnList(KITA+14);
         nWords  =  1;
         needPush  =  true;
-        insnList->regsused  =  insnList->regsused | l5inl20z->regsused;
+        insnList->regsused  =  insnList->regsused | prevList->regsused;
     }
-    while (l5exp1z) {
-        l5exp2z  =  l5exp1z->expr2;
-        l5exp1z  =  l5exp1z->expr1;
-        l5inl20z  =  insnList;
-        genFullExpr(l5exp2z);
+    while (args) {
+        actual  =  args->expr2;
+        args  =  args->expr1;
+        prevList  =  insnList;
+        genFullExpr(actual);
         /* The formal says how many argument slots the actual fills, since it
            is the formal that laid the callee's frame out.  One wider than a
            word claims that many, and the struct's own words go into them:
@@ -1068,11 +1068,11 @@ sigptr curSig;
         if (needPush)
             prependToInsnList(macro + mcPUSH);
         needPush  =  true;
-        if (l5inl20z->tail) {
-            l5inl20z->tail->next  =  insnList->head;
-            insnList->head  =  l5inl20z->head;
+        if (prevList->tail) {
+            prevList->tail->next  =  insnList->head;
+            insnList->head  =  prevList->head;
         }
-        insnList->regsused  =  insnList->regsused | l5inl20z->regsused;
+        insnList->regsused  =  insnList->regsused | prevList->regsused;
     }
     if (isIndir) {
         /* A directly addressable pointer -- one whose whole insnList is a
@@ -1086,7 +1086,7 @@ sigptr curSig;
            taking the address into M12 and popping the argument back.  With no
            arguments there is nothing to pop and ATI serves.  One based on M14
            has to be loaded before the count goes in there. */
-        l5inl20z  =  insnList;
+        prevList  =  insnList;
         genFullExpr(calleeExp);
         if (insnList->head || insnList->ilm != ilLVAL ||
             insnList->st != stWORD || insnList->addrmd == 15 ||
@@ -1103,11 +1103,11 @@ sigptr curSig;
             curInsnTemplate  =  KXTA;
             tailMacro  =  0;
         }
-        if (l5inl20z->tail) {
-            l5inl20z->tail->next  =  insnList->head;
-            insnList->head  =  l5inl20z->head;
+        if (prevList->tail) {
+            prevList->tail->next  =  insnList->head;
+            insnList->head  =  prevList->head;
         }
-        insnList->regsused  =  insnList->regsused | l5inl20z->regsused;
+        insnList->regsused  =  insnList->regsused | prevList->regsused;
         if (tailMacro) {
             addToInsnList(tailMacro);
             if (nWords)
@@ -1118,7 +1118,7 @@ sigptr curSig;
     } else {
         if (nWords)
             addToInsnList(KVTM+I14 + getValueOrAllocSymtab(-nWords));
-        addToInsnList(allocGlobalObject(l5idr5z) + (KVJM+I13));
+        addToInsnList(allocGlobalObject(callee) + (KVJM+I13));
     }
     /* Entered with R = 7, which is how it comes back. */
     insnList->tail->mode  =  1;
@@ -1131,15 +1131,15 @@ sigptr curSig;
        fallback register (normally M14).  WTC takes the saved address from the
        slot into C, VTM then lands it in the register; neither touches the
        accumulator, which may hold a function result. */
-    l5exp2z  =  pinList;
-    while (l5exp2z) {
-        if (l5exp2z->typ.p.psize &&
-            6 < l5exp2z->typ.p.pad &&
-            E48 >> l5exp2z->typ.p.pad & calleeFl) {
-            addInsnAndOffset(curFrameRegTemplate + KWTC, l5exp2z->typ.p.psize - 1);
-            addToInsnList(KVTM + indexreg[l5exp2z->typ.p.pad]);
+    actual  =  pinList;
+    while (actual) {
+        if (actual->typ.p.psize &&
+            6 < actual->typ.p.pad &&
+            E48 >> actual->typ.p.pad & calleeFl) {
+            addInsnAndOffset(curFrameRegTemplate + KWTC, actual->typ.p.psize - 1);
+            addToInsnList(KVTM + indexreg[actual->typ.p.pad]);
         }
-        l5exp2z  =  l5exp2z->expr1;
+        actual  =  actual->expr1;
     }
     usedRegs  =  (usedRegs | (calleeFl & ~calleeSaved)) & [1:15];
     if (! isProc) {
@@ -2011,25 +2011,25 @@ L10122:         insnList->tail->mode  =  insnMode;
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-void formOperator(opgen l3arg1z) { /* formOperator */
-int l3int2z;
+void formOperator(opgen what) { /* formOperator */
+int pinReg;
 eptr helpExpr;
 int direction;
 int noTarget;
-int l3var10z, l3var11z;
+int spareRegs, pinBit;
 /* How many instructions SETREG's address took. */
 int insnCnt;
 /* BRANCH's own target: it starts as the one the caller left in jumpTarget and
    is handed back through it, so the two are exchanged rather than shared. */
 int ownTarget;
     rhsMode  =  true;
-    if (errors && l3arg1z != SETREG || curExpr == NULL)
+    if (errors && what != SETREG || curExpr == NULL)
         return;
-    if (l3arg1z == DOIT)
+    if (what == DOIT)
         curExpr = dropValue(curExpr);
-    if (l3arg1z != FORMOP)
+    if (what != FORMOP)
         genFullExpr(curExpr);
-    switch (l3arg1z) {
+    switch (what) {
     case DOIT:
         genOneOp();
         break;
@@ -2050,34 +2050,34 @@ int ownTarget;
             switch (il->st) {
             case stWORD:
                 if (insnCnt == 0) {
-                    l3int2z  =  14;
+                    pinReg  =  14;
                 } else {
-                    l3var10z  =  auxRegs & freeRegs;
-                    if (l3var10z) {
-                        l3int2z  =  minel(l3var10z);
+                    spareRegs  =  auxRegs & freeRegs;
+                    if (spareRegs) {
+                        pinReg  =  minel(spareRegs);
                     } else {
-                        l3int2z  =  14;
+                        pinReg  =  14;
                     }
                     if (insnCnt != 1) {
-                        setAddrTo(l3int2z);
-                        addToInsnList(KITA + l3int2z);
+                        setAddrTo(pinReg);
+                        addToInsnList(KITA + pinReg);
                         addInsnAndOffset(curFrameRegTemplate, curRout.localSize);
                         genOneOp();
                         helpExpr->typ.p.psize  =  curRout.localSize + 1;
                         ++curRout.localSize;
                         if (curRout.sizeCount < curRout.localSize)
                             curRout.sizeCount  =  curRout.localSize;
-                    } else if (l3int2z != 14) {
-                        setAddrTo(l3int2z);
+                    } else if (pinReg != 14) {
+                        setAddrTo(pinReg);
                         genOneOp();
                     }
-                    l3var11z  =  (E48 >> l3int2z) & (~[14]);
-                    usedRegs &= ~l3var11z;
-                    freeRegs &= ~l3var11z;
-                    liveRegs |= l3var11z;
+                    pinBit  =  (E48 >> pinReg) & (~[14]);
+                    usedRegs &= ~pinBit;
+                    freeRegs &= ~pinBit;
+                    liveRegs |= pinBit;
                 }
-                curVal.i  =  l3int2z;
-                helpExpr->typ.p.pad  =  l3int2z;
+                curVal.i  =  pinReg;
+                helpExpr->typ.p.pad  =  pinReg;
                 break;
             case stSLICE:
                 curVal.i  =  14;

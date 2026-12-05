@@ -5,4 +5,4 @@ extern int condLabCnt;
 extern insnltyp *insnList;
 extern int indexreg[16];
 extern void genFullExpr(eptr exprToGen);
-extern void formOperator(opgen l3arg1z);
+extern void formOperator(opgen what);

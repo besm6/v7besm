@@ -27,7 +27,7 @@ extern void padToLeft();
 extern void formAndAlign(int arg);
 extern void putToSymTab(int arg);
 extern int allocExtSymbol(int sym);
-extern int getHelperProc(int l3arg1z);
+extern int getHelperProc(int helper);
 extern int allocSymtab(int arg);
 extern int getFCSToffset();
 extern int getValueOrAllocSymtab(int value);

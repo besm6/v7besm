@@ -20,7 +20,7 @@ extern int isDefined;
 extern int bailOut;
 extern int errors;
 extern irptr hashTravPtr;
-extern tptr typ121z;
+extern tptr fieldOwner;
 extern tptr voidType;
 extern tptr voidPtr;
 extern tptr boolType;
