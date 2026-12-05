@@ -7,7 +7,7 @@ uses this tree's C ABI and links with `libc.a`. Real C is still ahead.
 | File | What it is |
 |---|---|
 | `ccom.cc` | **`b6ccom`**, the host cross-compiler: P2C source in, `b6as` text out |
-| `lex.p2c` `out.p2c` `expr.p2c` `gen.p2c` `work.p2c` `workmain.p2c` | **`ccom`**, the same compiler in its own language |
+| `lex.p2c` `out.p2c` `expr.p2c` `gen.p2c` `stmt.p2c` `work.p2c` `workmain.p2c` | **`ccom`**, the same compiler in its own language |
 | `defs.p2c`, `*.def` | what those units share, and what each offers the others |
 | `unit.sh`, `native.sh` | put a unit together; build `ccom` with `b6ccom` |
 | `lib/` | `libccom.a`, the support library |
@@ -21,7 +21,7 @@ byte, and the text was checked against it word for word; commit 7f60925 is the l
 From here on running programs are the test.
 
 **The fixpoint holds.** `ccom`, compiled by `b6ccom`, writes the same text as `b6ccom` byte for byte, of
-its own six units and of every file under `test/`, messages included: ctest `ccom_self`. The same six
+its own seven units and of every file under `test/`, messages included: ctest `ccom_self`. The same seven
 compiled to the same text inside Unix under SIMH, where `as` and `ld` then built and ran a program:
 `test/simh.sh`, by hand, a quarter of a minute. A change to one compiler is a change to both.
 
@@ -107,17 +107,25 @@ reaches it off r1; the others pay a `utc`, in some 400 places.
 
 | Unit | Text | Arena while compiling it |
 |---|--:|--:|
-| `lex` | 1,081 | 4,413 |
-| `out` | 1,129 | 4,025 |
-| `expr` | 1,598 | 5,025 |
-| `gen` | 2,518 | 4,721 |
-| `work` | 5,043 | 6,292 |
+| `lex` | 1,081 | 4,548 |
+| `out` | 1,128 | 4,130 |
+| `expr` | 1,598 | 5,151 |
+| `gen` | 2,516 | 4,775 |
+| `stmt` | 1,304 | 4,733 |
+| `work` | 3,823 | 5,975 |
 
 `gen`, the code generator, left `work` once its two routines nested in `programme`, `genFullExpr` and
 `formOperator`, could stand at file scope. They took the three of `programme`'s locals only they used;
 `localSize` and `sizeCount`, the frame of the routine being compiled, became `work`'s, which
 `programme` keeps around a nested routine's compilation; the two it used as scratch became its own.
-That cost 77 words of image, in the `utc`s of the shared variables, and gave `work` 245 of arena. Two names had to change on becoming shared, `strLen` and
+That cost 77 words of image, in the `utc`s of the shared variables, and gave `work` 245 of arena.
+`stmt`, the statements and the initializers of variables, followed once `programme`'s routines stood
+at file scope: of the groups its static routines form, it had the fewest entry points, `statement` and
+`parseConstDeclValue`, and the switch and initializer state for statics of its own. It reaches 37 of
+`work`'s variables and seven of its routines; that cost 109 words of image, and gave `work` 302 of
+arena. The `declarator` type went to `defs.p2c` for `parseOneDeclarator`'s prototype, which with the
+new `.def` lines their text mentions raised the other units' arena by some 130 words, of which they
+have plenty. Two names had to change on becoming shared, `strLen` and
 `abort`, libc's `printf` being none too pleased with a variable called `strlen`.
 
 ## The support library
@@ -319,8 +327,8 @@ of image.
 
 ## Does the compiler fit?
 
-`/usr/bin/ccom` is 20,980 words of 28,672, and its arena takes what is left: 6,592 words, of which
-compiling `work` needs 6,277, and that is the tightest thing about it. The two big files use the buffers
+`/usr/bin/ccom` is 21,089 words of 28,672, and its arena takes what is left: 6,528 words, of which
+compiling `work` needs 5,975, and that is the tightest thing about it. The two big files use the buffers
 stdio keeps for stdin and stdout (`lib/iobufs.c`), since nothing is left for malloc; a first version let
 it fail, and made a system call per character. A program of one's own starts with 6,733 of them free.
 Before the port I had estimated 28,297 in all, arena included.

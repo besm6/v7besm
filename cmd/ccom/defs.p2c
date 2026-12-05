@@ -478,6 +478,19 @@ typedef struct {
     int value, count, where;
     inititem *next;             // the one before it
 } inititem;
+/* One declarator, as the shared declarator parser leaves it. */
+typedef struct {
+            int name;
+            int bucket;
+            int wasDefined;
+            irptr foundRec;
+            tptr typ;
+            /* The declarator applied nothing but '*' ops, so it is a name a
+               routine header may use: 'T name', 'T *name'.  An opFun ('T
+               (*fp)(args)') or an opArray ('T a[3]') clears it, and those are
+               variables.  Set by parseDclAt. */
+            int ptrOnly;
+} declarator;
 //
 //
 // %%%%%%%%%%%% Libc functions %%%%%%%%%%%

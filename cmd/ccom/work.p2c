@@ -44,7 +44,7 @@ int lookup2;
 int lookupMode;
 int isDefined;
 irptr sretRec;                  // the wide result pointer of the routine last given formals
-static int readNext;
+int readNext;
 int bailOut;
 int errors;
 static irptr uProcPtr;
@@ -65,8 +65,8 @@ irptr flatMemVar;
 tptr symType;
  // the type denoted by the current TYPESY
 tptr arg1Type;
-static numLabel numLabs[20];
-static int numLabTop;
+numLabel numLabs[20];
+int numLabTop;
 word curVal;
 int curIdent;
 int usedRegs;
@@ -77,8 +77,7 @@ eptr curExpr;
 int frameRegTemplate = 04000000;
 hashArray symHash = NULL:128;
 hashArray fieldHash = NULL:128;
-/* The initializer being read and where its next item goes. */
-static inititem *initList;
+/* Where the next item of the initializer being read goes. */
 int initPos;
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -115,81 +114,10 @@ tptr p;
 static int isMain(irptr rout) {
     return rout->id == t'main' && curProcNesting == 2;
 } /* isMain */
-//
-//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-static void addInitItem(int value, int count) {
-inititem *item;
-    item = malloc(sizeof(inititem));
-    { register inititem *it = item;
-        it->value  =  value;
-        it->count  =  count;
-        it->where  =  initPos;
-        it->next  =  initList;
-    }
-    initList  =  item;
-    initPos += count;
-} /* addInitItem */
-//
-//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-// Write out what initList says of size words of the module's data, which start
-// at off; the item that came last wins.  The data goes out as it is declared, so
-// no more than one variable's initializer is ever held, and it must not go back.
-static void putGap(int gap) {
-    if (gap)
-        fprintf(asmOut, "    . = . + %d\n", gap);
-} /* putGap */
-//
-//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-static void emitInit(int off, int size) {
-int i, gap;
-inititem *item;
-    fprintf(asmOut, "    .data\n");
-    if (dataPos < 0) {
-        fprintf(asmOut, ".Lglob:\n");
-        dataPos  =  0;
-    }
-    gap  =  off - dataPos;
-    for (i = 0; i < size; ++i) {
-        item  =  initList;
-        while (item && (i < item->where || item->where + item->count <= i))
-            item  =  item->next;
-        if (item == NULL || item->value == 0) {
-            ++gap;
-            continue;
-        }
-        putGap(gap);
-        gap  =  0;
-        putWord(item->value);
-    }
-    putGap(gap);
-    dataPos  =  off + size;
-    backToText();
-} /* emitInit */
-//
-//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-/* Chars that share words: a record's packed char members or an array member
-   that does not begin a word, rows of chars that do not, and arrays of any of
-   them.  An initializer, a word an item, cannot say yet where they go. */
-static int packsChars(tptr t) {
-irptr f;
-    while (t.p.pk == kindArray) {
-        if (isCharBased(t.rep->base) && (byteSize(t.rep->base) % 6 != 0) &&
-            (t.rep->base.p.pk == kindArray))
-            return true;
-        t  =  t.rep->base;
-    }
-    if (t.p.pk != kindStruct)
-        return false;
-    f  =  t.rep->fields;
-    while (f) {
-        if ((f->typ == charType) && f->fpk.p.pckfield || packsChars(f->typ))
-            return true;
-        if (f->fpk.p.pckfield == 0 && isCharBased(f->typ) && f->fpk.p.shift)
-            return true;
-        f  =  f->list;
-    }
-    return false;
-} /* packsChars */
+ /* addInitItem */
+ /* putGap */
+ /* emitInit */
+ /* packsChars */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 // What programme declares for the routines below.
@@ -203,18 +131,6 @@ typedef struct {
             int asize;
 } rangeRec;
 typedef rangeRec rangeList[20];
-typedef struct {
-            int name;
-            int bucket;
-            int wasDefined;
-            irptr foundRec;
-            tptr typ;
-            /* The declarator applied nothing but '*' ops, so it is a name a
-               routine header may use: 'T name', 'T *name'.  An opFun ('T
-               (*fp)(args)') or an opArray ('T a[3]') clears it, and those are
-               variables.  Set by parseDclAt. */
-            int ptrOnly;
-} declarator;
 /* One declarator operator.  opFun carries the parameter signature its
    '(...)' spelled out; opArray carries its bounds. */
 const int opPtr = 0, opArray = 1, opFun = 2;
@@ -232,26 +148,21 @@ typedef dclOp dclOpList[24];
 //
 // The state of programme: the routine being compiled.
 static irptr curIdRec, workidr;
-static int isPredefined, declFlag, retSeen, inTypeDef, hadParens, externDecl,
+int isPredefined, declFlag, retSeen, inTypeDef, hadParens, externDecl,
     staticDecl, undefSeen;
 static int bodyStatSys;
 static int errName;
 static tptr specType, standIn, typedRetType, ceTyp;
 static int ceVal;
-static int initRegs;
-static irptr initVar;
+int initRegs;
+irptr initVar;
 // Words placed by the initializer statement() has just been run for, which
 // is what sizes an array whose declarator left its extent out.
-static int initWords;
-static strLabel *strLabList;
-/* The switch being parsed.  A label reaches it from wherever it is written. */
-static swstate curSwitch;
+int initWords;
+strLabel *strLabList;
 /* Non-zero while a switch body is being parsed, so a label knows it has one
    to bind to.  caseStatement counts it up and down, which nests by itself. */
-static int switchDepth;
-static casechain *curClause, *clause, *chain;
-static tptr itemtype;
-static int itemvalue;
+int switchDepth;
 static int formalWords, ii, jj;
 static int toAlloc;
 // File scope, so the shared declarator parser below -- a sibling of
@@ -265,7 +176,7 @@ static int toAlloc;
 // patches in place, so a declarator '*' applied directly to it must
 // reuse it as-is instead of wrapping it in another pointer.
 static int lsbOrder;                   // '__lsb': fields fill the word from bit 0
-static int isForwardRef;
+int isForwardRef;
 // Set by a parameter list around its declarator, and there alone, where
 // 'int q[]' is legal because the extent is discarded when the parameter
 // becomes a pointer.  nameOptional, set at the same two places, will not do:
@@ -375,7 +286,7 @@ int savedLookup;
 // procedural values to factor a callback through) and routine
 // parameters (individual: each comma-separated item carries its own
 // type-spec).
-static tptr parseTypeRef(int skipTarget);
+tptr parseTypeRef(int skipTarget);
 
 
 
@@ -504,7 +415,7 @@ int i;
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 // A declarator that is not nested inside another one's parameter list.
-static void parseOneDeclarator(declarator *d, tptr baseType, int isForwardRef) {
+void parseOneDeclarator(declarator *d, tptr baseType, int isForwardRef) {
     parseDclAt(d, baseType, isForwardRef, 0);
 } /* parseOneDeclarator */
 //
@@ -602,7 +513,7 @@ int noComma, flags;
 } /* parseSignature */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-static tptr parseTypeRef(int skipTarget) {
+tptr parseTypeRef(int skipTarget) {
 typedef struct {
             int first, second;
 } pair;
@@ -1179,7 +1090,7 @@ L13020:
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 /* The exit: A is the value, and a void main's is its exit status. */
-static void formReturn() {
+void formReturn() {
     if (isMain(curRout.procName) && curRout.procName->typ == voidType)
         form1Insn(KXTA);
     form1Insn(getHelperProc(33 + curProcNesting) + (KUJ-KVJM-I13));
@@ -1228,53 +1139,7 @@ static void parseDecls(int declKind) {
         entryEnd  =  objHalfIdx;
     } /* switch */
 } /* parseDecls */
-//
-//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-static void labCheckAndDefine(int isDef) {
-int labIdx;
-    labIdx  =  numLabTop - 1;
-    while ((labIdx >= curRout.labFence) && (numLabs[labIdx].id != curToken.i))
-        --labIdx;
-    if (labIdx < curRout.labFence) {
-            if (numLabTop >= 20) {
-                error(50); /* errSymbolTableOverflow */
-                return;
-            }
-            { register numLabel *nlp = &numLabs[numLabTop];
-                nlp->id  =  curToken.i;
-                nlp->offset  =  0;
-                nlp->line  =  lineCnt;
-                nlp->defined  =  false;
-            }
-            labIdx  =  numLabTop;
-            ++numLabTop;
-    }
-    { register numLabel *nlp = &numLabs[labIdx];
-        if (isDef) {
-            if (nlp->defined) {
-                errLine  =  nlp->line;
-                error(17); /* errLblAlreadyDefinedInLine */
-                return;
-            }
-            nlp->line  =  lineCnt;
-            nlp->defined  =  true;
-            if (nlp->offset == 0) {
-                /* empty */
-            } else if (nlp->offset >= 074000) {
-                curVal.i  =  moduleOffset - 040000;
-                symTab[nlp->offset - 074000]  =
-                    [24,29] | (curVal.i & 077777U);
-            } else
-                fixup(0, nlp->offset);
-            nlp->offset  =  moduleOffset;
-        } else {
-                if (nlp->offset >= 040000)
-                    form1Insn(KUJ + nlp->offset);
-                else
-                    formJump(&nlp->offset);
-        }
-    }
-} /* labCheckAndDefine */
+ /* labCheckAndDefine */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 //
@@ -1282,10 +1147,10 @@ int labIdx;
 // The expression parser.  It sits at programme's own level, beside the
 // declaration parsers, so a constant expression in a declaration can reach it
 // without going through statement().
-static void expression();
-static void fullExpression();
+void expression();
+void fullExpression();
 static void parseUnaryExpression();
-static void parseCallArgs(irptr subroutine, eptr callee);
+void parseCallArgs(irptr subroutine, eptr callee);
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 /* parsePostfix: consume any chain of postfix operators (->field,
@@ -1293,7 +1158,7 @@ static void parseCallArgs(irptr subroutine, eptr callee);
    the first token that is neither a postfix operator nor the trailing `]`
    of an index list.  Safe to call when the next token isn't a postfix
    at all (loop simply exits). */
-static void parsePostfix() {
+void parsePostfix() {
 eptr postNode;
 tptr opTyp, baseTyp;
 kind typKind;
@@ -1406,7 +1271,7 @@ static void parseLval() {
    callee's record, a call through a pointer (callee != NULL, a value of
    pointer-to-routine type) from the type, which carries the whole calling
    convention. */
-static void parseCallArgs(irptr subroutine, eptr callee) {
+void parseCallArgs(irptr subroutine, eptr callee) {
 int noArgs, tooMany, isVarArg;
 eptr curActual, callExpr, argList;
 sigptr curSig;
@@ -2096,17 +1961,7 @@ void bldByPrc(int prec) {
 } /* parsePrc */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-static void parentExpression() {
-    if (readNext)
-        inSymbol();
-    checkSymAndRead(LPAREN);
-    readNext  =  false;
-    fullExpression();
-    checkSymAndRead(RPAREN);
-}
-//
-//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-static void expression() {
+void expression() {
     if (readNext)
         inSymbol();
     else
@@ -2119,7 +1974,7 @@ static void expression() {
    separator.  Everywhere else an expression is an assignment-expression, which
    is why an initializer, an actual argument and a case label still split on
    the comma. */
-static void fullExpression() {
+void fullExpression() {
     if (readNext)
         inSymbol();
     else
@@ -2145,951 +2000,8 @@ eptr boundary;
     myrollup((int)boundary);
 } /* constExpr */
 //
-//
-//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-static void statement() { /* statement */
-eptr boundary;
-int stmtLocalSize;
-strLabel *strLabPtr;
-int flag;
-idclass idCls;
-int curOffset;
-int startLine;
-int ifWhlTarget, elseJump;
-eptr whileExpr;
-irptr routRec;
-int jb8888[8];
-//
-//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-//
-//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-void setStrLab(int id) {
-    strLabPtr = malloc(sizeof(strLabel));
-    padToLeft();
-    disableNorm();
-    { register strLabel *slp = strLabPtr;
-        slp->next  =  strLabList;
-        slp->ident  =  id;
-        slp->target  =  0;
-    }
-    strLabList  =  strLabPtr;
-} /* setStrLab */
-//
-//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-void setBrCont() {
-    setStrLab(t'break');
-    setStrLab(t'continue');
-}
-//
-//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-void brContTarget() {
-    /* assigning target for break/continue if used */
-    { register strLabel *slp = strLabList;
-      if (slp->target) {
-          fixup(0, slp->target);
-      } }
-    strLabList  =  strLabList->next; /* removing break/continue */
-}
-//
-//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-void forStatement() {
-int toLoop, leave;
-eptr loopExpr;
-    inSymbol();
-    checkSymAndRead(LPAREN);
-    if (SY != SEMICOLON) {
-        readNext = false;
-        fullExpression();
-        formOperator(DOIT);
-    }
-    checkSymAndRead(SEMICOLON);
-    padToLeft();
-    toLoop = moduleOffset;
-    leave = 0;
-    if (SY != SEMICOLON) {
-        readNext = false;
-        fullExpression();
-        curExpr = condVal(curExpr);
-        jumpTarget = 0;
-        formOperator(BRANCH);
-        leave = jumpTarget;
-    }
-    checkSymAndRead(SEMICOLON);
-    loopExpr = NULL;
-    if (SY != RPAREN) {
-        readNext = false;
-        fullExpression();
-        loopExpr = curExpr;
-    }
-    checkSymAndRead(RPAREN);
-    setBrCont();
-    statement();
-    brContTarget();
-    if (loopExpr) {
-        curExpr = loopExpr;
-        formOperator(DOIT);
-    }
-    formJump(&toLoop);
-    if (leave) {
-        padToLeft();
-        fixup(0, leave);
-    }
-    brContTarget();
-} /* forStatement */
-//
-//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-// 'register TYPE *name = expr;' at the head of a block: name is a pointer
-// whose value is pinned in an index register until the block ends, so that
-// 'name->field' costs the one instruction a `with` field costs.  It is that
-// same machinery: SETREG on a DEREF of the initializer allocates the
-// register, spills it when the address is dear to recompute, and pushes the
-// entry genEntry reloads after a call that clobbers it.  The declared name
-// merely gives the entry something to be reached by, in place of `with`'s
-// implicit field lookup.
-//
-// Returns the registers claimed, for the caller to fold into usedRegs; the
-// records themselves come back on the chain headed by *decls, to be unlinked
-// from the symbol table when the block closes.
-int registerDecls(irptr *decls) {
-declarator regDecl;
-irptr regIdRec;
-tptr regType, regBase;
-int claimed, regOk;
-    claimed  =  0U;
-    while ((SY == IDENT) && (curIdent == t'register')) { // pins a pointer in an index register
-        inSymbol();
-        regType = parseTypeRef(skipToSet | [IDENT, SEMICOLON]);
-        parseOneDeclarator(&regDecl, regType, isForwardRef);
-        /* The pointee goes through regBase because it is needed again
-           below, for the DEREF node. */
-        regOk  =  regDecl.typ.p.pk == kindPtr;
-        if (regOk) {
-            regBase  =  ptrBase(regDecl.typ);
-            regOk  =  regBase.p.pk == kindStruct;
-        }
-        if (! regOk) {
-            error(71); /* errRegPtrNotToStruct */
-            regDecl.typ  =  voidPtr;
-            regBase  =  voidType;
-        }
-        checkSymAndRead(BECOMES);
-        /* SY already sits on the initializer's first token. */
-        readNext = false;
-        expression();
-        if (! typeCheck(regDecl.typ, curExpr->typ))
-            error(33); /* errIllegalTypesForAssignment */
-        /* Exactly what `with *e do` builds, so the register allocation,
-           spilling and demotion behaviour is the existing one. */
-        curExpr  =  mkExpr(DEREF, regBase, curExpr, NULL);
-        formOperator(SETREG);
-        claimed  =  (claimed | (E48 >> curVal.i)) & auxRegs;
-        regIdRec = malloc(offsetof(identrec, szIdent));
-        { register identrec *ir = regIdRec;
-            ir->id  =  regDecl.name;
-            ir->pck.p.offset  =  curFrameRegTemplate;
-            ir->pck.p.cl  =  REGID;
-            ir->pck.p.next  =  NULL;
-            ir->typ  =  regDecl.typ;
-            /* the pinList entry this name stands for */
-            ir->value  =  (int)pinList;
-            /* chain of this block's own names, for the unlinking below */
-            ir->list  =  *decls;
-        }
-        *decls  =  regIdRec;
-        addToHashTab(regIdRec);
-        checkSymAndRead(SEMICOLON);
-    }
-    return claimed;
-} /* registerDecls */
-//
-//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-// '{' register-declarations? statement* '}'.  Whatever the declarations
-// pinned is released here, at the closing brace.
-void blockStatement() {
-irptr blockDecls, nextDecl, unlinked;
-eptr oldWithList;
-int oldLocalSize, oldFreeRegs, blockRegs;
-    inSymbol();
-    blockDecls  =  NULL;
-    oldWithList  =  pinList;
-    oldLocalSize  =  curRout.localSize;
-    oldFreeRegs  =  freeRegs;
-    blockRegs  =  registerDecls(&blockDecls);
-    while ((SY != ENDSY) && (CH != '\0')) {
-        statement();
-    }
-    if (blockDecls) {
-        while (blockDecls) {
-            nextDecl  =  blockDecls->list;
-            unlinked  =  hash(NULL, blockDecls);
-            blockDecls  =  nextDecl;
-        }
-        pinList  =  oldWithList;
-        curRout.localSize  =  oldLocalSize;
-        freeRegs  =  oldFreeRegs;
-        /* The registers this block claimed are clobbered as far as our
-           callers are concerned: they must reach the routine's flags mask. */
-        usedRegs |= blockRegs;
-    }
-    inSymbol();
-} /* blockStatement */
-//
-//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-void reportStmtType() {
-int i;
-    printf(" STATEMENT ");
-    for (i = 40; i >= 0; i -= 8)
-        putchar(stmtName >> i & 0377);
-    printf(" IN %d LINE\n", startLine);
-} /* reportStmtType */
-//
-//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-void structBranch() {
-strLabel *curLab;
-    curLab  =  strLabList;
-    while (curLab) {
-        if (curLab->ident == curIdent) {
-            /* A while's continue knows its address, the loop head; the rest
-               are chains of jumps waiting for theirs, which formJump extends. */
-            if (curLab->target >= 040000)
-                form1Insn(KUJ + curLab->target);
-            else
-                formJump(&curLab->target);
-            return;
-        }
-        curLab  =  curLab->next;
-    }
-    error(errNotDefined);
-    longjmp(jb8888, 1);
-} /* structBranch */
-//
-//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-void caseStatement() { /* caseStatement */
-const int caseTabMin = 9;        // clause count from which a switch indexes
-swstate savSwitch;
-int savTop;
-int itemsEnded;
-tptr exprtype;
-int itemSpan;
-int nClauses;
-word expected;
-int startLine, decoder, endOfStmt;
-word minValue, maxValue;
-
-    savSwitch  =  curSwitch;
-    savTop  =  heaptop();
-    ++switchDepth;
-    startLine  =  lineCnt;
-    parentExpression();
-    exprtype  =  curExpr->typ;
-    curSwitch.otherSeen  =  false;
-    if (exprtype.p.pk == kindScalar)
-        formOperator(LOAD);
-    else
-        error(25); /* errExprNotOfADiscreteType */
-    disableNorm();
-    decoder  =  0;
-    endOfStmt  =  0;
-    curSwitch.allClauses  =  NULL;
-    formJump(&decoder);
-    checkSymAndRead(BEGINSY);
-    curSwitch.firstType.rep = NULL;
-    curSwitch.goodMode  =  true;
-    /* The body is statements, and a label anywhere in one of them binds to
-       this switch -- statement() collects it.  CH != 0 stops an unterminated
-       body at end of file instead of spinning on it. */
-    while (SY != ENDSY && CH != '\0')
-        statement();
-    curSwitch.goodMode  =  curSwitch.goodMode && (arithMode == 1);
-    if (SY != ENDSY) {
-        requiredSymErr(ENDSY);
-        stmtName  =  'SWITCH';
-        reportStmtType();
-    } else
-        inSymbol();
-    if (! typeCheck(curSwitch.firstType, exprtype)) {
-        error(74); /* errDifferentTypesOfLabelsAndExpr */;
-        goto L16220;
-    }
-    formJump(&endOfStmt);
-    padToLeft();
-    if (curSwitch.allClauses) {
-        expected  =  curSwitch.allClauses->value;
-        minValue  =  expected;
-        curClause  =  curSwitch.allClauses;
-        nClauses  =  0;
-        while (curClause) {
-            if (expected != curClause->value)
-                goto L16140;        /* a gap in the labels: compare them */
-            maxValue  =  expected;
-            ++expected.i;
-            ++nClauses;
-            curClause  =  curClause->next;
-        } /* while 16142 */
-        /* An indexed jump carries a ten-instruction prologue whatever the
-           label count is, so it earns that back from caseTabMin clauses up.
-           Below it, comparing the labels one by one is shorter and needs no
-           range check. */
-        if (nClauses < caseTabMin)
-            goto L16140;
-        if (! curSwitch.otherSeen) {
-            curSwitch.otherOffset  =  moduleOffset;
-            formJump(&endOfStmt);
-        }
-        fixup(0, decoder);
-        curVal  =  minValue;
-        fixup(-(KU1A+curSwitch.otherOffset), maxValue.i);
-        /* The dispatch shifts the value right by one to index the table,
-           which is a logical shift, so the base it is measured from is the
-           label word halved the same way -- unsigned, whatever its sign. */
-        curVal.i  =  minValue.i / 2U;
-        form3Insn(ASN64+1, KATI+14, KYTA);
-        curVal.i  =  moduleOffset + 1 - curVal.i;
-        if (curVal.i < 040000) {
-            curVal.i -= 040000;
-            curVal.i  =  allocSymtab(041000000U | (curVal.i & 077777U));
-        }
-        form1Insn(KUJ+I14 + curVal.i);
-        padToLeft();
-        if (minValue.i & 1) {
-            form1Insn(KUTC);
-            decoder = KUJ;
-        } else
-            decoder = KUZA;
-        while (curSwitch.allClauses) {
-            form1Insn(decoder + curSwitch.allClauses->offset);
-            curSwitch.allClauses  =  curSwitch.allClauses->next;
-            decoder = KUZA ^ KUJ ^ decoder;
-        }
-        goto L16211;
-L16140:
-        itemSpan  =  34000;
-        fixup(0, decoder);
-        if (curSwitch.firstType.p.pk == kindScalar)
-            itemSpan  =  curSwitch.firstType.rep->numen;
-        itemsEnded  =  itemSpan < 32000;
-        if (itemsEnded)
-            form1Insn(KATI+14);
-        /* Both chains walk the labels by the difference from the one before,
-           so each step needs a single instruction to reach the next label:
-           an index register counts down through KUTM, and the accumulator
-           holds the subject XOR-ed with the label reached so far, AEX being
-           its own inverse. */
-        minValue.i  =  0;
-        while (curSwitch.allClauses) {
-            if (itemsEnded) {
-                curVal.i  =  minValue.i - curSwitch.allClauses->value.i;
-                /* KVZM reads the index register, so a step of zero -- a
-                   first label of zero -- needs no instruction of its own.
-                   The accumulator chain below keeps its KAEX even then: it
-                   is what leaves omega logical, which an arithmetic subject
-                   expression may not have done. */
-                if (curVal.i)
-                    form1Insn(getValueOrAllocSymtab(curVal.i) +
-                              (KUTM+I14));
-                form1Insn(KVZM+I14 + curSwitch.allClauses->offset);
-            } else {
-                curVal.i  =  minValue.i ^ curSwitch.allClauses->value.i;
-                form2Insn(KAEX + getFCSToffset(),
-                          KUZA + curSwitch.allClauses->offset);
-            }
-            minValue  =  curSwitch.allClauses->value;
-            curSwitch.allClauses  =  curSwitch.allClauses->next;
-        }
-        if (curSwitch.otherSeen)
-            form1Insn(KUJ + curSwitch.otherOffset);
-L16211:
-        fixup(0, endOfStmt);
-        if (! curSwitch.goodMode)
-           disableNorm();
-    }
-    /* Put back the switch this one is nested in. */
-L16220:
-    --switchDepth;
-    settop(savTop);
-    curSwitch  =  savSwitch;
-} /* caseStatement */
-//
-//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-void ifWhileStatement() {
-    disableNorm();
-    parentExpression();
-    /* Anything a branch can test: a scalar, a pointer, or a packed field of
-       either, which is a type of its own and so not intType.  bldCondOp
-       admits the same set for the ternary. */
-    if (curExpr->typ.p.pk > kindPtr)
-        error(errBooleanNeeded);
-    else {
-        curExpr  =  condVal(curExpr);
-        jumpTarget  =  0;
-        formOperator(BRANCH);
-        ifWhlTarget  =  jumpTarget;
-    }
-    statement();
-} /* ifWhileStatement */
-//
-//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-// Open a new destination segment: 'var' bare (offset 0) or, when 'designator',
-// 'var[index]...' (SY at '['; parsePostfix builds the GETELT chain, leaving SY
-// at '=').  formOperator(SETREG12) forms the destination's address as a single
-// instruction with no module/FCST side effect.  Only its address field is
-// kept, so which register it would have loaded does not matter here.
-void beginInitSeg(irptr var, int designator) {
-    curExpr  =  mkExpr(GETVAR, var->typ, (eptr)var, NULL);
-    if (designator)
-        parsePostfix();
-    objHalfIdx  =  2;
-    formOperator(SETREG12);
-    if ((objHalfIdx >> 1) != 1)
-        error(errVarTooComplex);
-    /* Only the address field of that instruction was wanted.  Put the buffer
-       back the way this routine found it, so the instruction itself is
-       overwritten by whatever comes next rather than flushed into the code:
-       at file scope the next initializer overwrites it, but a static inside a
-       routine has real code following it.  prevOpcode goes with it, since the
-       peepholes must not match against an instruction that is being dropped. */
-    objHalfIdx  =  2;
-    prevOpcode  =  0;
-} /* beginInitSeg */
-//
-//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-// Write out var's initializer.  A variable declared extern has no place in the
-// module's data until it gets its value there.
-void initVarOut(irptr var, int start) {
-int off, size, sym;
-inititem *item;
-    if (errors)
-        return;
-    off  =  var->value;
-    size  =  typeSize(var->typ);
-    if (size == 0)
-        size  =  initWords;
-    for (item = initList; item; item = item->next)
-        item->where -= start;
-    if (off >= 074000) {
-        sym  =  off - 074000;
-        off  =  moduleDataSize;
-        moduleDataSize += size;
-        emitInit(off, size);
-        /* It is this module's now, and no common for finalize() to ask for. */
-        symTab[sym] &= ~04000000;
-        fprintf(asmOut, "    .globl");
-        putExtern(sym + 074000);
-        fputc('\n', asmOut);
-        putExtern(sym + 074000);
-        fprintf(asmOut, " = .Lglob+%d\n", off);
-    } else
-        emitInit(off, size);
-} /* initVarOut */
-//
-//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-// Parse one global's '= initializer' into initList and write it out.  A
-// '[index]=' designator moves the destination; bare items and 'value:count'
-// fills follow one another.  An unbraced initializer is a single scalar (','
-// separates declarators, not items).
-//
-void parseInitializer(irptr var) {
-eptr boundary;
-tptr dest;
-int braced, count, v, scratch, start;
-    if (packsChars(var->typ))
-        error(54); /* errInitPackedChars */
-    inSymbol();                       /* consume '=' */
-    braced  =  SY == BEGINSY;
-    if (braced)
-        inSymbol();                   /* consume '{' */
-    boundary  =  (eptr)setup();
-    initWords  =  0;
-    initList  =  NULL;
-    beginInitSeg(var, false);
-    start  =  initPos;
-    myrollup((int)boundary);
-    while (true) {
-        if (braced && (SY == LBRACK)) {
-            /* A designator moves the destination, so the items no longer
-               count off the array from its start and there is nothing to
-               take a missing size from. */
-            if (var->typ.p.pk == kindArray && var->typ.rep->asize == 0)
-                error(64); /* errIncorrectRangeDefinition */
-            scratch  =  setup();
-            readNext  =  true;        /* parsePostfix's expression() eats '[' */
-            beginInitSeg(var, true);
-            checkSymAndRead(BECOMES);
-            myrollup(scratch);
-        }
-        /* Nothing relocatable can be an initializer, a module carrying
-           absolute words only, so a pointer cannot be initialized at all:
-           an address is what the loader puts in place.  takeConstFromExpr
-           refuses every address expression -- '&x', an array's name, a
-           routine's -- by seeing no constant; a string is a constant, so
-           the destination is what has to be tested here.  Nor does a
-           statement give a pointer a string: only a char array takes one,
-           as its contents. */
-        if (SY == STRINGSY) {
-            /* Where the words would land: unwrapping the array levels
-               answers for the bare and the designated segment alike, and
-               the innermost array -- what a string goes into, whatever is
-               around it -- gives the room on the way down.  Zero where the
-               extent was left out and the initializer says the size. */
-            count  =  0;
-            dest  =  var->typ;
-            while (dest.p.pk == kindArray) {
-                count  =  dest.rep->asize ? typeSize(dest) : 0;
-                dest  =  dest.rep->base;
-            }
-            if (dest.p.pk == kindPtr)
-                error(errNoConstant);
-        }
-        if (SY == STRINGSY && strWords != 1) {
-            /* A string wider than a word is buffered, not in the pool, so
-               its words go into the stream as ordinary items: they land in
-               the data region beside the items around them and coalesce
-               into one record rather than forcing one of their own.  A
-               one-word string goes the other way, being a value like any
-               other -- and the only width for which a ':count' fill means
-               anything.  count still holds the room, and the clamp waits
-               for the width test above, which it would change. */
-            if (count != 0 && count < strWords)
-                strWords  =  count;   /* no room for the terminator: drop it */
-            count  =  0;
-            while (count != strWords) {
-                addInitItem(strBuf[count], 1);
-                ++count;
-            }
-            inSymbol();
-        } else {
-            readNext  =  false;       /* SY already at the value's first token */
-            scratch  =  setup();
-            expression();
-            takeConstFromExpr();
-            v  =  curVal.i;
-            myrollup(scratch);
-            count  =  1;
-            if (SY == COLON) {
-                inSymbol();
-                if (SY != INTCONST) {
-                    error(62);            /* errIntNeeded */
-                    count  =  0;
-                } else {
-                    count  =  curToken.i;
-                    inSymbol();
-                }
-            }
-            addInitItem(v, count);
-        }
-        initWords += count;
-        if (braced && (SY == COMMA)) {
-            inSymbol();
-        } else {
-            break;
-        }
-    }
-    initVarOut(var, start);
-    myrollup((int)boundary);
-    if (braced)
-        checkSymAndRead(ENDSY);
-} /* parseInitializer */
-//
-//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-void returnOp() {
-eptr retPtr;
-    if (SY != SEMICOLON) {
-        /* return expr: load expr to ACC, then jump */
-        if (curRout.procName->typ == voidType)
-            errAndSkip(errNeedOtherTypesOfOperands, statEndSys);
-        else {
-            retSeen  =  true;
-            readNext = false;
-            fullExpression();
-            if (curRout.procName->typ.p.pk == kindPtr)
-                curExpr = decayArray(curExpr);
-            if (typeCheck(curRout.procName->typ, curExpr->typ)) {
-                /* OK */
-            } else if (castArith(curRout.procName->typ, &curExpr)) {
-                /* int <-> real, converted as C does */
-            } else
-                error(33); /* errIllegalTypesForAssignment */
-            convPtr(curRout.procName->typ, &curExpr);
-            /* A wide result is stored where the caller's pointer says, and
-               the pointer is what comes back, as b6cc has it. */
-            if (curRout.retRec) {
-                retPtr  =  mkExpr(GETVAR, curRout.retRec->typ, (eptr)curRout.retRec, NULL);
-                curExpr  =  mkExpr(ASSIGNOP, curRout.procName->typ,
-                                   mkExpr(DEREF, curRout.procName->typ, retPtr, NULL),
-                                   curExpr);
-                formOperator(DOIT);
-                curExpr  =  retPtr;
-            }
-            formOperator(LOAD);
-        }
-    } else if (curRout.procName->typ != voidType)
-        error(errNeedOtherTypesOfOperands);
-    formReturn();
-} /* returnOp */
-//
-//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-void standProc() { /* standProc */
-int procNo;
-int besmOpcode;
-    curVal.i  =  routRec->low;
-    procNo  =  curVal.i;
-    if (SY != LPAREN) {
-        error(45); /* errNoOpenParenForStandProc */
-        return;
-    }
-    switch (procNo) {
-    case 0: /* besm */
-        do {
-            expression();
-            takeConstFromExpr();
-            if (SY == COLON) {
-                besmOpcode  =  curVal.i;
-                inSymbol();
-                /* An lvalue supplies its address through STORE's final ATX;
-                   any other expression is formed normally through LOAD. */
-                readNext  =  false;
-                expression();
-                prevOpcode  =  0;
-                if (has(lvalOpSet, curExpr->op))
-                    formOperator(STORE);
-                else
-                    formOperator(LOAD);
-                /* Replace only the opcode of the instruction just formed;
-                   retain its register and address fields. */
-                objBuffer.halves[objHalfIdx-1]  =
-                    (objBuffer.halves[objHalfIdx-1] & ~02770000U) |
-                    besmOpcode;
-            } else {
-                /* Literal commands are not candidates for the ordinary
-                   instruction peepholes.  Reset their history while leaving
-                   the half cursor alone, so successive operands fill successive
-                   halves. */
-                prevOpcode  =  0;
-                form1Insn(curVal.i);
-            }
-        } while (SY == COMMA);
-        padToLeft();
-        prevOpcode  =  1;
-        break;
-    }
-    checkSymAndRead(RPAREN);
-} /* standProc */
-//
-//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-    if (SY == SEMICOLON) {
-        inSymbol();
-        return;
-    }
-    boundary = (eptr)setup();
-    stmtLocalSize  =  curRout.localSize;
-    bailOut  =  false;
-    startLine  =  lineCnt;
-    if (freeRegs == initRegs) {
-        parseInitializer(initVar);
-        return;
-    }
-    /* A switch label binds to the switch being parsed, wherever it is written:
-       the label list belongs to programme, not to caseStatement, so a label in
-       a nested block, in an arm of an if, or in a loop body -- which is how
-       Duff's device interleaves them with a do-while -- reaches it from here.
-       Several may stand in front of one statement, and the statement they
-       label is then the one this same call goes on to parse. */
-    while (switchDepth && has([CASESY, DEFAULTSY], SY)) {
-        curSwitch.goodMode  =  curSwitch.goodMode && (arithMode == 1);
-        padToLeft();
-        arithMode  =  1;
-        if (SY == DEFAULTSY) {
-            if (curSwitch.otherSeen)
-                error(73); /* errCaseLabelsIdentical */
-            inSymbol();
-            curSwitch.otherSeen  =  true;
-            curSwitch.otherOffset  =  moduleOffset;
-        } else {
-            /* expression() reads a token first, so it consumes the CASESY
-               itself, the way the arm loop that used to stand here did. */
-            expression();
-            takeConstFromExpr();
-            itemvalue = curVal.i;
-            itemtype = curExpr->typ;
-            if (itemtype.rep) {
-                if (curSwitch.firstType.rep == NULL) {
-                    curSwitch.firstType  =  itemtype;
-                } else {
-                    if (! typeCheck(itemtype, curSwitch.firstType))
-                        error(errConstOfOtherTypeNeeded);
-                }
-                /* Clause records outlive the statement the label sits in, so
-                   they cannot come from the arena: every statement rolls that
-                   back on the way out.  talloc takes them from the top of the
-                   heap, where nothing rolls back, and caseStatement gives the
-                   whole switch's worth back at once. */
-                {
-                    clause = (casechain *)talloc(sizeof(casechain) / 6);
-                    clause->value.i  =  itemvalue;
-                    clause->offset  =  moduleOffset;
-                    curClause  =  curSwitch.allClauses;
-                    while (curClause) {
-                        if (itemvalue == curClause->value.i) {
-                            error(73); /* errCaseLabelsIdentical */
-                            break;
-                        } else if (itemvalue < curClause->value.i) {
-                            break;
-                        } else {
-                            chain  =  curClause;
-                            curClause  =  curClause->next;
-                        }
-                    }
-                    if (curClause == curSwitch.allClauses) {
-                        clause->next  =  curSwitch.allClauses;
-                        curSwitch.allClauses  =  clause;
-                    } else {
-                        clause->next  =  curClause;
-                        chain->next  =  clause;
-                    }
-                }
-            }
-        }
-        checkSymAndRead(COLON);
-    }
-    if (SY == IDENT) {
-        /* CH is already the first character after the identifier.  Advance
-           over blanks directly, leaving the identifier token and its symbol
-           lookup untouched unless the next character is a label colon. */
-        while (skipSp());
-        if (CH == ':') {
-            liveRegs  =  0U;
-            disableNorm();
-            padToLeft();
-            labCheckAndDefine(true);
-            nextCH();
-            inSymbol();
-        }
-    }
-    if (setjmp(jb8888))
-        goto L8888;
-    switch (SY) {
-    case IDENT:
-        if (hashTravPtr == NULL) {
-            error(errNotDefined);
-            inSymbol();
-L8888:      skip(skipToSet | statEndSys);
-            break;
-        }
-        idCls  =  hashTravPtr->pck.p.cl;
-        if (idCls == ROUTINEID) {
-            routRec  =  hashTravPtr;
-            if (routRec->pck.p.offset == 0) {
-                /* System procedure (BESM): special syntax, handled
-                   directly. */
-                inSymbol();
-                standProc();
-                checkSymAndRead(SEMICOLON);
-                break;
-            }
-            if (routRec->typ == voidType) {
-                /* User procedure call (void return): not a valid expression
-                   in factor(), so dispatch directly to parseCallArgs. */
-                inSymbol();
-                parseCallArgs(routRec, NULL);
-                formOperator(DOIT);
-                checkSymAndRead(SEMICOLON);
-                break;
-            }
-        }
-        /* VARID / FIELDID, or ROUTINEID with non-NULL typ
-           (function call): assignment, function call, or other expression
-           used as a statement.  readNext := false keeps the current SY
-           (the leading IDENT) for expression() to consume. */
-        readNext = false;
-        fullExpression();
-        formOperator(DOIT);
-        checkSymAndRead(SEMICOLON);
-        break;
-    case BEGINSY:
-        blockStatement();
-        break;
-    case GOTOSY:
-        inSymbol();
-        if (SY != IDENT) {
-            requiredSymErr(IDENT);
-            goto L8888;
-        }
-        disableNorm();
-        labCheckAndDefine(false);
-        inSymbol();
-        break;
-    case IFSY:
-        ifWhileStatement();
-        if (SY == ELSESY) {
-            elseJump  =  0;
-            formJump(&elseJump);
-            fixup(0, ifWhlTarget);
-            curOffset  =  arithMode;
-            arithMode  =  1;
-            inSymbol();
-            statement();
-            fixup(0, elseJump);
-            /* curOffset is the mode left by the then arm; arithMode is the
-               mode left by the else arm.  A single static mode cannot
-               describe a join where they differ, so put NTR 7 at the join
-               and make both paths continue in known integer mode.  Seed
-               arithMode with 2 so disableNorm emits it even when the else
-               arm itself already ended in mode 1. */
-            if (curOffset != arithMode) {
-                arithMode  =  2;
-                disableNorm();
-            }
-        } else
-            fixup(0, ifWhlTarget);
-        break;
-    case WHILESY:
-        liveRegs  =  0U;
-        setBrCont();
-        // We know immediately where the continue statement within
-        // a while loop should go.
-        strLabList->target = moduleOffset;
-        curOffset  =  moduleOffset;
-        ifWhileStatement();
-        disableNorm();
-        form1Insn(KUJ + curOffset);
-        fixup(0, ifWhlTarget);
-        strLabList  =  strLabList->next; /* removing continue */
-        brContTarget();
-        arithMode  =  1;
-        break;
-    case BREAKSY: case CONTSY:
-        structBranch();
-        inSymbol();
-        checkSymAndRead(SEMICOLON);
-        break;
-    case RETURNSY:
-        inSymbol();
-        returnOp();
-        checkSymAndRead(SEMICOLON);
-        break;
-    case DOSY:
-        liveRegs  =  0U;
-        setBrCont();
-        curOffset  =  moduleOffset;
-        inSymbol();
-        statement();
-        brContTarget();
-        if (SY != WHILESY) {
-            requiredSymErr(WHILESY);
-            stmtName  =  '  DO  ';
-            reportStmtType();
-            goto L8888;
-        }
-        disableNorm();
-        parentExpression();
-        /* The same set ifWhileStatement and bldCondOp take: NOTOP only flips
-           the polarity of the list BRANCH is about to read, so whatever one
-           can branch on the other can too. */
-        if (curExpr->typ.p.pk > kindPtr) {
-            error(errBooleanNeeded);
-        } else {
-            jumpTarget  =  curOffset;
-            whileExpr  =  condVal(curExpr);
-            curExpr = mkExpr(NOTOP, boolType, whileExpr, NULL);
-            formOperator(BRANCH);
-        }
-        brContTarget();
-        break;
-    case FORSY:
-        liveRegs  =  0U;
-        forStatement();
-        break;
-    case SWITCHSY:
-         // Switch statements only have "break", no "continue".
-        setStrLab(t'break');
-        caseStatement();
-        brContTarget();
-        break;
-    case EXPROP: case LPAREN:
-    case INTCONST: case REALCONST: case CHARCONST: case STRINGSY:
-    case LBRACK:
-        /* Generic expression statement: '++x;', '(x = 1);', etc.
-           Includes pre-increment / pre-decrement, parenthesised expressions,
-           unary operators and so on.  readNext := false keeps the current SY
-           for expression() to consume. */
-        readNext = false;
-        fullExpression();
-        formOperator(DOIT);
-        checkSymAndRead(SEMICOLON);
-        break;
-    case CASESY: case DEFAULTSY:
-        /* A switch label with no switch around it -- one inside a switch is
-           taken by the loop above, before this dispatch.  The whole label has
-           to go, colon included: dropping the keyword alone would leave the
-           constant and the colon for the enclosing loop to spin on instead.
-           The statement the label was attached to still parses. */
-        errAndSkip(errBadSymbol, [COLON, SEMICOLON, ENDSY, NOSY]);
-        if (SY == COLON)
-            inSymbol();
-        break;
-    default:
-        /* Nothing that starts a statement, nor ends an empty one: a declaration
-           keyword leaked from a malformed routine header, or a stray token.
-           Report and consume it so the enclosing 'while (SY != ENDSY)
-           statement()' loops make progress. */
-        if (! has(statEndSys, SY)) {
-            error(errBadSymbol);
-            inSymbol();
-        }
-    }
-    myrollup((int)boundary);
-    if (bailOut) {
-        bailOut  =  false;
-        goto L8888;
-    }
-    /* The frame words a statement takes for the results of its calls are
-       given back when it ends. */
-    curRout.localSize  =  stmtLocalSize;
-} /* statement */
-//
-//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-static void parseConstDeclValue(tptr declared, tptr *typ, int *value) {
-eptr boundary;
-int capacity, extent;
-int wasText;
-    if (SY == STRINGSY) {
-        wasText  =  strIsText;         // parseLiteral may relex; read first
-        *typ  =  parseLiteral(value, true);
-        if (wasText ? !isTextArray(declared) : !isCharArray(declared)) {
-            error(33); /* errIllegalTypesForAssignment */
-        } else {
-            if (declared.rep->asize == 0) {
-                if (declared.p.pad)
-                    extent  =  strWords * declared.rep->perword;
-                else
-                    extent  =  strWords / typeSize(declared.rep->base);
-                declared  =  makeArrayType(extent, declared.rep->base);
-            }
-            capacity  =  typeSize(declared);
-            if (capacity > strWords)
-                error(33); /* no constant-pool padding */
-            else if (capacity == 1)
-                *value  =  strBuf[0];
-        }
-        *typ  =  declared;
-        inSymbol();
-        return;
-    }
-    if (declared.p.pk == kindArray && declared.rep->asize == 0) {
-        error(64); /* errIncorrectRangeDefinition */
-        declared  =  makeArrayType(1, declared.rep->base);
-    }
-    boundary  =  (eptr)setup();
-    readNext  =  false;
-    expression();
-    if (! typeCheck(declared, curExpr->typ) &&
-        ! castArith(declared, &curExpr))
-        error(33); /* errIllegalTypesForAssignment */
-    takeConstFromExpr();
-    *typ  =  declared;
-    *value  =  curVal.i;
-    myrollup((int)boundary);
-} /* parseConstDeclValue */
+ /* statement */
+ /* parseConstDeclValue */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 static void defineRoutine(int bodyBlock) {

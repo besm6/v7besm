@@ -1,0 +1,3 @@
+/* What stmt.p2c offers the others. */
+extern void statement();
+extern void parseConstDeclValue(tptr declared, tptr *typ, int *value);
