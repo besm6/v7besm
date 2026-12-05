@@ -7098,23 +7098,7 @@ void labCheckAndDefine(bool isDef)
     }
 } /* labCheckAndDefine */
 
-struct Statement {
-    static std::vector<Statement*> super;
-    Statement();
-    ~Statement() { super.pop_back(); }
-
-    ExprPtr boundary;
-    StrLabel * strLabPtr;
-    bool flag;
-    IdClass idCls;
-    Word curOffset;
-    int64_t startLine;
-    int64_t ifWhlTarget, elseJump;
-    ExprPtr whileExpr;
-    IdentRecPtr routRec;
-};
-
-std::vector<Statement*> Statement::super;
+void Statement();
 
 bool isCharArray(TPtr arg)
 {
@@ -8236,7 +8220,7 @@ void fullExpression()
 
 void setStrLab()
 {
-    StrLabel * &strLabPtr = Statement::super.back()->strLabPtr;
+    StrLabel * strLabPtr;
     StrLabel * &strLabList = programme::super.back()->strLabList;
 
     strLabPtr = new StrLabel;
@@ -8379,10 +8363,8 @@ int64_t registerDecls(IdentRecPtr & decls)
     return claimed;
 } /* registerDecls */
 
-void reportStmtType()
+static void reportStmtType(int64_t startLine)
 {
-    int64_t &startLine = Statement::super.back()->startLine;
-
     printf(" STATEMENT %s IN %ld LINE\n", stmtName.c_str(), startLine);
 } /* reportStmtType */
 
@@ -8408,7 +8390,7 @@ void structBranch()
     throw 8888;
 } /* structBranch */
 
-void caseStatement()
+static void caseStatement(int64_t startLine)
 {
     const int64_t caseTabMin = 9; // clause count from which a switch indexes
     SwState &curSwitch = programme::super.back()->curSwitch;
@@ -8450,7 +8432,7 @@ void caseStatement()
     if (SY != ENDSY) {
         requiredSymErr(ENDSY);
         stmtName = "CASE  ";
-        reportStmtType();
+        reportStmtType(startLine);
     } else
         inSymbol();
     if (not typeCheck(curSwitch.firstType, exprtype)) {
@@ -8556,10 +8538,8 @@ L16220:
     curSwitch = savSwitch;
 } /* caseStatement */
 
-void ifWhileStatement()
+static void ifWhileStatement(int64_t *ifWhlTarget)
 {
-    int64_t &ifWhlTarget = Statement::super.back()->ifWhlTarget;
-
     disableNorm();
     parentExpression();
     // Anything a branch can test: a scalar, a pointer, or a packed field of
@@ -8571,7 +8551,7 @@ void ifWhileStatement()
         curExpr = condVal(curExpr);
         jumpTarget = 0;
         (void) formOperator(BRANCH);
-        ifWhlTarget = jumpTarget;
+        *ifWhlTarget = jumpTarget;
     }
     Statement();
 } /* ifWhileStatement */
@@ -8897,65 +8877,67 @@ void returnOp() {
     formReturn();
 } /* returnOp */
 
-struct standProc {
-
+static void standProc(IdentRecPtr routRec)
+{ /* standProc */
     int64_t procNo;
     int64_t besmOpcode;
 
-    standProc() { /* standProc */
-        IdentRecPtr &routRec = Statement::super.back()->routRec;
-
-        curVal.ii = routRec->low();
-        procNo = curVal.ii;
-        if (SY != LPAREN) {
-            error(45); /* errNoOpenParenForStandProc */
-            return;
-        }
-        switch (procNo) {
-        case 0: { /* besm */
-            do {
-                expression();
-                takeConstFromExpr();
-                if (SY == COLON) {
-                    besmOpcode = curVal.ii;
-                    inSymbol();
-                    /* An lvalue supplies its address through STORE's final
-                       ATX; any other expression is formed normally through
-                       LOAD. */
-                    readNext = false;
-                    expression();
-                    prevOpcode = 0;
-                    if (has(lvalOpSet, curExpr->op))
-                        (void) formOperator(STORE);
-                    else
-                        (void) formOperator(LOAD);
-                    /* Replace only the opcode of the instruction just
-                       formed; retain its register and address fields. */
-                    setObjHalf(objHalfIdx-1,
-                        (getObjHalf(objHalfIdx-1) & ~02770000LL) |
-                        besmOpcode);
-                } else {
-                    /* Literal commands are not candidates for the ordinary
-                       instruction peepholes.  Reset their history while
-                       leaving the half cursor alone, so successive operands fill
-                       successive halves. */
-                    prevOpcode = 0;
-                    form1Insn(curVal.ii);
-                }
-            } while (SY == COMMA);
-            padToLeft();
-            prevOpcode = 1;
-        } break;
-        }
-        checkSymAndRead(RPAREN);
+    curVal.ii = routRec->low();
+    procNo = curVal.ii;
+    if (SY != LPAREN) {
+        error(45); /* errNoOpenParenForStandProc */
+        return;
     }
-}; /* standProc */
+    switch (procNo) {
+    case 0: { /* besm */
+        do {
+            expression();
+            takeConstFromExpr();
+            if (SY == COLON) {
+                besmOpcode = curVal.ii;
+                inSymbol();
+                /* An lvalue supplies its address through STORE's final
+                   ATX; any other expression is formed normally through
+                   LOAD. */
+                readNext = false;
+                expression();
+                prevOpcode = 0;
+                if (has(lvalOpSet, curExpr->op))
+                    (void) formOperator(STORE);
+                else
+                    (void) formOperator(LOAD);
+                /* Replace only the opcode of the instruction just
+                   formed; retain its register and address fields. */
+                setObjHalf(objHalfIdx-1,
+                    (getObjHalf(objHalfIdx-1) & ~02770000LL) |
+                    besmOpcode);
+            } else {
+                /* Literal commands are not candidates for the ordinary
+                   instruction peepholes.  Reset their history while
+                   leaving the half cursor alone, so successive operands fill
+                   successive halves. */
+                prevOpcode = 0;
+                form1Insn(curVal.ii);
+            }
+        } while (SY == COMMA);
+        padToLeft();
+        prevOpcode = 1;
+    } break;
+    }
+    checkSymAndRead(RPAREN);
+} /* standProc */
 
-Statement::Statement()
+void Statement()
 {
     StrLabel * &strLabList = programme::super.back()->strLabList;
+    ExprPtr boundary;
+    IdClass idCls;
+    Word curOffset;
+    int64_t startLine;
+    int64_t ifWhlTarget, elseJump;
+    ExprPtr whileExpr;
+    IdentRecPtr routRec;
 
-    super.push_back(this);
     if (SY == SEMICOLON) {
         inSymbol();
         return; /* empty statement */
@@ -9055,7 +9037,6 @@ Statement::Statement()
                 if (CH == ':') {
                     liveRegs = Bits();
                     disableNorm();
-                    flag = true;
                     padToLeft();
                     labCheckAndDefine(true);
                     nextCH();
@@ -9072,7 +9053,7 @@ Statement::Statement()
                             /* System procedure (BESM): special syntax,
                                handled directly. */
                             inSymbol();
-                            standProc();
+                            standProc(routRec);
                             checkSymAndRead(SEMICOLON);
                             goto exit_ident;
                         }
@@ -9125,7 +9106,7 @@ Statement::Statement()
                 if (SY != ENDSY) {
                     stmtName = " BEGIN";
                     requiredSymErr(SEMICOLON);
-                    reportStmtType();
+                    reportStmtType(startLine);
                     skip(bigSkipSet);
                     if (has(statBegSys, SY))
                         goto L_skip;
@@ -9160,7 +9141,7 @@ Statement::Statement()
                 labCheckAndDefine(false);
                 inSymbol();
             } else if (SY == IFSY) {
-                ifWhileStatement();
+                ifWhileStatement(&ifWhlTarget);
                 if (SY == ELSESY) {
                     elseJump = 0;
                     formJump(elseJump);
@@ -9182,7 +9163,7 @@ Statement::Statement()
                 setBrCont();
                 strLabList->target = moduleOffset;
                 curOffset.ii = moduleOffset;
-                ifWhileStatement();
+                ifWhileStatement(&ifWhlTarget);
                 disableNorm();
                 form1Insn(InsnTemp[UJ] + curOffset.ii);
                 fixup(0, ifWhlTarget);
@@ -9207,7 +9188,7 @@ Statement::Statement()
                 if (SY != WHILESY) {
                     requiredSymErr(WHILESY);
                     stmtName = "  DO  ";
-                    reportStmtType();
+                    reportStmtType(startLine);
                     throw 8888;
                 }
                 disableNorm();
@@ -9230,7 +9211,7 @@ Statement::Statement()
             } else if (SY == SWITCHSY) {
                 curIdent = toText("break");
                 setStrLab();
-                caseStatement();
+                caseStatement(startLine);
                 brContTarget(); /* removing break */
             } else if (SY == CASESY or SY == DEFAULTSY) {
                 /* A switch label with no switch around it -- one inside a
