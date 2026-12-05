@@ -1,0 +1,8 @@
+/* What decl.p2c offers the others. */
+extern tptr fieldOwner;
+extern int isForwardRef;
+extern int declOpCount;
+extern int nameOptional;
+extern void parseOneDeclarator(declarator *d, tptr baseType, int isForwardRef);
+extern tptr parseTypeRef(int skipTarget);
+extern tptr readTypeName();

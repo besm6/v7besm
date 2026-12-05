@@ -7,7 +7,7 @@ uses this tree's C ABI and links with `libc.a`. Real C is still ahead.
 | File | What it is |
 |---|---|
 | `ccom.cc` | **`b6ccom`**, the host cross-compiler: P2C source in, `b6as` text out |
-| `lex.p2c` `out.p2c` `expr.p2c` `gen.p2c` `parse.p2c` `stmt.p2c` `work.p2c` `workmain.p2c` | **`ccom`**, the same compiler in its own language |
+| `lex.p2c` `out.p2c` `expr.p2c` `gen.p2c` `parse.p2c` `stmt.p2c` `decl.p2c` `work.p2c` `workmain.p2c` | **`ccom`**, the same compiler in its own language |
 | `defs.p2c`, `*.def` | what those units share, and what each offers the others |
 | `unit.sh`, `native.sh` | put a unit together; build `ccom` with `b6ccom` |
 | `lib/` | `libccom.a`, the support library |
@@ -113,7 +113,8 @@ reaches it off r1; the others pay a `utc`, in some 400 places.
 | `gen` | 2,534 | 4,822 |
 | `parse` | 1,078 | 4,676 |
 | `stmt` | 1,319 | 4,745 |
-| `work` | 2,832 | 5,535 |
+| `decl` | 1,161 | 4,573 |
+| `work` | 1,742 | 5,267 |
 
 `gen`, the code generator, left `work` once its two routines nested in `programme`, `genFullExpr` and
 `formOperator`, could stand at file scope. They took the three of `programme`'s locals only they used;
@@ -133,6 +134,13 @@ have plenty. Two names had to change on becoming shared, `strLen` and
 it alone uses `work`'s `ceTyp` and `ceVal`; in return it calls only `readTypeName`. Five variables
 used nowhere else in `work` went with it, `curExpr` the busiest, and `needsFrame`, which
 `parseCallArgs` sets, became shared. That cost 38 words of image and gave `work` 492 of arena.
+`decl`, the type-specs and the declarators, left once `work` had no nested routine: `parseTypeRef`
+and the four routines it shares `ts` with, and the declarator parser, which calls it and is called by
+it, with `constExpr` and `mkStandIn`. Of `work` only `programme` and `parseParameters` call in, by
+`parseTypeRef` and `parseOneDeclarator`, and `decl` calls back only `enterType` and `knownInType`;
+the declarator's types and operator stack went with it, and `curDeclarator`, `moreDecls`,
+`noExtentOk` and `inTypeDef`, which `programme` uses most, became shared. That cost 73 words of image
+and gave `work` 268 of arena: its peak is in `programme`'s body, which stays.
 
 ## The support library
 
@@ -333,8 +341,8 @@ of image.
 
 ## Does the compiler fit?
 
-`/usr/bin/ccom` is 21,286 words of 28,672, and its arena takes what is left: 6,336 words, of which
-compiling `work` needs 5,535, and that is the tightest thing about it. The two big files use the buffers
+`/usr/bin/ccom` is 21,359 words of 28,672, and its arena takes what is left: 6,272 words, of which
+compiling `work` needs 5,267, and that is the tightest thing about it. The two big files use the buffers
 stdio keeps for stdin and stdout (`lib/iobufs.c`), since nothing is left for malloc; a first version let
 it fail, and made a system call per character. A program of one's own starts with 6,733 of them free.
 Before the port I had estimated 28,297 in all, arena included.

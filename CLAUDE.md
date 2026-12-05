@@ -86,7 +86,7 @@ profile cuts a table that is `calloc`'d rather than declared — `lex`'s are —
 sees none of it**, and the program links, passes every check and dies in `malloc`.
 
 **`cmd/ccom/` is a second, small compiler that does run on the machine** (`cmd/ccom/README.md`).
-`b6ccom` (`ccom.cc`, a host tool) and `/usr/bin/ccom` (its own eight `.p2c` units, built by `native.sh`
+`b6ccom` (`ccom.cc`, a host tool) and `/usr/bin/ccom` (its own nine `.p2c` units, built by `native.sh`
 and not by `b6_prog()`) compile P2C, a C dialect, to `as` text for this C ABI, and must write the same
 text byte for byte: **change both or neither** (ctest `ccom_self`; label `ccom` for the rest). Programs
 link with `/lib/libccom.a` before `-lc`; `cc x.p2c` does all of it, on either machine. It is not C yet, and names are eight characters for good.
