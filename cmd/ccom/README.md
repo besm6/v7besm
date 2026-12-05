@@ -319,8 +319,8 @@ of image.
 
 ## Does the compiler fit?
 
-`/usr/bin/ccom` is 21,010 words of 28,672, and its arena takes what is left: 6,592 words, of which
-compiling `work` needs 6,292, and that is the tightest thing about it. The two big files use the buffers
+`/usr/bin/ccom` is 20,980 words of 28,672, and its arena takes what is left: 6,592 words, of which
+compiling `work` needs 6,277, and that is the tightest thing about it. The two big files use the buffers
 stdio keeps for stdin and stdout (`lib/iobufs.c`), since nothing is left for malloc; a first version let
 it fail, and made a system call per character. A program of one's own starts with 6,733 of them free.
 Before the port I had estimated 28,297 in all, arena included.

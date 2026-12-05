@@ -1236,7 +1236,6 @@ int64_t indexreg[16];
 IdentRecPtr sretRec;
 // In a formal's value: a variadic routine's, addressed through r6.
 const int64_t VARFORMAL = 01000000;
-int64_t opToMode[48];
 int64_t InsnTemp[48];
 // The routine being flushed, [asmRtnStart, asmRtnEnd).  Only its first word gets
 // a label; its other words are named .L<start>+N, since b6as's symbol table has
@@ -5191,6 +5190,16 @@ genFullExpr::genFullExpr(ExprPtr exprToGen_)
         /*IMODOP*/ 6,                              /* P/MD */
         /*PLUSOP*/ KADD, /*INTPLUS*/  KADD,
         /*MINUSOP*/ KSUB, /*INTMINUS*/ KSUB };
+    /* The arithmetic mode an operator's instruction wants: 3 real, 2 integer
+       division, 1 integer, 0 for the rest. */
+    static int64_t opToMode[47] = {
+        /*SHLEFT*/ 0,    /*SHRIGHT*/  0,
+        /*SETAND*/ 0,    /*SETXOR*/   0, /*SETOR*/ 0,
+        /*MUL*/    3,    /*IMULOP*/   1,
+        /*RDIVOP*/ 3,    /*IDIVOP*/   2,
+        /*IMODOP*/ 2,
+        /*PLUSOP*/ 3,    /*INTPLUS*/  1,
+        /*MINUSOP*/ 3,   /*INTMINUS*/ 1 };
     static OpFlg opFlags[47] = {
         /*SHLEFT*/  opfSHIFT, /*SHRIGHT*/  opfSHIFT,
         /*SETAND*/  opfCOMM,  /*SETXOR*/   opfCOMM, /*SETOR*/ opfCOMM,
@@ -10502,7 +10511,6 @@ struct initTables {
 
     void initInsnTemplates() {
         Insn insn;
-        Operator op;
 
         for (insn = ATX; insn <= MADDJ; succ(insn))
             InsnTemp[insn] = insn * 010000;
@@ -10515,17 +10523,6 @@ struct initTables {
         for (idx=1; idx <= 15; ++idx)
             indexreg[idx] = idx * frameRegTemplate;
         jumpType = InsnTemp[UJ];
-        for (op = MUL; op<=ASSIGNOP; succ(op)) {
-            if (has(Bits(MUL, RDIVOP, PLUSOP, MINUSOP), op)) {
-                opToMode[op] = 3;
-            } else if (has(Bits(IDIVOP, IMODOP), op)) {
-                opToMode[op] = 2;
-            } else if (has(Bits(IMULOP, INTPLUS, INTMINUS), op)) {
-                opToMode[op] = 1;
-            } else {
-                opToMode[op] = 0;
-            }
-        }
     } /* initInsnTemplates */
 
     void regKeyWords() {

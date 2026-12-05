@@ -43,6 +43,5 @@ extern eptr pinList;
 extern int heapCallsCnt;
 extern int freeRegs;
 extern int auxRegs;
-extern int opToMode[STKLVAL+1];
 extern int frameRegTemplate;
 extern int initPos;

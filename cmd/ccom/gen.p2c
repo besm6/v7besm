@@ -528,6 +528,12 @@ static int opToInsn[STKLVAL+1] = {
     [IMODOP]=6,  /* C/MD */
     [PLUSOP]=KADD, [MINUSOP]=KSUB,
     [IMULOP]=KMUL, [INTPLUS]=KADD, [INTMINUS]=KSUB };
+/* The arithmetic mode an operator's instruction wants: 3 real, 2 integer
+   division, 1 integer, 0 for the rest. */
+static int opToMode[STKLVAL+1] = {
+    [MUL]=3, [RDIVOP]=3, [PLUSOP]=3, [MINUSOP]=3,
+    [IDIVOP]=2, [IMODOP]=2,
+    [IMULOP]=1, [INTPLUS]=1, [INTMINUS]=1 };
 static opflg opFlags[STKLVAL+1] = {
     opfCOMM:34,
     [SHLEFT]=opfSHIFT, [SHRIGHT]=opfSHIFT,

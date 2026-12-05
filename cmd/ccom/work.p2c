@@ -74,7 +74,6 @@ int liveRegs;
 int freeRegs;
 int auxRegs;
 eptr curExpr;
-int opToMode[STKLVAL+1];
 int frameRegTemplate = 04000000;
 hashArray symHash = NULL:128;
 hashArray fieldHash = NULL:128;
@@ -4210,21 +4209,9 @@ int idx, jdx;
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 void initInsnTemplates() {
-operator op;
     for (idx = 1; idx < 16; ++idx)
         indexreg[idx]  =  idx << 20;
     jumpType  =  KUJ;
-    for (op = MUL; op <= ASSIGNOP; ++op) {
-        if (has([MUL, RDIVOP, PLUSOP, MINUSOP], op)) {
-            opToMode[op]  =  3;
-        } else if (has([IDIVOP, IMODOP], op)) {
-            opToMode[op]  =  2;
-        } else if (has([IMULOP, INTPLUS, INTMINUS], op)) {
-            opToMode[op]  =  1;
-        } else {
-            opToMode[op]  =  0;
-        }
-    }
 } /* initInsnTemplates */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
