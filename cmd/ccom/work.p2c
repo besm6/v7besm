@@ -20,10 +20,10 @@ int moduleOffset;
 int curFrameRegTemplate;
 static int curProcNesting;
 // Module-lifetime globals use this high-water mark; routine locals use
-// localSize, the frame of the routine being compiled, and sizeCount, its
-// high-water mark, which programme keeps around a nested routine.
+// curRout.localSize, the frame of the routine being compiled.
 int moduleDataSize;
-int localSize, sizeCount;
+/* The routine being compiled, which programme keeps around a nested one. */
+routState curRout;
 int lineCnt;
 int bucket;
 int strWords;
@@ -193,65 +193,7 @@ irptr f;
 } /* packsChars */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-extern void programme(int *retSizePtr, irptr procName, int bodyBlock) { /* programme */
-irptr preDefHead, typelist, scopeBound, l2var4z, curIdRec, workidr;
-irptr retRec;                   /* where a wide result goes, or NULL */
-int isPredefined, l2bool8z, retSeen, inTypeDef, hadParens, externDecl,
-    staticDecl, undefSeen;
-int bodyStatSys;
-int l2var12z;
-tptr l2typ13z, l2typ14z, typedRetType, ceTyp;
-int ceVal;
-int initRegs;
-irptr initVar;
-// Words placed by the initializer statement() has just been run for, which
-// is what sizes an array whose declarator left its extent out.
-int initWords;
-int labFence;
-strLabel *strLabList;
-/* The switch being parsed.  A label reaches it from wherever it is written. */
-swstate curSwitch;
-/* Non-zero while a switch body is being parsed, so a label knows it has one
-   to bind to.  caseStatement counts it up and down, which nests by itself. */
-int switchDepth;
-casechain *curClause, *clause, *chain;
-tptr itemtype;
-int itemvalue;
-//
-int l2int18z, ii, jj;
-int savedSize, savedCount;
-int toAlloc;
-//
-// File scope, so the shared declarator parser below -- a sibling of
-// parseTypeRef, not nested inside it -- can read them right after each
-// type-spec call: isForwardRef marks
-// a base type resolved via the forward-reference placeholder path (an
-// undefined name used mid-typedef, e.g. 'typedef expr *eptr;' parsed
-// before 'expr' itself is defined): the returned type is a
-// heap-allocated (definePtrType, not compact getPtrType) pointer-to-int
-// stand-in whose base field the *later* real definition of the name
-// patches in place, so a declarator '*' applied directly to it must
-// reuse it as-is instead of wrapping it in another pointer.
-int lsbOrder;                   // '__lsb': fields fill the word from bit 0
-int isForwardRef;
-//
-//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-// name: parseTypeRef's '*Name' branch passes curIdent, since the lexer is
-// still sitting on Name there.  Forward-referenced typedef patching (see
-// TYPEDEFSY) calls this after the declarator's own name has been read and
-// the lexer has moved on, so it passes the saved declarator.name.
-int knownInType(irptr *rec, int name) {
-irptr it;
-    for (it = typelist; it != NULL; it = it->pck.p.next) {
-        if (it->id == name) {
-            *rec = it;
-            return true;
-        }
-    }
-    return false;
-} /* knownInType */
-//
-//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+// What programme declares for the routines below.
 // The shared declarator parser below constructs and consumes array
 // sizes, and a type nested inside a function is only visible within
 // that function's own scope in this codebase's Pascal-style nesting --
@@ -262,12 +204,133 @@ typedef struct {
             int asize;
 } rangeRec;
 typedef rangeRec rangeList[20];
+typedef struct {
+            int name;
+            int bucket;
+            int wasDefined;
+            irptr foundRec;
+            tptr typ;
+            /* The declarator applied nothing but '*' ops, so it is a name a
+               routine header may use: 'T name', 'T *name'.  An opFun ('T
+               (*fp)(args)') or an opArray ('T a[3]') clears it, and those are
+               variables.  Set by parseDclAt. */
+            int ptrOnly;
+} declarator;
+/* One declarator operator.  opFun carries the parameter signature its
+   '(...)' spelled out; opArray carries its bounds. */
+const int opPtr = 0, opArray = 1, opFun = 2;
+typedef struct {
+            int opKind;
+            sigptr sig;
+            /* The routine-type flags the parameter list implies: [23] when it
+               ended with '...', none otherwise.  Held per operator because
+               one declarator can nest several opFun operators, each with a
+               list of its own. */
+            int sigFlags;
+            rangeRec range;
+} dclOp;
+typedef dclOp dclOpList[24];
+//
+// The state of programme: the routine being compiled.
+static irptr l2var4z, curIdRec, workidr;
+static int isPredefined, l2bool8z, retSeen, inTypeDef, hadParens, externDecl,
+    staticDecl, undefSeen;
+static int bodyStatSys;
+static int l2var12z;
+static tptr l2typ13z, l2typ14z, typedRetType, ceTyp;
+static int ceVal;
+static int initRegs;
+static irptr initVar;
+// Words placed by the initializer statement() has just been run for, which
+// is what sizes an array whose declarator left its extent out.
+static int initWords;
+static strLabel *strLabList;
+/* The switch being parsed.  A label reaches it from wherever it is written. */
+static swstate curSwitch;
+/* Non-zero while a switch body is being parsed, so a label knows it has one
+   to bind to.  caseStatement counts it up and down, which nests by itself. */
+static int switchDepth;
+static casechain *curClause, *clause, *chain;
+static tptr itemtype;
+static int itemvalue;
+static int l2int18z, ii, jj;
+static int toAlloc;
+// File scope, so the shared declarator parser below -- a sibling of
+// parseTypeRef, not nested inside it -- can read them right after each
+// type-spec call: isForwardRef marks
+// a base type resolved via the forward-reference placeholder path (an
+// undefined name used mid-typedef, e.g. 'typedef expr *eptr;' parsed
+// before 'expr' itself is defined): the returned type is a
+// heap-allocated (definePtrType, not compact getPtrType) pointer-to-int
+// stand-in whose base field the *later* real definition of the name
+// patches in place, so a declarator '*' applied directly to it must
+// reuse it as-is instead of wrapping it in another pointer.
+static int lsbOrder;                   // '__lsb': fields fill the word from bit 0
+static int isForwardRef;
 // Set by a parameter list around its declarator, and there alone, where
 // 'int q[]' is legal because the extent is discarded when the parameter
 // becomes a pointer.  nameOptional, set at the same two places, will not do:
 // readTypeName sets that as well, and a type name with no extent --
 // 'sizeof(int[])' -- is as wrong here as it is in C.
-int noExtentOk;
+static int noExtentOk;
+static dclOpList declOps;
+static int declOpCount;
+// Shared scratch for the TYPEDEFSY/type-name grouped-declarator loops: each
+// iteration fills this in via parseOneDeclarator before registering it,
+// for the same reason as declOps/declOpCount above -- the body of a
+// do-while cannot declare locals of its own.
+static declarator curDeclarator;
+static int formalNames[MAXFORMALS];
+static int formalBkts[MAXFORMALS];
+static int formalCnt;
+static int moreDecls;
+// Set by parseParameters and parseSignature around their parseOneDeclarator
+// calls: in a parameter list the declarator may be abstract, i.e. carry no
+// name at all.  A global, so parseOneDeclarator's other call sites, none of
+// which can accept an abstract declarator, stay as they are.
+static int nameOptional;
+// parseSignature's second result, a P2C routine having only one: the flags
+// its list implies, for the caller to store in the operator it is filling.
+// Written last thing before the return, so a nested signature's value cannot
+// outlive the one that encloses it.
+static int sigVarFlag;
+// Scratch for the unified TYPESY/LSBSY/STRUCTSY/ENUMSY declaration-
+// dispatch loop in programme's own body: same reasoning as above.
+static int declIsRoutine;
+extern void programme(int *argRetSizePtr, irptr argProcName, int argBodyBlock);
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* The state a routine's declarations begin with, and still hold when one of
+   them is a routine of its own: what that one's programme changed is put back
+   by this.  The declarator operator stack starts empty: a cast's type name
+   takes declOpCount as its base (readTypeName). */
+static void freshState() {
+    initRegs  =  halfWord | (E48 >> 22);
+    declOpCount  =  0;
+    inTypeDef  =  false;
+    retSeen  =  false;
+    bodyStatSys  =  statBegSys;
+    strLabList  =  NULL;
+    switchDepth  =  0;
+} /* freshState */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+// name: parseTypeRef's '*Name' branch passes curIdent, since the lexer is
+// still sitting on Name there.  Forward-referenced typedef patching (see
+// TYPEDEFSY) calls this after the declarator's own name has been read and
+// the lexer has moved on, so it passes the saved declarator.name.
+static int knownInType(irptr *rec, int name) {
+irptr it;
+    for (it = curRout.typelist; it != NULL; it = it->pck.p.next) {
+        if (it->id == name) {
+            *rec = it;
+            return true;
+        }
+    }
+    return false;
+} /* knownInType */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 // An array size is a const-expression.  parseArrSz evaluates it with
@@ -276,14 +339,14 @@ int noExtentOk;
 // defined below beside the expression parser it drives, hence the forward
 // declaration -- parseArrSz itself was promoted out of parseTypeRef like
 // makeArrayType above so readDeclaratorCore can call it at the same level.
-void constExpr();
+static void constExpr();
 // SY is on the '[' that opens the size; parseArrSz reads past it itself.  A
 // size is a constant expression, so it names ordinary identifiers -- a const,
 // an enumerator, a type for sizeof -- and never a record field: the lookup
 // goes to lookUse for the whole expression and back to the caller's afterwards,
 // which is what lets a size inside a record body reach them at all.  lookup2
 // must move with lookupMode, since every inSymbol() resets lookupMode from it.
-void parseArrSz(int *asize) {
+static void parseArrSz(int *asize) {
 int savedLookup;
     savedLookup  =  lookup2;
     lookup2  =  lookupMode  =  lookUse;
@@ -313,66 +376,16 @@ int savedLookup;
 // procedural values to factor a callback through) and routine
 // parameters (individual: each comma-separated item carries its own
 // type-spec).
-tptr parseTypeRef(int skipTarget);
+static tptr parseTypeRef(int skipTarget);
 
-typedef struct {
-            int name;
-            int bucket;
-            int wasDefined;
-            irptr foundRec;
-            tptr typ;
-            /* The declarator applied nothing but '*' ops, so it is a name a
-               routine header may use: 'T name', 'T *name'.  An opFun ('T
-               (*fp)(args)') or an opArray ('T a[3]') clears it, and those are
-               variables.  Set by parseDclAt. */
-            int ptrOnly;
-} declarator;
 
-/* One declarator operator.  opFun carries the parameter signature its
-   '(...)' spelled out; opArray carries its bounds. */
-const int opPtr = 0, opArray = 1, opFun = 2;
 
-typedef struct {
-            int opKind;
-            sigptr sig;
-            /* The routine-type flags the parameter list implies: [23] when it
-               ended with '...', none otherwise.  Held per operator because
-               one declarator can nest several opFun operators, each with a
-               list of its own. */
-            int sigFlags;
-            rangeRec range;
-} dclOp;
-typedef dclOp dclOpList[24];
 
-dclOpList declOps;
-int declOpCount;
-// Shared scratch for the TYPEDEFSY/type-name grouped-declarator loops: each
-// iteration fills this in via parseOneDeclarator before registering it,
-// for the same reason as declOps/declOpCount above -- the body of a
-// do-while cannot declare locals of its own.
-declarator curDeclarator;
-int formalNames[MAXFORMALS];
-int formalBkts[MAXFORMALS];
-int formalCnt;
-int moreDecls;
-// Set by parseParameters and parseSignature around their parseOneDeclarator
-// calls: in a parameter list the declarator may be abstract, i.e. carry no
-// name at all.  A global, so parseOneDeclarator's other call sites, none of
-// which can accept an abstract declarator, stay as they are.
-int nameOptional;
-// parseSignature's second result, a P2C routine having only one: the flags
-// its list implies, for the caller to store in the operator it is filling.
-// Written last thing before the return, so a nested signature's value cannot
-// outlive the one that encloses it.
-int sigVarFlag;
-// Scratch for the unified TYPESY/LSBSY/STRUCTSY/ENUMSY declaration-
-// dispatch loop in programme's own body: same reasoning as above.
-int declIsRoutine;
 
 // The parameter list of a function declarator, as a signature: types and
 // nothing else, the names (if any) discarded.  Defined below, after
 // parseOneDeclarator, which it calls for each parameter.
-sigptr parseSignature();
+static sigptr parseSignature();
 
 // '*'* ('(' declarator ')' | IDENT) ('[' range ']' | '(' signature ')')*
 // Collects pointer/array/function operators into the shared declOps/
@@ -388,7 +401,7 @@ sigptr parseSignature();
 // to the name and declares a routine, whose parameter list belongs to
 // parseParameters (it gives the parameters records of their own), while in
 // 'int (*f)(char)' it binds to the group and is part of a type.
-void readDeclaratorCore(declarator *d) {
+static void readDeclaratorCore(declarator *d) {
 rangeRec r;
 int wasGroup;
     wasGroup  =  false;
@@ -462,7 +475,7 @@ int wasGroup;
 // begins with an empty stack: declOpCount is a global, and carrying a stale
 // value into declOps[] indexes straight out of the array and overwrites
 // whatever globals follow it.
-void parseDclAt(declarator *d, tptr baseType,
+static void parseDclAt(declarator *d, tptr baseType,
                    int isForwardRef, int base) {
 int i;
     declOpCount  =  base;
@@ -492,7 +505,7 @@ int i;
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 // A declarator that is not nested inside another one's parameter list.
-void parseOneDeclarator(declarator *d, tptr baseType, int isForwardRef) {
+static void parseOneDeclarator(declarator *d, tptr baseType, int isForwardRef) {
     parseDclAt(d, baseType, isForwardRef, 0);
 } /* parseOneDeclarator */
 //
@@ -509,7 +522,7 @@ void parseOneDeclarator(declarator *d, tptr baseType, int isForwardRef) {
 // bound where it stands, so a type name can be read while a declarator is
 // still open, and its operators must go above the ones already collected.
 // nameOptional is restored rather than cleared, for that same reason.
-tptr readTypeName() {
+static tptr readTypeName() {
 declarator d;
 tptr nameBase;
 int wasOptional, fwd;
@@ -534,7 +547,7 @@ int wasOptional, fwd;
 // the signature; a name spelled out here is read and dropped, since these
 // parameters have no storage and no scope to be visible in.  Every entry is
 // VARID -- a parameter taken by address is not expressible in a type.
-sigptr parseSignature() {
+static sigptr parseSignature() {
 declarator sigDecl;
 sigptr head, last, cur;
 tptr paramType;
@@ -590,7 +603,7 @@ int noComma, flags;
 } /* parseSignature */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-tptr parseTypeRef(int skipTarget) {
+static tptr parseTypeRef(int skipTarget) {
 typedef struct {
             int first, second;
 } pair;
@@ -655,13 +668,13 @@ void definePtrType(tptr toType) {
     curType  =  mkStandIn(toType);
     curEnum = malloc(offsetof(identrec, szBase));
     { register identrec *ir = curEnum;
-        ir->pck.next  =  typelist;
+        ir->pck.next  =  curRout.typelist;
         ir->id  =  curIdent;
         ir->typ  =  curType;
     }
     curEnum->pck.p.offset  =  lineCnt;
     curEnum->pck.p.cl  =  TYPEID;
-    typelist  =  curEnum;
+    curRout.typelist  =  curEnum;
 } /* definePtrType */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -1167,14 +1180,14 @@ L13020:
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 /* The exit: A is the value, and a void main's is its exit status. */
-void formReturn() {
-    if (isMain(procName) && procName->typ == voidType)
+static void formReturn() {
+    if (isMain(curRout.procName) && curRout.procName->typ == voidType)
         form1Insn(KXTA);
     form1Insn(getHelperProc(33 + curProcNesting) + (KUJ-KVJM-I13));
 } /* formReturn */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-void parseDecls(int l3arg1z) {
+static void parseDecls(int l3arg1z) {
     switch (l3arg1z) {
     case 0:
         lookupMode  =  lookDef;
@@ -1191,23 +1204,23 @@ void parseDecls(int l3arg1z) {
     case 2:
         /* Entry.  See lib/frame.s. */
         padToLeft();
-        l3arg1z  =  procName->r1.pos;
-        if (l3arg1z && ! has(procName->flags, 20))
+        l3arg1z  =  curRout.procName->r1.pos;
+        if (l3arg1z && ! has(curRout.procName->flags, 20))
             symTab[l3arg1z - 074000]  =
                 041000000 + (moduleOffset - 040000 & halfWord);
-        procName->r1.pos  =  moduleOffset;
-        l3arg1z  =  argWords(procName->r1.sig) + (typeSize(procName->typ) > 1);
-        if (has(procName->flags, 22)) {
+        curRout.procName->r1.pos  =  moduleOffset;
+        l3arg1z  =  argWords(curRout.procName->r1.sig) + (typeSize(curRout.procName->typ) > 1);
+        if (has(curRout.procName->flags, 22)) {
             fprintf(asmOut, "    .globl ");
-            putName(procName->id);
+            putName(curRout.procName->id);
             fputc('\n', asmOut);
-            putName(procName->id);
+            putName(curRout.procName->id);
             fprintf(asmOut, ":\n");
         }
         form1Insn(KITS+13);
         /* crt0 passes main three words whatever it declares. */
         formAndAlign(getHelperProc(
-            l3arg1z == 0 && ! isMain(procName) ?
+            l3arg1z == 0 && ! isMain(curRout.procName) ?
             29 + curProcNesting : curProcNesting));
         savedHalf  =  objHalfIdx;
         form1Insn(0);
@@ -1218,12 +1231,12 @@ void parseDecls(int l3arg1z) {
 } /* parseDecls */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-void labCheckAndDefine(int isDef) {
+static void labCheckAndDefine(int isDef) {
 int labIdx;
     labIdx  =  numLabTop - 1;
-    while ((labIdx >= labFence) && (numLabs[labIdx].id != curToken.i))
+    while ((labIdx >= curRout.labFence) && (numLabs[labIdx].id != curToken.i))
         --labIdx;
-    if (labIdx < labFence) {
+    if (labIdx < curRout.labFence) {
             if (numLabTop >= 20) {
                 error(50); /* errSymbolTableOverflow */
                 return;
@@ -1270,10 +1283,10 @@ int labIdx;
 // The expression parser.  It sits at programme's own level, beside the
 // declaration parsers, so a constant expression in a declaration can reach it
 // without going through statement().
-void expression();
-void fullExpression();
-void parseUnaryExpression();
-void parseCallArgs(irptr subroutine, eptr callee);
+static void expression();
+static void fullExpression();
+static void parseUnaryExpression();
+static void parseCallArgs(irptr subroutine, eptr callee);
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 /* parsePostfix: consume any chain of postfix operators (->field,
@@ -1281,7 +1294,7 @@ void parseCallArgs(irptr subroutine, eptr callee);
    the first token that is neither a postfix operator nor the trailing `]`
    of an index list.  Safe to call when the next token isn't a postfix
    at all (loop simply exits). */
-void parsePostfix() {
+static void parsePostfix() {
 eptr l4exp1z, l4exp2z;
 tptr l4typ3z, l4typ5z;
 kind l4var4z;
@@ -1373,7 +1386,7 @@ L55:
 } /* parsePostfix */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-void parseLval() {
+static void parseLval() {
     curExpr  =  mkExpr(GETVAR, hashTravPtr->typ, (eptr)hashTravPtr, NULL);
     inSymbol();
     parsePostfix();
@@ -1394,7 +1407,7 @@ void parseLval() {
    callee's record, a call through a pointer (callee != NULL, a value of
    pointer-to-routine type) from the type, which carries the whole calling
    convention. */
-void parseCallArgs(irptr subroutine, eptr callee) {
+static void parseCallArgs(irptr subroutine, eptr callee) {
 int noArgs, tooMany, isVarArg;
 eptr curActual, callExpr, argList;
 sigptr curSig;
@@ -1507,7 +1520,7 @@ tptr routTyp, formType;
 } /* parseCallArgs */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-void factor() { /* factor */
+static void factor() { /* factor */
 int l4var1z, l4var3z, l4var4z;
 eptr l4exp5z, newExpr, l4var7z, l4var8z;
 irptr routine;
@@ -1792,7 +1805,7 @@ L14567:         ;
 } /* factor */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-void parseUnaryExpression() {
+static void parseUnaryExpression() {
 operator oper;
 eptr leftExpr;
 int bit;
@@ -1916,7 +1929,7 @@ int bit;
 } /* parseUnaryExpression */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-void parsePrc(int minPrec) {
+static void parsePrc(int minPrec) {
 /* Read here and by bldByPrc just below, and nowhere else.  Declared before it
    so the nested routine can see it. */
 static int opPrec[ALTERN+1] = {
@@ -2085,7 +2098,7 @@ void bldByPrc(int prec) {
 } /* parsePrc */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-void parentExpression() {
+static void parentExpression() {
     if (readNext)
         inSymbol();
     checkSymAndRead(LPAREN);
@@ -2095,7 +2108,7 @@ void parentExpression() {
 }
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-void expression() {
+static void expression() {
     if (readNext)
         inSymbol();
     else
@@ -2108,7 +2121,7 @@ void expression() {
    separator.  Everywhere else an expression is an assignment-expression, which
    is why an initializer, an actual argument and a case label still split on
    the comma. */
-void fullExpression() {
+static void fullExpression() {
     if (readNext)
         inSymbol();
     else
@@ -2121,7 +2134,7 @@ void fullExpression() {
    the folded value into ceVal and its type into ceTyp.  The nodes it builds
    live no longer than the expression, so the arena goes back to where it
    stood. */
-void constExpr() {
+static void constExpr() {
 eptr boundary;
     boundary  =  (eptr)setup();
     ceTyp  =  voidType;
@@ -2136,7 +2149,7 @@ eptr boundary;
 //
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-void statement() { /* statement */
+static void statement() { /* statement */
 eptr boundary;
 int stmtLocalSize;
 strLabel *strLabPtr;
@@ -2301,7 +2314,7 @@ int oldLocalSize, oldFreeRegs, blockRegs;
     inSymbol();
     blockDecls  =  NULL;
     oldWithList  =  pinList;
-    oldLocalSize  =  localSize;
+    oldLocalSize  =  curRout.localSize;
     oldFreeRegs  =  freeRegs;
     blockRegs  =  registerDecls(&blockDecls);
     while ((SY != ENDSY) && (CH != '\0')) {
@@ -2314,7 +2327,7 @@ int oldLocalSize, oldFreeRegs, blockRegs;
             blockDecls  =  nextDecl;
         }
         pinList  =  oldWithList;
-        localSize  =  oldLocalSize;
+        curRout.localSize  =  oldLocalSize;
         freeRegs  =  oldFreeRegs;
         /* The registers this block claimed are clobbered as far as our
            callers are concerned: they must reach the routine's flags mask. */
@@ -2684,34 +2697,34 @@ void returnOp() {
 eptr retPtr;
     if (SY != SEMICOLON) {
         /* return expr: load expr to ACC, then jump */
-        if (procName->typ == voidType)
+        if (curRout.procName->typ == voidType)
             errAndSkip(errNeedOtherTypesOfOperands, statEndSys);
         else {
             retSeen  =  true;
             readNext = false;
             fullExpression();
-            if (procName->typ.p.pk == kindPtr)
+            if (curRout.procName->typ.p.pk == kindPtr)
                 curExpr = decayArray(curExpr);
-            if (typeCheck(procName->typ, curExpr->typ)) {
+            if (typeCheck(curRout.procName->typ, curExpr->typ)) {
                 /* OK */
-            } else if (castArith(procName->typ, &curExpr)) {
+            } else if (castArith(curRout.procName->typ, &curExpr)) {
                 /* int <-> real, converted as C does */
             } else
                 error(33); /* errIllegalTypesForAssignment */
-            convPtr(procName->typ, &curExpr);
+            convPtr(curRout.procName->typ, &curExpr);
             /* A wide result is stored where the caller's pointer says, and
                the pointer is what comes back, as b6cc has it. */
-            if (retRec) {
-                retPtr  =  mkExpr(GETVAR, retRec->typ, (eptr)retRec, NULL);
-                curExpr  =  mkExpr(ASSIGNOP, procName->typ,
-                                   mkExpr(DEREF, procName->typ, retPtr, NULL),
+            if (curRout.retRec) {
+                retPtr  =  mkExpr(GETVAR, curRout.retRec->typ, (eptr)curRout.retRec, NULL);
+                curExpr  =  mkExpr(ASSIGNOP, curRout.procName->typ,
+                                   mkExpr(DEREF, curRout.procName->typ, retPtr, NULL),
                                    curExpr);
                 formOperator(DOIT);
                 curExpr  =  retPtr;
             }
             formOperator(LOAD);
         }
-    } else if (procName->typ != voidType)
+    } else if (curRout.procName->typ != voidType)
         error(errNeedOtherTypesOfOperands);
     formReturn();
 } /* returnOp */
@@ -2770,7 +2783,7 @@ int besmOpcode;
         return;
     }
     boundary = (eptr)setup();
-    stmtLocalSize  =  localSize;
+    stmtLocalSize  =  curRout.localSize;
     bailOut  =  false;
     startLine  =  lineCnt;
     if (freeRegs == initRegs) {
@@ -3033,11 +3046,11 @@ L8888:      skip(skipToSet | statEndSys);
     }
     /* The frame words a statement takes for the results of its calls are
        given back when it ends. */
-    localSize  =  stmtLocalSize;
+    curRout.localSize  =  stmtLocalSize;
 } /* statement */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-void parseConstDeclValue(tptr declared, tptr *typ, int *value) {
+static void parseConstDeclValue(tptr declared, tptr *typ, int *value) {
 eptr boundary;
 int capacity, extent;
 int wasText;
@@ -3081,7 +3094,7 @@ int wasText;
 } /* parseConstDeclValue */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-void defineRoutine(int bodyBlock) {
+static void defineRoutine(int bodyBlock) {
 int l3var1z;
 irptr l3idr5z;
 int l3var7z;
@@ -3089,7 +3102,7 @@ sigptr mainSig;
     objHalfIdx  =  2;
     objBuffer.words[1]  =  0U;
     curInsnTemplate  =  KXTA;
-    bool48z  =  has(procName->flags, 22) || has(procName->flags, 23);
+    bool48z  =  has(curRout.procName->flags, 22) || has(curRout.procName->flags, 23);
     if (curProcNesting == 1) {
         /* Nothing is generated at level 1: crt0 calls main(), which must be
            declared as in C, main(int argc, char **argv), or with nothing. */
@@ -3118,7 +3131,7 @@ sigptr mainSig;
     usedRegs  =  [1:15] & (~freeRegs);
     if (curProcNesting != 1)
         parseDecls(2);
-    sizeCount  =  localSize;
+    curRout.sizeCount  =  curRout.localSize;
     if (! bodyBlock && SY != BEGINSY && CH != '\0')
         requiredSymErr(BEGINSY);
     if (bodyBlock) {
@@ -3145,30 +3158,30 @@ sigptr mainSig;
                 errAndSkip(errBadSymbol, skipToSet);
         } while (! l2bool8z);
     }
-    procName->flags  =  usedRegs & [0:15] | procName->flags & ~l3var7z;
+    curRout.procName->flags  =  usedRegs & [0:15] | curRout.procName->flags & ~l3var7z;
     /* An empty body needs no frame: the return goes straight back through
        M13 and no register is disturbed.  A body with anything in it borrows
        a scratch display register to hold the link, and a routine without a
        frame has nowhere to save what it borrows -- its callers no longer
        rebuild the display, so it gets a frame like everything else. */
-    if (! bool48z && objHalfIdx == entryEnd && sizeCount == 0 &&
+    if (! bool48z && objHalfIdx == entryEnd && curRout.sizeCount == 0 &&
        (usedRegs & [1:15]) != [1:15]) {
-        l3var7z  =  argWords(procName->r1.sig);
+        l3var7z  =  argWords(curRout.procName->r1.sig);
         objBuffer.words[1]  =  l3var7z < 2 ?
             (KUJ+I13) << 24 | KUTC :
             (KUTM+SP + getValueOrAllocSymtab(1 - l3var7z)) << 24 | (KUJ+I13);
         objHalfIdx  =  4;
         moduleOffset  =  l3var1z + 1;
-        procName->flags |= [25];
+        curRout.procName->flags |= [25];
     } else {
         formReturn();
-        objBuffer.halves[savedHalf]  =  sizeCount | (KUTM+SP);
+        objBuffer.halves[savedHalf]  =  curRout.sizeCount | (KUTM+SP);
     }
     outputObjFile();
 } /* defineRoutine */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-void mainProgram() { /* mainProgram */
+static void mainProgram() { /* mainProgram */
 int l3var1z, l3var5z, l3var6z, savedIdent;
 irptr l3var7z, programObj;
 int l3var8z, sysProcNum;
@@ -3354,7 +3367,7 @@ void regSysProc(int l4arg1z) {
    makeFormals does that after the caller has taken the scope mark, so the
    rollback that ends the body takes them with it.  A declaration without a
    body therefore builds no identrecs at all. */
-void parseParameters(sigptr matchTo) {
+static void parseParameters(sigptr matchTo) {
 sigptr newSig, lastSig;
 tptr paramType;
 int noComma, matching, ii, sawEllips;
@@ -3552,7 +3565,7 @@ int noComma, matching, ii, sawEllips;
 /* The formals themselves, made once the caller has taken the scope mark so
    that myrollup reclaims them with the body.  Names come from the list just
    read, everything else from the signature, which is the record of record. */
-void makeFormals() {
+static void makeFormals() {
 irptr np;
 sigptr curSig;
 int ii;
@@ -3601,10 +3614,10 @@ int ii;
 } /* makeFormals */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-void exitScope(int a) {
+static void exitScope(int a) {
     for (ii = 0; ii < 128; ++ii) {
         workidr  = a ? symHash[ii] : fieldHash[ii];
-        while (workidr && workidr >= scopeBound)
+        while (workidr && workidr >= curRout.scopeBound)
             workidr  =  workidr->pck.p.next;
         if (a)
             symHash[ii]  =  workidr;
@@ -3615,25 +3628,24 @@ void exitScope(int a) {
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 //
-    localSize  =  *retSizePtr;
-    retRec  =  sretRec;
-    initRegs  =  halfWord | (E48 >> 22);
-    if (curProcNesting == 1 && localSize == 0) {
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+extern void programme(int *argRetSizePtr, irptr argProcName, int argBodyBlock) { /* programme */
+/* The caller's state, which a nested routine's programme sets up afresh. */
+routState saved;
+    curRout.retSizePtr  =  argRetSizePtr;
+    curRout.procName  =  argProcName;
+    curRout.bodyBlock  =  argBodyBlock;
+    curRout.localSize  =  *curRout.retSizePtr;
+    curRout.retRec  =  sretRec;
+    freshState();
+    if (curProcNesting == 1 && curRout.localSize == 0) {
         mainProgram();          // reads the first token itself
         return;
     }
-    preDefHead  =  uProcPtr;
-    /* The declarator operator stack starts empty in every scope.  A cast's
-       type name takes declOpCount as its base (readTypeName), and it is a
-       local of programme, so without this it holds whatever the frame did. */
-    declOpCount  =  0;
-    inTypeDef  =  false;
-    typelist  =  NULL;
-    retSeen  =  false;
-    bodyStatSys  =  statBegSys;
-    strLabList  =  NULL;
-    switchDepth  =  0;
-    labFence  =  numLabTop;
+    curRout.preDefHead  =  uProcPtr;
+    curRout.typelist  =  NULL;
+    curRout.labFence  =  numLabTop;
     do {
     if (SY == CONSTSY) {
         /* C-style: one explicit type and a comma-separated declarator list.
@@ -3734,7 +3746,7 @@ void exitScope(int a) {
                         l2typ14z.rep->base  =  curDeclarator.typ;
                         curIdRec->typ  =  curDeclarator.typ;
                     }
-                    typelist = hash(typelist, curIdRec);
+                    curRout.typelist = hash(curRout.typelist, curIdRec);
                     /* definePtrType parks lineCnt in offset so error 79 can
                        name the line of an unresolved forward reference.  The
                        record is a real symbol now, and lookDef stops its walk
@@ -3766,13 +3778,13 @@ void exitScope(int a) {
     // must not fire between every consecutive typedef statement -- only
     // when the declaration stream actually moves on to variable or
     // routine declarations.
-    if (SY != TYPEDEFSY && typelist) {
-        while (typelist) {
-            l2var12z  =  typelist->id;
-            curIdRec  =  typelist;
+    if (SY != TYPEDEFSY && curRout.typelist) {
+        while (curRout.typelist) {
+            l2var12z  =  curRout.typelist->id;
+            curIdRec  =  curRout.typelist;
             parseDecls(1);
             error(79); /* errNotFullyDefined */
-            typelist  =  typelist->pck.p.next;
+            curRout.typelist  =  curRout.typelist->pck.p.next;
         }
     }
     outputObjFile();
@@ -3951,16 +3963,16 @@ void exitScope(int a) {
                     else if (curProcNesting == 1)
                         curIdRec->value  =  moduleDataSize;
                     else
-                        curIdRec->value  =  localSize;
+                        curIdRec->value  =  curRout.localSize;
                     if (staticDecl) {
                         moduleDataSize += jj;
                         if (curProcNesting == 1)
-                            localSize  =  moduleDataSize;
+                            curRout.localSize  =  moduleDataSize;
                     } else if (curProcNesting == 1) {
                         moduleDataSize += jj;
-                        localSize  =  moduleDataSize;
+                        curRout.localSize  =  moduleDataSize;
                     } else
-                        localSize += jj;
+                        curRout.localSize += jj;
                     curExternFile  =  NULL;
                 }
                 if (SY == BECOMES) {
@@ -3985,9 +3997,9 @@ void exitScope(int a) {
                             moduleDataSize += typeSize(curIdRec->typ);
                         } else if (curProcNesting == 1) {
                             moduleDataSize += typeSize(curIdRec->typ);
-                            localSize  =  moduleDataSize;
+                            curRout.localSize  =  moduleDataSize;
                         } else
-                            localSize += typeSize(curIdRec->typ);
+                            curRout.localSize += typeSize(curIdRec->typ);
                     }
                 }
                 moreDecls  =  (SY == COMMA);
@@ -4048,10 +4060,10 @@ void exitScope(int a) {
                     l2int18z  =  ir->r2.level;
                     curFrameRegTemplate += indexreg[1];
                     ++curProcNesting;
-                    if (preDefHead == hashTravPtr) {
-                        preDefHead  =  ir->r2.preDefLink;
+                    if (curRout.preDefHead == hashTravPtr) {
+                        curRout.preDefHead  =  ir->r2.preDefLink;
                     } else {
-                        curIdRec  =  preDefHead;
+                        curIdRec  =  curRout.preDefHead;
                         while (hashTravPtr != curIdRec) {
                             workidr  =  curIdRec;
                             curIdRec  =  curIdRec->r2.preDefLink;
@@ -4077,19 +4089,18 @@ void exitScope(int a) {
                     error(errBadSymbol);
                 if (! hadParens)
                     error(42); /* errNoParamList */
-                scopeBound = (irptr)setup();
+                curRout.scopeBound = (irptr)setup();
                 makeFormals();
                 inSymbol();
-                savedSize  =  localSize;
-                savedCount  =  sizeCount;
+                saved  =  curRout;
                 programme(&l2int18z, curIdRec, true);
-                localSize  =  savedSize;
-                sizeCount  =  savedCount;
+                curRout  =  saved;
+                freshState();
                 /* The formals are above the mark now, so the hash buckets
                    have to be walked before the rollback releases them. */
                 exitScope(0);
                 exitScope(1);
-                myrollup((int)scopeBound);
+                myrollup((int)curRout.scopeBound);
                 goto L23301;
             }
             checkSymAndRead(SEMICOLON);
@@ -4101,8 +4112,8 @@ void exitScope(int a) {
                 if ((curProcNesting == 2 || externDecl) && ! staticDecl)
                     ir->flags  =  ir->flags | [20];
                 ir->r2.level  =  l2int18z;
-                ir->r2.preDefLink  =  preDefHead;
-                preDefHead  =  curIdRec;
+                ir->r2.preDefLink  =  curRout.preDefHead;
+                curRout.preDefHead  =  curIdRec;
             }
             /* Nothing to unhash: a formal is entered in the symbol table
                only by makeFormals, above the scope mark, and exitScope has
@@ -4116,11 +4127,11 @@ L23301:     ;
         }
     }
     markTypeSym();
-    if (CH == '\0' && bodyBlock) {
+    if (CH == '\0' && curRout.bodyBlock) {
         requiredSymErr(ENDSY);
         return;
     }
-    if (bodyBlock) {
+    if (curRout.bodyBlock) {
         if (! has(bodyStatSys | blockBegSys, SY) &&
             ! has([TYPESY,LSBSY,STRUCTSY,ENUMSY,STATICSY,ENDSY], SY))
             errAndSkip(84 /* errErrorInDeclarations */,
@@ -4129,10 +4140,10 @@ L23301:     ;
        ! has([TYPESY,LSBSY,STRUCTSY,ENUMSY,STATICSY], SY) &&
        ! has(blockBegSys, SY))
         errAndSkip(84 /* errErrorInDeclarations */, skipToSet);
-    } while (! ((bodyBlock && (has(bodyStatSys, SY) ||
+    } while (! ((curRout.bodyBlock && (has(bodyStatSys, SY) ||
                                has([TYPESY,LSBSY,STRUCTSY,ENUMSY,
                                     STATICSY,ENDSY], SY))) ||
-                (! bodyBlock && ((CH == '\0') || has(statBegSys, SY) ||
+                (! curRout.bodyBlock && ((CH == '\0') || has(statBegSys, SY) ||
                                  has([TYPESY,LSBSY,STRUCTSY,ENUMSY,
                                       STATICSY], SY)))));
     // Checked once per programme() call (guarded by curProcNesting==1, so
@@ -4157,28 +4168,28 @@ L23301:     ;
     /* What the file declared and never defined is external, but a static
        routine, or one nested in another, has nowhere else to come from. */
     undefSeen  =  false;
-    while (preDefHead != uProcPtr) {
-        if (! has(preDefHead->flags, 20)) {
+    while (curRout.preDefHead != uProcPtr) {
+        if (! has(curRout.preDefHead->flags, 20)) {
             if (! undefSeen)
                 error(85); /* errNotFullyDefinedVoids */
             undefSeen  =  true;
-            printTextWord(preDefHead->id);
+            printTextWord(curRout.preDefHead->id);
         }
-        preDefHead  =  preDefHead->r2.preDefLink;
+        curRout.preDefHead  =  curRout.preDefHead->r2.preDefLink;
     }
     if (undefSeen)
         putchar('\n');
     lookup2  =  lookupMode  =  lookUse;
     if (curProcNesting == 1)
-        localSize  =  moduleDataSize;
-    defineRoutine(bodyBlock);
+        curRout.localSize  =  moduleDataSize;
+    defineRoutine(curRout.bodyBlock);
     if ((curProcNesting > 1) && ! retSeen &&
-            (procName->typ != voidType)) {
+            (curRout.procName->typ != voidType)) {
         printf(" Above function must return a value\n");
         error(200);
     }
     l2bool8z  =  true;
-    while (numLabTop > labFence) {
+    while (numLabTop > curRout.labFence) {
         --numLabTop;
         if (! numLabs[numLabTop].defined) {
             printTextWord(numLabs[numLabTop].id);
@@ -4187,11 +4198,11 @@ L23301:     ;
         }
     }
     if (! l2bool8z) {
-        printTextWord(procName->id);
+        printTextWord(curRout.procName->id);
         putchar(' ');
         error(18); /* errLabelNotDefined */
     }
-    *retSizePtr  =  sizeCount;
+    *curRout.retSizePtr  =  curRout.sizeCount;
 } /* programme */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%

@@ -110,8 +110,8 @@ reaches it off r1; the others pay a `utc`, in some 400 places.
 | `lex` | 1,081 | 4,413 |
 | `out` | 1,129 | 4,025 |
 | `expr` | 1,598 | 5,025 |
-| `gen` | 2,518 | 4,664 |
-| `work` | 5,029 | 6,252 |
+| `gen` | 2,518 | 4,721 |
+| `work` | 5,043 | 6,292 |
 
 `gen`, the code generator, left `work` once its two routines nested in `programme`, `genFullExpr` and
 `formOperator`, could stand at file scope. They took the three of `programme`'s locals only they used;
@@ -319,8 +319,8 @@ of image.
 
 ## Does the compiler fit?
 
-`/usr/bin/ccom` is 20,808 words of 28,672, and its arena takes what is left: 6,784 words, of which
-compiling `work` needs 6,252, and that is the tightest thing about it. The two big files use the buffers
+`/usr/bin/ccom` is 21,010 words of 28,672, and its arena takes what is left: 6,592 words, of which
+compiling `work` needs 6,292, and that is the tightest thing about it. The two big files use the buffers
 stdio keeps for stdin and stdout (`lib/iobufs.c`), since nothing is left for malloc; a first version let
 it fail, and made a system call per character. A program of one's own starts with 6,733 of them free.
 Before the port I had estimated 28,297 in all, arena included.
@@ -339,7 +339,15 @@ the image as it was and cost 72 words there, six of them from level 4. Moving th
 is no cheaper once they use `programme`'s locals, 190 words of frame reached through the display.
 Reached through a pinned pointer instead, `P->x`, they cost code and, worse, trees, three nodes for
 one in every expression, and only 19 words of arena would have been left; made file-scope statics,
-they cost their storage in the image. So `gen` was split off first, to make the room.
+they cost their storage in the image. So `gen` was split off first, to make the room, and then
+`programme`'s variables became `work`'s statics and its 28 routines left it as they were (`tools/hoist.py`
+does the moving): 190 words of image, the frame that had been on the stack. `programme` recurses, once
+for each routine with a body, and what the nested call sets up afresh and the caller still needs is
+one struct, `curRout`, its frame and parameters among it, saved and put back by two assignments; what
+is always back at its start value when a routine is declared, `freshState()` sets again. The struct
+costs a tree node at each use and saves a local's record for each member, a gain of 23 words of arena
+over saving ten variables one by one. `work` has 300 words to spare; nested in it still are `statement`'s
+15 routines, `parseTypeRef`'s 4 and five more.
 
 **What a header costs** (`test/hdrcost.sh`). A routine declared takes 8 words of arena and each parameter
 3 more, `...` included, whatever its type: the parameter names stay in the signature. `<stdio.h>`, 58

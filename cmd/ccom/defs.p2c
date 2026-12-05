@@ -315,6 +315,16 @@ typedef struct {
     state st;
     int width, shift;
 } insnltyp;
+/* The routine being compiled: its frame and the high-water mark of it, what
+   programme was called with, and the state of its declarations. */
+typedef struct {
+    int localSize, sizeCount;
+    int *retSizePtr;
+    irptr procName;
+    int bodyBlock;
+    irptr retRec, preDefHead, typelist, scopeBound;
+    int labFence;
+} routState;
 //
 typedef union {
     struct { tptr abase;

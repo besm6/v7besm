@@ -993,10 +993,10 @@ sigptr curSig;
     tmpOff  =  -1;
     if (! isProc && typeSize(resTyp) > 1) {
         tmp = malloc(offsetof(identrec, szIdent));
-        tmpOff  =  localSize;
-        localSize += typeSize(resTyp);
-        if (sizeCount < localSize)
-            sizeCount  =  localSize;
+        tmpOff  =  curRout.localSize;
+        curRout.localSize += typeSize(resTyp);
+        if (curRout.sizeCount < curRout.localSize)
+            curRout.sizeCount  =  curRout.localSize;
         { register identrec *ir = tmp;
             ir->pck.p.offset  =  curFrameRegTemplate;
             ir->pck.p.cl  =  VARID;
@@ -2061,12 +2061,12 @@ int ownTarget;
                     if (insnCnt != 1) {
                         setAddrTo(l3int2z);
                         addToInsnList(KITA + l3int2z);
-                        addInsnAndOffset(curFrameRegTemplate, localSize);
+                        addInsnAndOffset(curFrameRegTemplate, curRout.localSize);
                         genOneOp();
-                        helpExpr->typ.p.psize  =  localSize + 1;
-                        ++localSize;
-                        if (sizeCount < localSize)
-                            sizeCount  =  localSize;
+                        helpExpr->typ.p.psize  =  curRout.localSize + 1;
+                        ++curRout.localSize;
+                        if (curRout.sizeCount < curRout.localSize)
+                            curRout.sizeCount  =  curRout.localSize;
                     } else if (l3int2z != 14) {
                         setAddrTo(l3int2z);
                         genOneOp();
