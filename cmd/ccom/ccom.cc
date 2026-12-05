@@ -3956,77 +3956,75 @@ void push()
     addToInsnList(macro + mcPUSH);
 }
 
-struct setAddrTo {
+static int64_t getOffset()
+{
+    return insnList->disp & 077777;
+} /* getOffset */
+
+void setAddrTo(int64_t reg)
+{
     Word symVal;
     int64_t addrMode, opCode, baseReg, symSeg,
         addrOff, regField;
 
-    void getOffset() {
-        symVal.ii = insnList->disp;
-        symVal.ii = symVal.ii & 077777;
-        addrOff = symVal.ii;
-    }; /* getOffset */
-
-    setAddrTo(int64_t reg) {
-        addrMode = insnList->addrmd;
-        opCode = InsnTemp[VTM];
-        regField = indexreg[reg];
-        baseReg = insnList->payload.ii;
-        insnList->regsused = insnList->regsused | Bits(reg);
-        if (insnList->ilm == ilCONST) {
-            curVal = insnList->payload;
-            if (typeSize(insnList->typ) == 1)
-                {
-                int64_t where = openPool();
-                toPool(curVal.ii);
-                backToText();
-                curVal.ii = where;
-            }
-            addrOff = curVal.ii;
-            symSeg = 074001;
-            goto L4654;
-        } else if (addrMode == 18) {
-L4650:      getOffset();
-            if (baseReg == indexreg[1]) {
-                symSeg = 074003;
-L4654:
-                symVal.ii = macro * symSeg + addrOff;
-                addrOff = allocSymtab(symVal.ii & 0777777777777L);
-                addToInsnList(regField + opCode + addrOff);
-            } else if (baseReg) {
-                addInsnAndOffset(baseReg + InsnTemp[UTC], addrOff);
-                addToInsnList(regField + opCode);
-            } else {
-                addInsnAndOffset(regField + opCode, addrOff);
-            }
-        } else if (addrMode == 17) {
-            getOffset();
-            baseReg = insnList->disp;
-            symSeg = insnList->tail->code - InsnTemp[UTC];
-            if (baseReg) {
-                symVal.ii = macro * symSeg + baseReg;
-                symSeg = allocSymtab(symVal.ii & 0777777777777L);
-            }
-            insnList->tail->code = regField + symSeg + opCode;
-        } else if (addrMode == 16) {
-            getOffset();
-            if (baseReg)
-                addToInsnList(baseReg + InsnTemp[UTC]);
-            addInsnAndOffset(regField + opCode, addrOff);
-        } else if (addrMode == 15) {
-            addToInsnList(InsnTemp[ATI] + reg);
-            opCode = InsnTemp[UTM];
-            goto L4650;
-        } else {
-            addToInsnList(indexreg[addrMode] + InsnTemp[UTC]);
-            goto L4650;
+    addrMode = insnList->addrmd;
+    opCode = InsnTemp[VTM];
+    regField = indexreg[reg];
+    baseReg = insnList->payload.ii;
+    insnList->regsused = insnList->regsused | Bits(reg);
+    if (insnList->ilm == ilCONST) {
+        curVal = insnList->payload;
+        if (typeSize(insnList->typ) == 1)
+            {
+            int64_t where = openPool();
+            toPool(curVal.ii);
+            backToText();
+            curVal.ii = where;
         }
-        insnList->ilm = ilLVAL;
-        insnList->addrmd = reg;
-        insnList->disp = 0;
-        insnList->payload.ii = 0;
-    } /* setAddrTo */
-};
+        addrOff = curVal.ii;
+        symSeg = 074001;
+        goto L4654;
+    } else if (addrMode == 18) {
+L4650:      addrOff = getOffset();
+        if (baseReg == indexreg[1]) {
+            symSeg = 074003;
+L4654:
+            symVal.ii = macro * symSeg + addrOff;
+            addrOff = allocSymtab(symVal.ii & 0777777777777L);
+            addToInsnList(regField + opCode + addrOff);
+        } else if (baseReg) {
+            addInsnAndOffset(baseReg + InsnTemp[UTC], addrOff);
+            addToInsnList(regField + opCode);
+        } else {
+            addInsnAndOffset(regField + opCode, addrOff);
+        }
+    } else if (addrMode == 17) {
+        addrOff = getOffset();
+        baseReg = insnList->disp;
+        symSeg = insnList->tail->code - InsnTemp[UTC];
+        if (baseReg) {
+            symVal.ii = macro * symSeg + baseReg;
+            symSeg = allocSymtab(symVal.ii & 0777777777777L);
+        }
+        insnList->tail->code = regField + symSeg + opCode;
+    } else if (addrMode == 16) {
+        addrOff = getOffset();
+        if (baseReg)
+            addToInsnList(baseReg + InsnTemp[UTC]);
+        addInsnAndOffset(regField + opCode, addrOff);
+    } else if (addrMode == 15) {
+        addToInsnList(InsnTemp[ATI] + reg);
+        opCode = InsnTemp[UTM];
+        goto L4650;
+    } else {
+        addToInsnList(indexreg[addrMode] + InsnTemp[UTC]);
+        goto L4650;
+    }
+    insnList->ilm = ilLVAL;
+    insnList->addrmd = reg;
+    insnList->disp = 0;
+    insnList->payload.ii = 0;
+} /* setAddrTo */
 
 void prepStore()
 {
@@ -4228,318 +4226,308 @@ void prepBoolArg(ExprPtr e)
 
 void dumpEnumNames(TPtr enumTyp);
 
-struct genFullExpr {
-    static std::vector<genFullExpr*> super;
-    genFullExpr(ExprPtr exprToGen_);
-    ~genFullExpr() { super.pop_back(); }
+void genFullExpr(ExprPtr exprToGen);
 
-    ExprPtr & exprToGen;
-    bool arg1Const, arg2Const;
-    InsnList * otherIns;
-    Word arg1Val, arg2Val;
-    Operator curOP;
-    int64_t work;
-    /* What genRecip answered about the constant divisor: read by genConstDiv,
-       and by opfMOD to tell a power of two from anything else. */
-    int64_t recip;
+static void genHelper(InsnList * otherIns)
+{
+    InsnList * &saved = programme::super.back()->saved;
+    push();
+    saved = insnList;
+    insnList = otherIns;
+    prepLoad();
+    addToInsnList(getHelperProc(programme::super.back()->nextInsn));
+    insnList->regsused = insnList->regsused | saved->regsused | BitRange(11,14);
+    saved->tail->next = insnList->head;
+    insnList->head = saved->head;
+} /* genHelper */
 
-    void genHelper() {
-        InsnList * &saved = programme::super.back()->saved;
-        push();
-        saved = insnList;
-        insnList = otherIns;
-        prepLoad();
-        addToInsnList(getHelperProc(programme::super.back()->nextInsn));
-        insnList->regsused = insnList->regsused | saved->regsused | BitRange(11,14);
-        saved->tail->next = insnList->head;
-        insnList->head = saved->head;
-    }; /* genHelper */
+static void prepMultiWord(InsnList * otherIns)
+{
+    bool uses12;
+    InsnList * first;
 
-    void prepMultiWord() {
-        bool uses12;
-        InsnList * first;
+    uses12 = has(otherIns->regsused, 12);
+    setAddrTo(12);
+    if (uses12) {
+        addToInsnList(KITA+12);
+        addToInsnList(macro + mcPUSH);
+    }
+    first = insnList;
+    insnList = otherIns;
+    setAddrTo(14);
+    if (uses12) {
+        addToInsnList(macro + mcPOP);
+        addToInsnList(KATI+12);
+    }
+    first->regsused = insnList->regsused | first->regsused;
+    first->tail->next = insnList->head;
+    first->tail = insnList->tail;
+    insnList = first;
+} /* prepMultiWord */
 
-        uses12 = has(otherIns->regsused, 12);
-        setAddrTo(12);
-        if (uses12) {
-            addToInsnList(KITA+12);
-            addToInsnList(macro + mcPUSH);
-        }
-        first = insnList;
-        insnList = otherIns;
-        setAddrTo(14);
-        if (uses12) {
-            addToInsnList(macro + mcPOP);
-            addToInsnList(KATI+12);
-        }
-        first->regsused = insnList->regsused | first->regsused;
-        first->tail->next = insnList->head;
-        first->tail = insnList->tail;
-        insnList = first;
-    }; /* prepMultiWord */
+static void tryFlip(bool commutes, InsnList * otherIns)
+{
+    int64_t how;
+    InsnList * rhsList;
+    InsnList * &saved = programme::super.back()->saved;
+    int64_t &nextInsn = programme::super.back()->nextInsn;
 
-    void tryFlip(bool commutes) {
-        int64_t how;
-        InsnList * rhsList;
-        InsnList * &saved = programme::super.back()->saved;
-        int64_t &nextInsn = programme::super.back()->nextInsn;
-
-        if (not has(otherIns->regsused, 0)) {
-            how = 0;
-        } else if (not has(insnList->regsused, 0)) {
-            how = commutes + 1;
-        } else {
-            how = 3;
-        }
-        switch (how) {
-        case 0: {
+    if (not has(otherIns->regsused, 0)) {
+        how = 0;
+    } else if (not has(insnList->regsused, 0)) {
+        how = commutes + 1;
+    } else {
+        how = 3;
+    }
+    switch (how) {
+    case 0: {
 L100:     prepLoad();
-          saved = insnList;
-          insnList = otherIns;
-          curInsnTemplate = nextInsn;
-          prepLoad();
-          curInsnTemplate = InsnTemp[XTA];
-        } break;
-        case 1:
-            if (nextInsn == InsnTemp[SUB]) {
-                nextInsn = InsnTemp[RSUB];
-                goto L22;
-            } else
-                goto L33;
-            break;
-        case 2: {
+      saved = insnList;
+      insnList = otherIns;
+      curInsnTemplate = nextInsn;
+      prepLoad();
+      curInsnTemplate = InsnTemp[XTA];
+    } break;
+    case 1:
+        if (nextInsn == InsnTemp[SUB]) {
+            nextInsn = InsnTemp[RSUB];
+            goto L22;
+        } else
+            goto L33;
+        break;
+    case 2: {
 L22:        saved = insnList;
-            insnList = otherIns;
-            otherIns = saved;
-            goto L100;
-        } break;
-        case 3: {
+        insnList = otherIns;
+        otherIns = saved;
+        goto L100;
+    } break;
+    case 3: {
 L33:        prepLoad();
-            addToInsnList(indexreg[15] + nextInsn);
-            rhsList = insnList;
-            insnList = otherIns;
-            push();
-              saved = insnList;
-              insnList = rhsList;
-        } break;
-        }; /* case */
-        insnList->tail->mode = 0;
-        saved->tail->next = insnList->head;
-        insnList->head = saved->head;
-        insnList->regsused = insnList->regsused | Bits(0L);
-    }; /* tryFlip */
+        addToInsnList(indexreg[15] + nextInsn);
+        rhsList = insnList;
+        insnList = otherIns;
+        push();
+          saved = insnList;
+          insnList = rhsList;
+    } break;
+    }; /* case */
+    insnList->tail->mode = 0;
+    saved->tail->next = insnList->head;
+    insnList->head = saved->head;
+    insnList->regsused = insnList->regsused | Bits(0L);
+} /* tryFlip */
 
-    void genBoolAnd() {
-        /* A one-constant pair still takes the ordinary chain path. OROP has
-           already negated both lists before calling here, and a constant
-           right operand must not discard the left operand's side effects.
-           The chain also normalizes a surviving nonzero operand to Boolean 1.
-           Two constants fold in mkExprFold. */
-        bool lhsNeg, rhsNeg, oldFVal;
-        int64_t lhsLab, rhsLab, joinLab;
-        InsnList * lhsList;
-        Word allRegs;
+static void genBoolAnd(ExprPtr exprToGen, InsnList * otherIns)
+{
+    /* A one-constant pair still takes the ordinary chain path. OROP has
+       already negated both lists before calling here, and a constant
+       right operand must not discard the left operand's side effects.
+       The chain also normalizes a surviving nonzero operand to Boolean 1.
+       Two constants fold in mkExprFold. */
+    bool lhsNeg, rhsNeg, oldFVal;
+    int64_t lhsLab, rhsLab, joinLab;
+    InsnList * lhsList;
+    Word allRegs;
 
-        lhsNeg = has(insnList->regsused, 16);
-        rhsNeg = has(otherIns->regsused, 16);
-        joinLab = condLabCnt;
-        condLabCnt = condLabCnt + 1;
-        oldFVal = forValue;
-        forValue = false;
-        if (insnList->ilm == ilCOND) {
-            lhsLab = insnList->payload.ii;
-        } else {
-            lhsLab = 0;
-            prepBoolArg(exprToGen->expr1);
-        }
-        if (otherIns->ilm == ilCOND)
-            rhsLab = otherIns->payload.ii;
-        else
-            rhsLab = 0;
-        allRegs.ii = insnList->regsused | otherIns->regsused;
-        lhsList = insnList;
+    lhsNeg = has(insnList->regsused, 16);
+    rhsNeg = has(otherIns->regsused, 16);
+    joinLab = condLabCnt;
+    condLabCnt = condLabCnt + 1;
+    oldFVal = forValue;
+    forValue = false;
+    if (insnList->ilm == ilCOND) {
+        lhsLab = insnList->payload.ii;
+    } else {
+        lhsLab = 0;
+        prepBoolArg(exprToGen->expr1);
+    }
+    if (otherIns->ilm == ilCOND)
+        rhsLab = otherIns->payload.ii;
+    else
+        rhsLab = 0;
+    allRegs.ii = insnList->regsused | otherIns->regsused;
+    lhsList = insnList;
+    if (rhsLab == 0) {
+        insnList = otherIns;
+        prepBoolArg(exprToGen->expr2);
+        otherIns = insnList;
+        insnList = lhsList;
+    }
+    if (lhsLab == 0) {
         if (rhsLab == 0) {
+            addInsnAndOffset(macro + lhsNeg, joinLab);
+            lhsList = insnList;
             insnList = otherIns;
-            prepBoolArg(exprToGen->expr2);
-            otherIns = insnList;
-            insnList = lhsList;
-        }
-        if (lhsLab == 0) {
-            if (rhsLab == 0) {
+            addInsnAndOffset(macro + rhsNeg, joinLab);
+        } else {
+            if (rhsNeg) {
                 addInsnAndOffset(macro + lhsNeg, joinLab);
+                lhsList = insnList;
+                insnList = otherIns;
+                addInsnAndOffset(macro + mcJUMP,
+                                 010000 * joinLab + rhsLab);
+            } else {
+                addInsnAndOffset(macro + lhsNeg, rhsLab);
+                joinLab = rhsLab;
+                lhsList = insnList;
+                insnList = otherIns;
+            }
+        }
+    } else {
+        if (rhsLab == 0) {
+            if (lhsNeg) {
+                addInsnAndOffset(macro + mcJUMP,
+                                 010000 * joinLab + lhsLab);
                 lhsList = insnList;
                 insnList = otherIns;
                 addInsnAndOffset(macro + rhsNeg, joinLab);
             } else {
+                lhsList = insnList;
+                insnList = otherIns;
+                addInsnAndOffset(macro + rhsNeg, lhsLab);
+                joinLab = lhsLab;
+            }
+        } else {
+            if (lhsNeg) {
                 if (rhsNeg) {
-                    addInsnAndOffset(macro + lhsNeg, joinLab);
+                    addInsnAndOffset(macro + mcJUMP,
+                                     010000 * joinLab + lhsLab);
                     lhsList = insnList;
                     insnList = otherIns;
                     addInsnAndOffset(macro + mcJUMP,
                                      010000 * joinLab + rhsLab);
                 } else {
-                    addInsnAndOffset(macro + lhsNeg, rhsLab);
-                    joinLab = rhsLab;
-                    lhsList = insnList;
-                    insnList = otherIns;
-                }
-            }
-        } else {
-            if (rhsLab == 0) {
-                if (lhsNeg) {
                     addInsnAndOffset(macro + mcJUMP,
-                                     010000 * joinLab + lhsLab);
+                                     010000 * rhsLab + lhsLab);
                     lhsList = insnList;
                     insnList = otherIns;
-                    addInsnAndOffset(macro + rhsNeg, joinLab);
-                } else {
-                    lhsList = insnList;
-                    insnList = otherIns;
-                    addInsnAndOffset(macro + rhsNeg, lhsLab);
-                    joinLab = lhsLab;
+                    joinLab = rhsLab;
                 }
             } else {
-                if (lhsNeg) {
-                    if (rhsNeg) {
-                        addInsnAndOffset(macro + mcJUMP,
-                                         010000 * joinLab + lhsLab);
-                        lhsList = insnList;
-                        insnList = otherIns;
-                        addInsnAndOffset(macro + mcJUMP,
-                                         010000 * joinLab + rhsLab);
-                    } else {
-                        addInsnAndOffset(macro + mcJUMP,
-                                         010000 * rhsLab + lhsLab);
-                        lhsList = insnList;
-                        insnList = otherIns;
-                        joinLab = rhsLab;
-                    }
-                } else {
-                    lhsList = insnList;
-                    insnList = otherIns;
-                    joinLab = lhsLab;
-                    if (rhsNeg)
-                        addInsnAndOffset(macro + mcJUMP,
-                                         010000 * lhsLab + rhsLab);
-                    else
-                        addInsnAndOffset(macro + 3,
-                                         010000 * lhsLab + rhsLab);
-                }
+                lhsList = insnList;
+                insnList = otherIns;
+                joinLab = lhsLab;
+                if (rhsNeg)
+                    addInsnAndOffset(macro + mcJUMP,
+                                     010000 * lhsLab + rhsLab);
+                else
+                    addInsnAndOffset(macro + 3,
+                                     010000 * lhsLab + rhsLab);
             }
         }
-        insnList->regsused = allRegs.ii & ~ Bits(16);
-        lhsList->tail->next = insnList->head;
-        insnList->head = lhsList->head;
-        insnList->ilm = ilCOND;
-        insnList->payload.ii = joinLab;
-        forValue = oldFVal;
-    } /* genBoolAnd */
+    }
+    insnList->regsused = allRegs.ii & ~ Bits(16);
+    lhsList->tail->next = insnList->head;
+    insnList->head = lhsList->head;
+    insnList->ilm = ilCOND;
+    insnList->payload.ii = joinLab;
+    forValue = oldFVal;
+} /* genBoolAnd */
 
 
-    /* Ternary conditional CONDOP{cond, ALTERN{then, else}}: build one deferred
-       ilRVAL chain (cond; UZA/U1A elseLab; then; UJ endLab; elseLab: else;
-       endLab:) using the macro forward-jump/label machinery. */
-    void genCondOp() {
-        ExprPtr altExpr;
-        int64_t elseLab, endLab;
-        InsnList * condChain, * thenChain;
+/* Ternary conditional CONDOP{cond, ALTERN{then, else}}: build one deferred
+   ilRVAL chain (cond; UZA/U1A elseLab; then; UJ endLab; elseLab: else;
+   endLab:) using the macro forward-jump/label machinery. */
+static void genCondOp(ExprPtr exprToGen)
+{
+    ExprPtr altExpr;
+    int64_t elseLab, endLab;
+    InsnList * condChain, * thenChain;
 
-        altExpr = exprToGen->expr2;
-        elseLab = condLabCnt;
-        condLabCnt = condLabCnt + 1;
-        endLab = condLabCnt;
-        condLabCnt = condLabCnt + 1;
-        forValue = false;
-        curExpr = exprToGen->expr1;
-        (void) genFullExpr(curExpr);
-        if (insnList->ilm == ilCOND and insnList->payload.ii) {
-            if (has(insnList->regsused, 16))
-                /* Set: an OR, which genBoolAnd built by De Morgan and
-                   negateCond flipped, so the embedded jumps fire on TRUE.
-                   Send the fall-through to elseLab and define payload here,
-                   where the then-branch starts. */
-                addInsnAndOffset(macro + 2,
-                                 elseLab * 010000 + insnList->payload.ii);
-            else
-                /* Clear: an AND, whose short-circuit jumps already fire on
-                   FALSE, which is where elseLab wants them. */
-                elseLab = insnList->payload.ii;
-        } else {
-            prepBoolArg(exprToGen->expr1);
-            if (has(insnList->regsused, 16))
-                addInsnAndOffset(macro + 1, elseLab);
-            else
-                addInsnAndOffset(macro + 0, elseLab);
+    altExpr = exprToGen->expr2;
+    elseLab = condLabCnt;
+    condLabCnt = condLabCnt + 1;
+    endLab = condLabCnt;
+    condLabCnt = condLabCnt + 1;
+    forValue = false;
+    curExpr = exprToGen->expr1;
+    (void) genFullExpr(curExpr);
+    if (insnList->ilm == ilCOND and insnList->payload.ii) {
+        if (has(insnList->regsused, 16))
+            /* Set: an OR, which genBoolAnd built by De Morgan and
+               negateCond flipped, so the embedded jumps fire on TRUE.
+               Send the fall-through to elseLab and define payload here,
+               where the then-branch starts. */
+            addInsnAndOffset(macro + 2,
+                             elseLab * 010000 + insnList->payload.ii);
+        else
+            /* Clear: an AND, whose short-circuit jumps already fire on
+               FALSE, which is where elseLab wants them. */
+            elseLab = insnList->payload.ii;
+    } else {
+        prepBoolArg(exprToGen->expr1);
+        if (has(insnList->regsused, 16))
+            addInsnAndOffset(macro + 1, elseLab);
+        else
+            addInsnAndOffset(macro + 0, elseLab);
+    }
+    forValue = true;
+    condChain = insnList;
+    curExpr = altExpr->expr1;
+    (void) genFullExpr(curExpr);
+    prepLoad();
+    addInsnAndOffset(macro + 2, endLab * 010000 + elseLab);
+    thenChain = insnList;
+    curExpr = altExpr->expr2;
+    (void) genFullExpr(curExpr);
+    prepLoad();
+    addInsnAndOffset(macro + 21, endLab);
+    condChain->tail->next = thenChain->head;
+    condChain->tail = thenChain->tail;
+    condChain->tail->next = insnList->head;
+    condChain->tail = insnList->tail;
+    // Bit 16 is not a register: it is the condition-polarity flag, and
+    // each sub-chain's own is spent by the time it is folded in -- the
+    // condition's by the UZA/U1A selected above, an arm's by the prepLoad
+    // that materialized its value.  Carrying one into the composite would
+    // tell the consumer that this ilRVAL is a negated condition, and
+    // prepLoad or formOperator(BRANCH) would invert the ternary's value.
+    // genBoolAnd and genComparison mask it off here for the same reason.
+    condChain->regsused = (condChain->regsused | thenChain->regsused
+                          | insnList->regsused | Bits(0)) & ~ Bits(16);
+    insnList = condChain;
+    insnList->typ = exprToGen->vt.typ;
+    insnList->ilm = ilRVAL;
+    insnList->st = stWORD;
+} /* genCondOp */
+
+/* RMWASSIGN(lhs, inner-op(rhs, NIL)): read-modify-write assignment; walk
+   the lvalue once, push its address twice, then generate
+   ASSIGNOP(stklval, op(stklval, rhs)) via the STKLVAL sentinel. */
+static void genRMWAssign(ExprPtr exprToGen)
+{
+    ExprPtr innerNode, rhsExpr, lhsExpr, rmwLhs;
+    ExprPtr synthOp, synthAsn;
+    Operator innerOp;
+    bool &rhsMode = programme::super.back()->rhsMode;
+
+    lhsExpr = exprToGen->expr1;
+    innerNode = exprToGen->expr2;
+    innerOp = innerNode->op;
+    rhsExpr = innerNode->expr1;
+    if (not isCheapLval(lhsExpr)) {
+        rhsMode = false;
+        (void) genFullExpr(lhsExpr);
+        rhsMode = true;
+        if (insnList->st != stWORD) {
+            error(errVarTooComplex);
+            return;
         }
-        forValue = true;
-        condChain = insnList;
-        curExpr = altExpr->expr1;
-        (void) genFullExpr(curExpr);
-        prepLoad();
-        addInsnAndOffset(macro + 2, endLab * 010000 + elseLab);
-        thenChain = insnList;
-        curExpr = altExpr->expr2;
-        (void) genFullExpr(curExpr);
-        prepLoad();
-        addInsnAndOffset(macro + 21, endLab);
-        condChain->tail->next = thenChain->head;
-        condChain->tail = thenChain->tail;
-        condChain->tail->next = insnList->head;
-        condChain->tail = insnList->tail;
-        // Bit 16 is not a register: it is the condition-polarity flag, and
-        // each sub-chain's own is spent by the time it is folded in -- the
-        // condition's by the UZA/U1A selected above, an arm's by the prepLoad
-        // that materialized its value.  Carrying one into the composite would
-        // tell the consumer that this ilRVAL is a negated condition, and
-        // prepLoad or formOperator(BRANCH) would invert the ternary's value.
-        // genBoolAnd and genComparison mask it off here for the same reason.
-        condChain->regsused = (condChain->regsused | thenChain->regsused
-                              | insnList->regsused | Bits(0)) & ~ Bits(16);
-        insnList = condChain;
-        insnList->typ = exprToGen->vt.typ;
-        insnList->ilm = ilRVAL;
-        insnList->st = stWORD;
-    } /* genCondOp */
-
-    /* RMWASSIGN(lhs, inner-op(rhs, NIL)): read-modify-write assignment; walk
-       the lvalue once, push its address twice, then generate
-       ASSIGNOP(stklval, op(stklval, rhs)) via the STKLVAL sentinel. */
-    void genRMWAssign() {
-        ExprPtr innerNode, rhsExpr, lhsExpr, rmwLhs;
-        ExprPtr synthOp, synthAsn;
-        Operator innerOp;
-        bool &rhsMode = programme::super.back()->rhsMode;
-
-        lhsExpr = exprToGen->expr1;
-        innerNode = exprToGen->expr2;
-        innerOp = innerNode->op;
-        rhsExpr = innerNode->expr1;
-        if (not isCheapLval(lhsExpr)) {
-            rhsMode = false;
-            (void) genFullExpr(lhsExpr);
-            rhsMode = true;
-            if (insnList->st != stWORD) {
-                error(errVarTooComplex);
-                return;
-            }
-            setAddrTo(14);
-            addToInsnList(KITA + 14);
-            addToInsnList(macro + mcPUSH);
-            addToInsnList(KITA + 14);
-            addToInsnList(macro + mcPUSH);
-            genOneOp();
-            insnList = NULL;
-            rmwLhs = mkExpr(STKLVAL, lhsExpr->vt.typ, NULL, NULL);
-        } else {
-            rmwLhs = lhsExpr;
-        }
-        synthOp = mkExpr(innerOp, innerNode->vt.typ, rmwLhs, rhsExpr);
-        synthAsn = mkExpr(ASSIGNOP, exprToGen->vt.typ, rmwLhs, synthOp);
-        (void) genFullExpr(synthAsn);
-    } /* genRMWAssign */
-
-};
-std::vector<genFullExpr*> genFullExpr::super;
+        setAddrTo(14);
+        addToInsnList(KITA + 14);
+        addToInsnList(macro + mcPUSH);
+        addToInsnList(KITA + 14);
+        addToInsnList(macro + mcPUSH);
+        genOneOp();
+        insnList = NULL;
+        rmwLhs = mkExpr(STKLVAL, lhsExpr->vt.typ, NULL, NULL);
+    } else {
+        rmwLhs = lhsExpr;
+    }
+    synthOp = mkExpr(innerOp, innerNode->vt.typ, rmwLhs, rhsExpr);
+    synthAsn = mkExpr(ASSIGNOP, exprToGen->vt.typ, rmwLhs, synthOp);
+    (void) genFullExpr(synthAsn);
+} /* genRMWAssign */
 
 /* Peel constant terms from a dynamic array index.  Pointer subscripts do not
    reach this helper: they are lowered to pointer arithmetic and DEREF before
@@ -4566,7 +4554,7 @@ ExprPtr stripIdx(ExprPtr idx, int64_t &offset)
     return idx;
 } /* stripIdx */
 
-void genGetElt()
+static void genGetElt(ExprPtr exprToGen)
 {
     int64_t idxReg, dimCnt, curDim, eltIdx, perWord, eltShift,
         lowBound, eltSize;
@@ -4579,7 +4567,6 @@ void genGetElt()
     ExprPtr arrExpr, idxExpr, baseExpr;
     InsnListPtr getEltInsns[10];
     int64_t idxOffsets[10];
-    ExprPtr & exprToGen = genFullExpr::super.back()->exprToGen;
     InsnList * &saved = programme::super.back()->saved;
 
     dimCnt = 0;
@@ -4774,22 +4761,6 @@ void genGetElt()
     *insnList = insnCopy;
 } /* genGetElt */
 
-struct genEntry {
-    genEntry();
-
-    ExprPtr args, actual, calleeExp;
-    IdentRecPtr callee;
-    // needPush says the accumulator holds a value that has to be pushed
-    // before another is loaded over it -- which is the same thing as "this is
-    // not the first argument", and after the list the same thing again as
-    // "argument 1 is on the stack" for the indirect call's tail macro.
-    bool isProc, needPush, isIndir;
-    int64_t calleeFl, nWords, tailMacro, slot;
-    InsnListPtr prevList;
-    TPtr routTyp, resTyp;
-    SigPtr curSig;
-};
-
 int64_t allocGlobalObject(IdentRecPtr arg)
 {
     if (arg->r1.pos == 0) {
@@ -4804,8 +4775,19 @@ int64_t allocGlobalObject(IdentRecPtr arg)
     return arg->r1.pos;
 }
 
-genEntry::genEntry()
+static void genEntry(ExprPtr exprToGen)
 {
+    ExprPtr args, actual, calleeExp = NULL;
+    IdentRecPtr callee = NULL;
+    // needPush says the accumulator holds a value that has to be pushed
+    // before another is loaded over it -- which is the same thing as "this is
+    // not the first argument", and after the list the same thing again as
+    // "argument 1 is on the stack" for the indirect call's tail macro.
+    bool isProc, needPush, isIndir;
+    int64_t calleeFl, nWords, tailMacro, slot;
+    InsnListPtr prevList;
+    TPtr routTyp, resTyp;
+    SigPtr curSig;
     // A struct argument at least this wide is streamed onto the stack by
     // C/LNGPAR instead of by one load per word.  The call is three
     // instructions, or four where the struct is the first argument and has to
@@ -4813,7 +4795,6 @@ genEntry::genEntry()
     // shorter.  The width is where size turns, not speed: C/LNGPAR runs about
     // three instructions per word against the unrolled one.
     const int64_t loopArgSz = 4;
-    ExprPtr & exprToGen = genFullExpr::super.back()->exprToGen;
     bool isVarArg;
     args = exprToGen->expr1;
     isIndir = exprToGen->op == INDCALL;
@@ -5027,9 +5008,8 @@ genEntry::genEntry()
     /* 7237 */
 } /* genEntry */
 
-void startInsnList()
+static void startInsnList(ExprPtr exprToGen)
 {
-    ExprPtr & exprToGen = genFullExpr::super.back()->exprToGen;
     insnList = new InsnList;
     insnList->tail = NULL;
     insnList->head = NULL;
@@ -5041,12 +5021,11 @@ void startInsnList()
     insnList->st = stWORD;
 }
 
-void genCopy()
+static void genCopy(InsnList * otherIns)
 {
     int64_t size;
     InsnList * lhsIns, * rhsIns;
-    int64_t &work = genFullExpr::super.back()->work;
-    InsnList * &otherIns = genFullExpr::super.back()->otherIns;
+    int64_t work;
 
     size = typeSize(insnList->typ);
     if (size == 1) {
@@ -5070,7 +5049,7 @@ void genCopy()
         rhsIns->ilm = ilRVAL;
         insnList = rhsIns;
     } else {
-        genFullExpr::super.back()->prepMultiWord();
+        prepMultiWord(otherIns);
         genOneOp();
         size = size - 1;
         formAndAlign(KVTM+I13 + getValueOrAllocSymtab(-size));
@@ -5082,7 +5061,7 @@ void genCopy()
     }
 }
 
-void genComparison()
+static void genComparison(Operator curOP, InsnList * otherIns)
 {
     bool negate;
     int64_t mode, size;
@@ -5092,9 +5071,8 @@ void genComparison()
        negate. */
     int64_t cmpIdx;
     Kind curVarKind;
-    Operator &curOP = genFullExpr::super.back()->curOP;
     int64_t &nextInsn = programme::super.back()->nextInsn;
-    int64_t &work = genFullExpr::super.back()->work;
+    int64_t work;
     TPtr &specType = programme::super.back()->specType;
 
     cmpIdx = curOP - NEOP;
@@ -5112,7 +5090,7 @@ void genComparison()
         work = 4;
     }
     if (size != 1) {
-        genFullExpr::super.back()->prepMultiWord();
+        prepMultiWord(otherIns);
         addInsnAndOffset(KVTM+I11, 1 - size);
         work = cmpIdx == 4 ? 26 : 23 + (cmpIdx >> 1);
         addToInsnList(getHelperProc(work)); /* P/EQ */
@@ -5120,14 +5098,14 @@ void genComparison()
         negate = not negate;
     } else if (cmpIdx == 0) {
         nextInsn = InsnTemp[AEX];
-        genFullExpr::super.back()->tryFlip(true);
+        tryFlip(true, otherIns);
 L7504:
         insnList->ilm = ilCOND;
         insnList->payload.ii = 0;
     } else { /* 7510 */
         if (isFatPtr(specType)) {
             nextInsn = 45;                          /* c$cmp */
-            genFullExpr::super.back()->genHelper();
+            genHelper(otherIns);
             insnList->tail->mode = 1;
             /* for the omega of a sign test */
             addToInsnList(KSUB);
@@ -5139,7 +5117,7 @@ L7504:
             mode = 3;
 L7514:
             nextInsn = InsnTemp[SUB];
-            genFullExpr::super.back()->tryFlip(false);
+            tryFlip(false, otherIns);
             insnList->tail->mode = mode;
             if (mode == 3) {
                 addToInsnList(KNTR+023);
@@ -5155,7 +5133,7 @@ L7514:
             nextInsn = InsnTemp[ARX];
             prepLoad();
             addToInsnList(KAEX+ALLONES);
-            genFullExpr::super.back()->tryFlip(true);
+            tryFlip(true, otherIns);
             goto L7504;
         } break;
         }; /* case */
@@ -5172,9 +5150,16 @@ struct Level {
     operator bool() const { return cnt == 1; }
 };
 
-genFullExpr::genFullExpr(ExprPtr exprToGen_)
-    : exprToGen(exprToGen_)
+void genFullExpr(ExprPtr exprToGen)
 {
+    bool arg1Const, arg2Const;
+    InsnList * otherIns;
+    Word arg1Val, arg2Val;
+    Operator curOP;
+    int64_t work;
+    /* What genRecip answered about the constant divisor: read by genConstDiv,
+       and by opfMOD to tell a power of two from anything else. */
+    int64_t recip;
     /* The instruction each standard function lowers to, read once, below.
        Positional in fn* order: ABS, SIZEOF, OFFSETOF, MALLOC, CARD, MINEL,
        ABSI, the two compile-time ones never reaching it. */
@@ -5229,7 +5214,6 @@ genFullExpr::genFullExpr(ExprPtr exprToGen_)
     static int level;
     Level l(level);
 
-    super.push_back(this);
 
     if (exprToGen == NULL)
         return;
@@ -5242,11 +5226,11 @@ L7567:
     }
     curOP = exprToGen->op;
     if (curOP == CONDOP) {
-        genCondOp();
+        genCondOp(exprToGen);
         return;
     }
     if (curOP == RMWASSIGN) {
-        genRMWAssign();
+        genRMWAssign(exprToGen);
         return;
     }
     if (curOP == COMMAOP) {
@@ -5296,7 +5280,7 @@ L7567:
             arg2Const = false;
         if (has((Bits(NEOP) | Bits(EQOP) | Bits(LTOP) | Bits(GEOP) |
              Bits(GTOP) | Bits(LEOP)), curOP)) {
-            genComparison();
+            genComparison(curOP, otherIns);
         } else { /* 7625: a foldable op with two constant operands is already
                     folded to GETENUM at construction (mkExprFold), so only the
                     non-constant codegen path remains here. */
@@ -5314,24 +5298,24 @@ L7567:
                             insnList->regsused = insnList->regsused | Bits(13);
                         } else {
                             nextInsn = 39;                /* b$padd */
-                            genHelper();
+                            genHelper(otherIns);
                         }
                         break;
                     }
                     if (curOP == INTMINUS and
                         isCharPtr(exprToGen->expr1->vt.typ)) {
                         nextInsn = 40;                    /* b$pdiff */
-                        genHelper();
+                        genHelper(otherIns);
                         break;
                     }
                     tryFlip(has((Bits(MUL,PLUSOP,SETOR,SETAND) |
-                             Bits(INTPLUS,IMULOP)), curOP));
+                             Bits(INTPLUS,IMULOP)), curOP), otherIns);
                     break;
                 case opfHELP:
-                    genHelper();
+                    genHelper(otherIns);
                     break;
                 case opfASSN:
-                    genCopy();
+                    genCopy(otherIns);
                     if (insnList == NULL)
                         return;
                     insnList->typ = exprToGen->vt.typ;
@@ -5340,7 +5324,7 @@ L7567:
                     insnList->st = stWORD;
                     return;
                 case opfAND:
-                    genBoolAnd();
+                    genBoolAnd(exprToGen, otherIns);
                     return;
                 case opfOR:
                     negateCond();
@@ -5349,7 +5333,7 @@ L7567:
                     negateCond();
                     otherIns = insnList;
                     insnList = saved;
-                    genBoolAnd();
+                    genBoolAnd(exprToGen, otherIns);
                     negateCond();
                     return;
                 /* Division by a constant, inline.  The reciprocal is a real
@@ -5445,7 +5429,7 @@ L7567:
                         }
                     }
                     if (recip == 0) {
-                        genHelper();
+                        genHelper(otherIns);
                         break;
                     }
                     prepLoad();
@@ -5487,7 +5471,7 @@ L7567:
                         prepLoad();
                         addToInsnList(KAEX+MSB);
                     }
-                    tryFlip(true);
+                    tryFlip(true, otherIns);
                     insnList->tail->mode = 1;
                     /* The unsigned product takes what the m- mode takes:
                        the low half of it, with no C/MI fixup. */
@@ -5496,7 +5480,7 @@ L7567:
                     break;
                 case opfSHIFT:
                     if (not arg2Const)
-                        genHelper();
+                        genHelper(otherIns);
                     else {
                         prepLoad();
                         if (curOP == SHRIGHT)
@@ -5579,12 +5563,12 @@ L10122:
                 }
             } else /* 10244 */
             if (curOP == GETELT)
-                genGetElt();
+                genGetElt(exprToGen);
             else if (curOP == DEREF) {
                 genFullExpr(exprToGen->expr1);
                 genDeref();
             } else if (curOP == GETENUM)
-                startInsnList();
+                startInsnList(exprToGen);
         } else if (curOP == STKLVAL) {
             /* Synthetic lvalue produced by genRMWAssign: the real lvalue
                address has been pushed onto the BESM-6 stack twice; each
@@ -5635,7 +5619,7 @@ L10122:
             /* The address of a packed member is its word's, a whole word. */
             insnList->st = stWORD;
         } else if (curOP == ALNUM or curOP == INDCALL)
-            genEntry();
+            genEntry(exprToGen);
         else if (has(BitRange(TOREAL, BITNEGOP), curOP)) {
             genFullExpr(exprToGen->expr1);
             /* A unary op with a constant operand is already folded at
