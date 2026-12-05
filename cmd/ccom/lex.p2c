@@ -311,11 +311,6 @@ static int escape(char c) {
 } /* escape */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-extern void inSymbol() { /* inSymbol */
-/* Six characters more than doCharConst's 125 and its six-word lead-in: the
-   padding word is unpacked past the last character, and a string filling its
-   last word exactly is packed one word beyond that for the terminator. */
-int localBuf[137];
 /* The class each character lexes as.  charSym, declared beside it, says which
    symbol; that one is read elsewhere too, this one only here. */
 static operator chrClass[128] = {
@@ -324,25 +319,14 @@ static operator chrClass[128] = {
     ['+']=PLUSOP, ['-']=MINUSOP, ['|']=SETOR, ['*']=MUL, ['/']=RDIVOP,
     ['%']=IMODOP, ['^']=SETXOR, ['=']=ASSIGNOP, ['&']=SETAND,
     ['>']=GTOP, ['<']=LTOP, ['!']=NOTOP, ['~']=BITNEGOP, ['?']=CONDOP };
-int tokenLen, tokenIdx;
-int expSign;
-irptr chain;
-float expMultiple, expValue;
-char curChar;
-char litQuote;
-kword *keywordHashPtr;
-char prevCH;
-word numstr[17];
-int expLiteral, expMagnitude;
-int charBits, charMask, charsPerWord, fillByte;
-int val;
-int jb1473[8];
-int textLit;
-symbol prevSY;                  /* a struct, union or enum keyword: a tag follows */
+static int jb1473[8];
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-void doCharConst(char lim) {
+/* The characters of a literal up to lim, into localBuf from index 6; returns
+   the index past the last. */
+static int doCharConst(char lim, int textLit, int *localBuf) {
 int advanced;
+int tokenIdx, tokenLen, expLiteral, val;
    advanced  =  false;
    for (tokenIdx = 6; tokenIdx <= 130; ++tokenIdx) {
        if (! advanced)
@@ -350,11 +334,11 @@ int advanced;
        advanced  =  false;
        if (CH == lim) {
            nextCH();
-           return;
+           return tokenIdx;
        }
        if (atEOL) {
 L2175:     error(59); /* errEOLNInStringLiteral */
-            return;
+            return tokenIdx;
         } else if (CH == BACKSLASH) {
             nextCH();
             /* A backslash immediately before the physical end of line splices
@@ -398,7 +382,22 @@ L2233:      if (! textLit)
 }
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-void lexer() {
+static void lexer(symbol prevSY) {
+/* Six characters more than doCharConst's 125 and its six-word lead-in: the
+   padding word is unpacked past the last character, and a string filling its
+   last word exactly is packed one word beyond that for the terminator. */
+int localBuf[137];
+int tokenLen, tokenIdx;
+int expSign;
+float expMultiple, expValue;
+char litQuote;
+kword *keywordHashPtr;
+char prevCH;
+word numstr[17];
+int expLiteral, expMagnitude;
+int charBits, charMask, charsPerWord, fillByte;
+int val;
+int textLit;
     switch (SY) {
     case IDENT: {
         curToken.i  = 0U;
@@ -626,7 +625,7 @@ L2290:
            double quotes give a packed character array of the length written.
            An adjacent t or T prefix selects TEXT encoding for that literal. */
         litQuote  =  CH;
-        doCharConst(CH);
+        tokenIdx  =  doCharConst(CH, textLit, localBuf);
         litLen  =  tokenIdx - 6;
         /* A character is eight bits in ISO and six in TEXT, so a word holds
            six of them or eight. */
@@ -742,6 +741,8 @@ L2290:
 } /* lexer */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+extern void inSymbol() { /* inSymbol */
+symbol prevSY;                  /* a struct, union or enum keyword: a tag follows */
         prevSY  =  SY;
         if(setjmp(jb1473));
 L1473:  while(skipSp());
@@ -754,12 +755,11 @@ L1473:  while(skipSp());
             /* A byte of some longer encoding belongs in strings and comments. */
             SY  =  NOSY;
             charClass  =  NOOP;
-            prevCH  =  CH;
             nextCH();
         } else {
             SY  =  charSym[CH];
             charClass  =  chrClass[CH];
-            lexer();
+            lexer(prevSY);
         }
         lookupMode  =  lookup2;
 } /* inSymbol */

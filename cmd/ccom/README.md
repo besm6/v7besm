@@ -107,7 +107,7 @@ reaches it off r1; the others pay a `utc`, in some 400 places.
 
 | Unit | Text | Arena while compiling it |
 |---|--:|--:|
-| `lex` | 1,081 | 4,548 |
+| `lex` | 1,095 | 4,539 |
 | `out` | 1,128 | 4,130 |
 | `expr` | 1,598 | 5,151 |
 | `gen` | 2,516 | 4,775 |
@@ -333,7 +333,7 @@ of image.
 
 ## Does the compiler fit?
 
-`/usr/bin/ccom` is 21,130 words of 28,672, and its arena takes what is left: 6,464 words, of which
+`/usr/bin/ccom` is 21,152 words of 28,672, and its arena takes what is left: 6,464 words, of which
 compiling `work` needs 5,483, and that is the tightest thing about it. The two big files use the buffers
 stdio keeps for stdin and stdout (`lib/iobufs.c`), since nothing is left for malloc; a first version let
 it fail, and made a system call per character. A program of one's own starts with 6,733 of them free.
@@ -365,8 +365,13 @@ over saving ten variables one by one. `work` has 300 words to spare; nested in i
 passing what they read of their parent's frame as arguments: `stdCall` takes `factor`'s `routine`,
 `bldByPrc` the operator and operands of `parsePrc`, which recurses; 3 words of image, 11 of `parse`'s
 arena. Still nested: `statement`'s 15 in `stmt`, `genFullExpr`'s 11 and `setAddrTo`'s 1 in `gen`,
-`genOneOp`'s 5 in `out`, `parseTypeRef`'s 4, `initTables`' 2 and `mainProgram`'s 1 in `work`,
-`inSymbol`'s 2 in `lex`.
+`genOneOp`'s 5 in `out`, `parseTypeRef`'s 4, `initTables`' 2 and `mainProgram`'s 1 in `work`.
+`lex` went next. `inSymbol`'s own body skips blanks and dispatches; everything else of its frame was
+`lexer`'s, so it is `lexer`'s locals now, the 137-word `localBuf` among them, and `doCharConst` takes
+that buffer and the TEXT flag and returns where the literal ended, its scratch its own. The restart
+point a comment or `_Noreturn` jumps back to became a static: `inSymbol` re-enters itself only through
+`error`'s `skipToEnd`, which never returns. 22 words of image, 14 of them reaching `localBuf`
+through a pointer, 8 the jump buffer.
 
 **What a header costs** (`test/hdrcost.sh`). A routine declared takes 8 words of arena and each parameter
 3 more, `...` included, whatever its type: the parameter names stay in the signature. `<stdio.h>`, 58
