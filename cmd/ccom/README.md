@@ -110,7 +110,7 @@ reaches it off r1; the others pay a `utc`, in some 400 places.
 | `lex` | 1,095 | 4,539 |
 | `out` | 1,151 | 4,124 |
 | `expr` | 1,598 | 5,151 |
-| `gen` | 2,516 | 4,775 |
+| `gen` | 2,534 | 4,822 |
 | `parse` | 1,078 | 4,676 |
 | `stmt` | 1,304 | 4,733 |
 | `work` | 2,784 | 5,483 |
@@ -333,7 +333,7 @@ of image.
 
 ## Does the compiler fit?
 
-`/usr/bin/ccom` is 21,180 words of 28,672, and its arena takes what is left: 6,400 words, of which
+`/usr/bin/ccom` is 21,198 words of 28,672, and its arena takes what is left: 6,400 words, of which
 compiling `work` needs 5,483, and that is the tightest thing about it. The two big files use the buffers
 stdio keeps for stdin and stdout (`lib/iobufs.c`), since nothing is left for malloc; a first version let
 it fail, and made a system call per character. A program of one's own starts with 6,733 of them free.
@@ -377,6 +377,13 @@ the instruction count, the instruction and label at hand, the label list. Its 20
 its stack, which costs no image, and they reach it through a static pointer; `processInsn` takes the
 position and keeps its scratch. 28 words of image, 23 of them code, and the image crossing a 64-word
 boundary took the arena down by 64.
+`gen`'s `genFullExpr` recurses, and four of its eleven routines call it back, but none of them needs
+its frame after returning: each read the operand lists or the node at hand, and what two of them
+wrote, the other list and a scratch word, `genFullExpr` never reads afterwards. So each takes what
+it read as arguments (`genHelper(otherIns)`, `genComparison(curOP, otherIns)`, `genEntry(exprToGen)`
+and so on), and the scratch word is the two routines' own. `setAddrTo`'s `getOffset` returns the
+offset it used to store. 18 words of image; `gen` needs 47 more of arena, and its stack goes 19 words
+less deep, the parameters costing less than the frame they no longer share.
 
 **What a header costs** (`test/hdrcost.sh`). A routine declared takes 8 words of arena and each parameter
 3 more, `...` included, whatever its type: the parameter names stay in the signature. `<stdio.h>`, 58

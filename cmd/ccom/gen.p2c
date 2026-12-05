@@ -214,14 +214,14 @@ int wasLval;
 } /* prepBoolArg */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+static int getOffset() {
+    return insnList->disp & 077777;
+} /* getOffset */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 static void setAddrTo(int reg) { /* setAddrTo */
 int symVal, addrMode, opCode, baseReg, symSeg,
     addrOff, regField;
-//
-//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-void getOffset() {
-      addrOff = insnList->disp & 077777;
-} /* getOffset */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
     { register insnltyp *il = insnList;
@@ -242,7 +242,7 @@ void getOffset() {
             symSeg  =  074001;
             goto L4654;
         } else if (addrMode == 18) {
-L4650:      getOffset();
+L4650:      addrOff  =  getOffset();
             if (baseReg == indexreg[1]) {
                 symSeg  =  074003;
 L4654:          symVal  =  macro * symSeg + addrOff;
@@ -255,7 +255,7 @@ L4654:          symVal  =  macro * symSeg + addrOff;
                 addInsnAndOffset(regField + opCode, addrOff);
             }
         } else if (addrMode == 17) {
-            getOffset();
+            addrOff  =  getOffset();
             baseReg  =  insnList->disp;
             symSeg  =  insnList->tail->code - KUTC;
             if (baseReg) {
@@ -264,7 +264,7 @@ L4654:          symVal  =  macro * symSeg + addrOff;
             }
             insnList->tail->code  =  regField + symSeg + opCode;
         } else if (addrMode == 16) {
-            getOffset();
+            addrOff  =  getOffset();
             if (baseReg)
                 addToInsnList(baseReg + KUTC);
             addInsnAndOffset(regField + opCode, addrOff);
@@ -496,52 +496,10 @@ int idxOffset;
 } /* isCheapLval */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-void genFullExpr(eptr exprToGen) { /* genFullExpr */
-int arg1Const, arg2Const;
-insnltyp *otherIns;
-word arg1Val, arg2Val;
-operator curOP;
-int work;
-irptr varRec;                   /* the variable or field being reached */
-/* The normalization mode to stamp on the instruction being emitted, which
-   every arm settles before jumping to the one place that stores it. */
-int insnMode;
-/* The instruction each standard function lowers to, read once, below. */
-static int funcInsn[7] = {
-    [fnABS]    = KAMX,
-    [fnCARD]   = KACX,
-    [fnMINEL]  = macro + mcMINEL,
-    [fnMALLOC] = macro + mcMALLOC,
-    [fnABSI]   = KAMX };
-/* What genRecip answered about the constant divisor: read by genConstDiv,
-   and by opfMOD to tell a power of two from anything else. */
-int recip;
-/* SHLEFT is 0, so the operators SHLEFT..STKLVAL are simply the first 35: the
-   fill gives every one of them the quiet default, and the designators name
-   the ones that differ. */
-static int opToInsn[STKLVAL+1] = {
-    0:34,
-    [SHLEFT]=28, [SHRIGHT]=29,
-    [SETAND]=KAAX, [SETXOR]=KAEX, [SETOR]=KAOX,
-    [MUL]=KMUL, [RDIVOP]=KDIV,
-    [IDIVOP]=8, /* C/DI */
-    [IMODOP]=6,  /* C/MD */
-    [PLUSOP]=KADD, [MINUSOP]=KSUB,
-    [IMULOP]=KMUL, [INTPLUS]=KADD, [INTMINUS]=KSUB };
-/* The arithmetic mode an operator's instruction wants: 3 real, 2 integer
-   division, 1 integer, 0 for the rest. */
-static int opToMode[STKLVAL+1] = {
-    [MUL]=3, [RDIVOP]=3, [PLUSOP]=3, [MINUSOP]=3,
-    [IDIVOP]=2, [IMODOP]=2,
-    [IMULOP]=1, [INTPLUS]=1, [INTMINUS]=1 };
-static opflg opFlags[STKLVAL+1] = {
-    opfCOMM:34,
-    [SHLEFT]=opfSHIFT, [SHRIGHT]=opfSHIFT,
-    [ANDOP]=opfAND, [IDIVOP]=opfDIV, [IMODOP]=opfMOD,
-    [OROP]=opfOR, [IMULOP]=opfMULMSK, [ASSIGNOP]=opfASSN };
+void genFullExpr(eptr exprToGen);
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-void genHelper() {
+static void genHelper(insnltyp *otherIns) {
     push();
     saved  =  insnList;
     insnList  =  otherIns;
@@ -553,7 +511,7 @@ void genHelper() {
 } /* genHelper */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-void prepMultiWord() {
+static void prepMultiWord(insnltyp *otherIns) {
 int uses12;
 insnltyp *first;
     uses12  =  (otherIns->regsused >> (47-12)) & 1;
@@ -576,7 +534,7 @@ insnltyp *first;
 } /* prepMultiWord */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-void tryFlip(int commutes) {
+static void tryFlip(int commutes, insnltyp *otherIns) {
 int how;
 insnltyp *rhsList;
     if (! (otherIns->regsused >> (47-0))) {
@@ -623,7 +581,7 @@ L22:
 } /* tryFlip */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-void genBoolAnd() {
+static void genBoolAnd(eptr exprToGen, insnltyp *otherIns) {
 /* A one-constant pair still takes the ordinary chain path.  OROP has already
    negated both lists before calling here, and a constant right operand must
    not discard the left operand's side effects.  The chain also normalizes a
@@ -728,7 +686,7 @@ int allRegs, oldFVal;
 } /* genBoolAnd */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-void genGetElt() { /* genGetElt */
+static void genGetElt(eptr exprToGen) { /* genGetElt */
 int idxReg, dimCnt, curDim, eltIdx, perWord, eltShift,
         lowBound, eltSize;
 insnltyp insnCopy;
@@ -935,7 +893,7 @@ int idxOffsets[10];
 } /* genGetElt */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-void genEntry() { /* genEntry */
+static void genEntry(eptr exprToGen) { /* genEntry */
 /* A struct argument at least this wide is streamed onto the stack by
    C/LNGPAR instead of by one load per word.  The call is three instructions,
    or four where the struct is the first argument and has to load word 0
@@ -1165,7 +1123,7 @@ sigptr curSig;
 } /* genEntry */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-void startInsnList() {
+static void startInsnList(eptr exprToGen) {
     insnList = malloc(sizeof(insnltyp));
     insnList->tail  =  NULL;
     insnList->head  =  NULL;
@@ -1178,7 +1136,8 @@ void startInsnList() {
 } /* startInsnList */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-void genCopy() {
+static void genCopy(insnltyp *otherIns) {
+int work;
 int size;
 insnltyp *lhsIns, *rhsIns;
     size  =  typeSize(insnList->typ);
@@ -1201,7 +1160,7 @@ insnltyp *lhsIns, *rhsIns;
         rhsIns->ilm  =  ilRVAL;
         insnList  =  rhsIns;
     } else {
-        prepMultiWord();
+        prepMultiWord(otherIns);
         genOneOp();
         --size;
         formAndAlign(KVTM+I13 + getValueOrAllocSymtab(-size));
@@ -1215,7 +1174,8 @@ insnltyp *lhsIns, *rhsIns;
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-void genComparison() {
+static void genComparison(operator curOP, insnltyp *otherIns) {
+int work;
 /* Which comparison, as its distance from NEOP: the pair for one relation is
    adjacent, so the low bit is the negated sense and comes off into negate. */
 int cmpIdx;
@@ -1237,7 +1197,7 @@ int mode, size;
         work  =  4;
     }
     if (size != 1) {
-        prepMultiWord();
+        prepMultiWord(otherIns);
         addInsnAndOffset(KVTM+I11, 1 - size);
         work = cmpIdx == 4 ? 26 : 23 + (cmpIdx >> 1);
         addToInsnList(getHelperProc(work)); /* P/EQ */
@@ -1245,13 +1205,13 @@ int mode, size;
         negate  =  ! negate;
     } else if (cmpIdx == 0) {
         nextInsn  =  KAEX;
-        tryFlip(true);
+        tryFlip(true, otherIns);
 L7504:      insnList->ilm  =  ilCOND;
         insnList->payload  =  0;
     } else {
         if (isFatPtr(cmpType)) {
             nextInsn  =  45;                        /* c$cmp */
-            genHelper();
+            genHelper(otherIns);
             insnList->tail->mode  =  1;
             addToInsnList(KSUB);    /* for the omega of a sign test */
             insnList->tail->mode  =  1;
@@ -1261,7 +1221,7 @@ L7504:      insnList->ilm  =  ilCOND;
         case 1:
             mode  =  3;
 L7514:          nextInsn  =  KSUB;
-            tryFlip(false);
+            tryFlip(false, otherIns);
             insnList->tail->mode  =  mode;
             if (mode == 3) {
                 addToInsnList(KNTR+023);
@@ -1275,7 +1235,7 @@ L7514:          nextInsn  =  KSUB;
             nextInsn  =  KARX;
             prepLoad();
             addToInsnList(KAEX+ALLONES);
-            tryFlip(true);
+            tryFlip(true, otherIns);
             goto L7504;
         } /* switch */
     }
@@ -1285,7 +1245,7 @@ L7514:          nextInsn  =  KSUB;
 } /* genComparison */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-void genCondOp() {
+static void genCondOp(eptr exprToGen) {
 /*
  * Code generation for the ternary conditional operator
  *      exprToGen = CONDOP{cond, ALTERN{then, else}}
@@ -1431,7 +1391,7 @@ insnltyp *condChain, *thenChain;
 } /* genCondOp */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-void genRMWAssign() {
+static void genRMWAssign(eptr exprToGen) {
 /* Code-gen for RMWASSIGN(lhs, inner-op(rhs, NULL)): a read-modify-write
    assignment (compound op-assign such as `lhs += rhs`, or pre-++/--).
    The naked AST lowering ASSIGNOP(lhs, op(lhs, rhs)) evaluates `lhs`
@@ -1483,6 +1443,49 @@ operator innerOp;
 
     genFullExpr(synthAsn);
 } /* genRMWAssign */
+void genFullExpr(eptr exprToGen) { /* genFullExpr */
+int arg1Const, arg2Const;
+insnltyp *otherIns;
+word arg1Val, arg2Val;
+operator curOP;
+int work;
+irptr varRec;                   /* the variable or field being reached */
+/* The normalization mode to stamp on the instruction being emitted, which
+   every arm settles before jumping to the one place that stores it. */
+int insnMode;
+/* The instruction each standard function lowers to, read once, below. */
+static int funcInsn[7] = {
+    [fnABS]    = KAMX,
+    [fnCARD]   = KACX,
+    [fnMINEL]  = macro + mcMINEL,
+    [fnMALLOC] = macro + mcMALLOC,
+    [fnABSI]   = KAMX };
+/* What genRecip answered about the constant divisor: read by genConstDiv,
+   and by opfMOD to tell a power of two from anything else. */
+int recip;
+/* SHLEFT is 0, so the operators SHLEFT..STKLVAL are simply the first 35: the
+   fill gives every one of them the quiet default, and the designators name
+   the ones that differ. */
+static int opToInsn[STKLVAL+1] = {
+    0:34,
+    [SHLEFT]=28, [SHRIGHT]=29,
+    [SETAND]=KAAX, [SETXOR]=KAEX, [SETOR]=KAOX,
+    [MUL]=KMUL, [RDIVOP]=KDIV,
+    [IDIVOP]=8, /* C/DI */
+    [IMODOP]=6,  /* C/MD */
+    [PLUSOP]=KADD, [MINUSOP]=KSUB,
+    [IMULOP]=KMUL, [INTPLUS]=KADD, [INTMINUS]=KSUB };
+/* The arithmetic mode an operator's instruction wants: 3 real, 2 integer
+   division, 1 integer, 0 for the rest. */
+static int opToMode[STKLVAL+1] = {
+    [MUL]=3, [RDIVOP]=3, [PLUSOP]=3, [MINUSOP]=3,
+    [IDIVOP]=2, [IMODOP]=2,
+    [IMULOP]=1, [INTPLUS]=1, [INTMINUS]=1 };
+static opflg opFlags[STKLVAL+1] = {
+    opfCOMM:34,
+    [SHLEFT]=opfSHIFT, [SHRIGHT]=opfSHIFT,
+    [ANDOP]=opfAND, [IDIVOP]=opfDIV, [IMODOP]=opfMOD,
+    [OROP]=opfOR, [IMULOP]=opfMULMSK, [ASSIGNOP]=opfASSN };
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
     if (exprToGen == NULL)
@@ -1492,11 +1495,11 @@ operator innerOp;
 L7567:
     curOP  =  exprToGen->op;
     if (curOP == CONDOP) {
-        genCondOp();
+        genCondOp(exprToGen);
         return;
     }
     if (curOP == RMWASSIGN) {
-        genRMWAssign();
+        genRMWAssign(exprToGen);
         return;
     }
     if (curOP == COMMAOP) {
@@ -1545,7 +1548,7 @@ L7567:
         } else
             arg2Const  =  false;
         if (has([NEOP, EQOP, LTOP, GEOP, GTOP, LEOP], curOP)) {
-            genComparison();
+            genComparison(curOP, otherIns);
         } else {
             /* a foldable op with two constant operands is already folded to
                GETENUM at construction (mkExprFold), so only the non-constant
@@ -1562,22 +1565,22 @@ L7567:
                             insnList->regsused |= [13];
                         } else {
                             nextInsn  =  39;              /* b$padd */
-                            genHelper();
+                            genHelper(otherIns);
                         }
                         break;
                     }
                     if (curOP == INTMINUS && isCharPtr(exprToGen->expr1->typ)) {
                         nextInsn  =  40;                  /* b$pdiff */
-                        genHelper();
+                        genHelper(otherIns);
                         break;
                     }
-                    tryFlip(has([MUL,PLUSOP,SETOR,SETAND,INTPLUS,IMULOP], curOP));
+                    tryFlip(has([MUL,PLUSOP,SETOR,SETAND,INTPLUS,IMULOP], curOP), otherIns);
                     break;
                 case opfHELP:
-                    genHelper();
+                    genHelper(otherIns);
                     break;
                 case opfASSN:
-                    genCopy();
+                    genCopy(otherIns);
                     if (insnList == NULL)
                         return;
                     { register insnltyp *il = insnList;
@@ -1588,7 +1591,7 @@ L7567:
                     }
                     return;
                 case opfAND:
-                    genBoolAnd();
+                    genBoolAnd(exprToGen, otherIns);
                     return;
                 case opfOR:
                     negateCond();
@@ -1597,7 +1600,7 @@ L7567:
                     negateCond();
                     otherIns  =  insnList;
                     insnList  =  saved;
-                    genBoolAnd();
+                    genBoolAnd(exprToGen, otherIns);
                     negateCond();
                     return;
                 /* Division by a constant, inline.  The reciprocal is a real
@@ -1688,7 +1691,7 @@ L7567:
                         }
                     }
                     if (recip == 0) {
-                        genHelper();
+                        genHelper(otherIns);
                         break;
                     }
                     prepLoad();
@@ -1732,7 +1735,7 @@ L7567:
                             addToInsnList(KAEX+MSB);
                         }
                     }
-                    tryFlip(true);
+                    tryFlip(true, otherIns);
                     insnList->tail->mode  =  1;
                     /* The unsigned product takes what the m- mode takes:
                        the low half of it, with no C/MI fixup. */
@@ -1741,7 +1744,7 @@ L7567:
                     break;
                 case opfSHIFT:
                     if (!arg2Const) {
-                        genHelper();
+                        genHelper(otherIns);
                     } else {
                         prepLoad();
                         addToInsnList(curOP == SHRIGHT ?
@@ -1823,12 +1826,12 @@ L10122:         insnList->tail->mode  =  insnMode;
                 }
             }
         } else if (curOP == GETELT)
-            genGetElt();
+            genGetElt(exprToGen);
         else if (curOP == DEREF) {
             genFullExpr(exprToGen->expr1);
             genDeref();
         } else if (curOP == GETENUM)
-            startInsnList();
+            startInsnList(exprToGen);
     } else if (curOP == STKLVAL) {
         /* Synthetic lvalue produced by genRMWAssign.  The address
            of the real lvalue has been pushed onto the BESM-6 stack
@@ -1893,7 +1896,7 @@ L10122:         insnList->tail->mode  =  insnMode;
             il->st  =  stWORD;
         }
     } else if (curOP == ALNUM || curOP == INDCALL)
-        genEntry();
+        genEntry(exprToGen);
     else if (has([TOREAL..BITNEGOP], curOP)) {
         genFullExpr(exprToGen->expr1);
         /* a unary op with a constant operand is already folded at construction
