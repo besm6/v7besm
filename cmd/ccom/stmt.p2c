@@ -135,23 +135,11 @@ static void parentExpression() {
 }
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-void statement() { /* statement */
-eptr boundary;
-int stmtLocalSize;
+void statement();
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+static void setStrLab(int id) {
 strLabel *strLabPtr;
-int flag;
-idclass idCls;
-int curOffset;
-int startLine;
-int ifWhlTarget, elseJump;
-eptr whileExpr;
-irptr routRec;
-int jb8888[8];
-//
-//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-//
-//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-void setStrLab(int id) {
     strLabPtr = malloc(sizeof(strLabel));
     padToLeft();
     disableNorm();
@@ -164,13 +152,13 @@ void setStrLab(int id) {
 } /* setStrLab */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-void setBrCont() {
+static void setBrCont() {
     setStrLab(t'break');
     setStrLab(t'continue');
 }
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-void brContTarget() {
+static void brContTarget() {
     /* assigning target for break/continue if used */
     { register strLabel *slp = strLabList;
       if (slp->target) {
@@ -180,7 +168,7 @@ void brContTarget() {
 }
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-void forStatement() {
+static void forStatement() {
 int toLoop, leave;
 eptr loopExpr;
     inSymbol();
@@ -238,7 +226,7 @@ eptr loopExpr;
 // Returns the registers claimed, for the caller to fold into usedRegs; the
 // records themselves come back on the chain headed by *decls, to be unlinked
 // from the symbol table when the block closes.
-int registerDecls(irptr *decls) {
+static int registerDecls(irptr *decls) {
 declarator regDecl;
 irptr regIdRec;
 tptr regType, regBase;
@@ -293,7 +281,7 @@ int claimed, regOk;
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 // '{' register-declarations? statement* '}'.  Whatever the declarations
 // pinned is released here, at the closing brace.
-void blockStatement() {
+static void blockStatement() {
 irptr blockDecls, nextDecl, unlinked;
 eptr oldWithList;
 int oldLocalSize, oldFreeRegs, blockRegs;
@@ -323,7 +311,7 @@ int oldLocalSize, oldFreeRegs, blockRegs;
 } /* blockStatement */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-void reportStmtType() {
+static void reportStmtType(int startLine) {
 int i;
     printf(" STATEMENT ");
     for (i = 40; i >= 0; i -= 8)
@@ -332,7 +320,7 @@ int i;
 } /* reportStmtType */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-void structBranch() {
+static void structBranch(int *jb8888) {
 strLabel *curLab;
     curLab  =  strLabList;
     while (curLab) {
@@ -352,7 +340,7 @@ strLabel *curLab;
 } /* structBranch */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-void caseStatement() { /* caseStatement */
+static void caseStatement(int startLine) { /* caseStatement */
 const int caseTabMin = 9;        // clause count from which a switch indexes
 swstate savSwitch;
 int savTop;
@@ -361,13 +349,12 @@ tptr exprtype;
 int itemSpan;
 int nClauses;
 word expected;
-int startLine, decoder, endOfStmt;
+int decoder, endOfStmt;
 word minValue, maxValue;
 
     savSwitch  =  curSwitch;
     savTop  =  heaptop();
     ++switchDepth;
-    startLine  =  lineCnt;
     parentExpression();
     exprtype  =  curExpr->typ;
     curSwitch.otherSeen  =  false;
@@ -392,7 +379,7 @@ word minValue, maxValue;
     if (SY != ENDSY) {
         requiredSymErr(ENDSY);
         stmtName  =  'SWITCH';
-        reportStmtType();
+        reportStmtType(startLine);
     } else
         inSymbol();
     if (! typeCheck(curSwitch.firstType, exprtype)) {
@@ -499,7 +486,7 @@ L16220:
 } /* caseStatement */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-void ifWhileStatement() {
+static void ifWhileStatement(int *ifWhlTarget) {
     disableNorm();
     parentExpression();
     /* Anything a branch can test: a scalar, a pointer, or a packed field of
@@ -511,7 +498,7 @@ void ifWhileStatement() {
         curExpr  =  condVal(curExpr);
         jumpTarget  =  0;
         formOperator(BRANCH);
-        ifWhlTarget  =  jumpTarget;
+        *ifWhlTarget  =  jumpTarget;
     }
     statement();
 } /* ifWhileStatement */
@@ -522,7 +509,7 @@ void ifWhileStatement() {
 // at '=').  formOperator(SETREG12) forms the destination's address as a single
 // instruction with no module/FCST side effect.  Only its address field is
 // kept, so which register it would have loaded does not matter here.
-void beginInitSeg(irptr var, int designator) {
+static void beginInitSeg(irptr var, int designator) {
     curExpr  =  mkExpr(GETVAR, var->typ, (eptr)var, NULL);
     if (designator)
         parsePostfix();
@@ -543,7 +530,7 @@ void beginInitSeg(irptr var, int designator) {
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 // Write out var's initializer.  A variable declared extern has no place in the
 // module's data until it gets its value there.
-void initVarOut(irptr var, int start) {
+static void initVarOut(irptr var, int start) {
 int off, size, sym;
 inititem *item;
     if (errors)
@@ -576,7 +563,7 @@ inititem *item;
 // fills follow one another.  An unbraced initializer is a single scalar (','
 // separates declarators, not items).
 //
-void parseInitializer(irptr var) {
+static void parseInitializer(irptr var) {
 eptr boundary;
 tptr dest;
 int braced, count, v, scratch, start;
@@ -679,7 +666,7 @@ int braced, count, v, scratch, start;
 } /* parseInitializer */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-void returnOp() {
+static void returnOp() {
 eptr retPtr;
     if (SY != SEMICOLON) {
         /* return expr: load expr to ACC, then jump */
@@ -716,7 +703,7 @@ eptr retPtr;
 } /* returnOp */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-void standProc() { /* standProc */
+static void standProc(irptr routRec) { /* standProc */
 int procNo;
 int besmOpcode;
     curVal.i  =  routRec->low;
@@ -764,6 +751,17 @@ int besmOpcode;
 } /* standProc */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+void statement() { /* statement */
+eptr boundary;
+int stmtLocalSize;
+int flag;
+idclass idCls;
+int curOffset;
+int startLine;
+int ifWhlTarget, elseJump;
+eptr whileExpr;
+irptr routRec;
+int jb8888[8];
     if (SY == SEMICOLON) {
         inSymbol();
         return;
@@ -870,7 +868,7 @@ L8888:      skip(skipToSet | statEndSys);
                 /* System procedure (BESM): special syntax, handled
                    directly. */
                 inSymbol();
-                standProc();
+                standProc(routRec);
                 checkSymAndRead(SEMICOLON);
                 break;
             }
@@ -907,7 +905,7 @@ L8888:      skip(skipToSet | statEndSys);
         inSymbol();
         break;
     case IFSY:
-        ifWhileStatement();
+        ifWhileStatement(&ifWhlTarget);
         if (SY == ELSESY) {
             elseJump  =  0;
             formJump(&elseJump);
@@ -937,7 +935,7 @@ L8888:      skip(skipToSet | statEndSys);
         // a while loop should go.
         strLabList->target = moduleOffset;
         curOffset  =  moduleOffset;
-        ifWhileStatement();
+        ifWhileStatement(&ifWhlTarget);
         disableNorm();
         form1Insn(KUJ + curOffset);
         fixup(0, ifWhlTarget);
@@ -946,7 +944,7 @@ L8888:      skip(skipToSet | statEndSys);
         arithMode  =  1;
         break;
     case BREAKSY: case CONTSY:
-        structBranch();
+        structBranch(jb8888);
         inSymbol();
         checkSymAndRead(SEMICOLON);
         break;
@@ -965,7 +963,7 @@ L8888:      skip(skipToSet | statEndSys);
         if (SY != WHILESY) {
             requiredSymErr(WHILESY);
             stmtName  =  '  DO  ';
-            reportStmtType();
+            reportStmtType(startLine);
             goto L8888;
         }
         disableNorm();
@@ -990,7 +988,7 @@ L8888:      skip(skipToSet | statEndSys);
     case SWITCHSY:
          // Switch statements only have "break", no "continue".
         setStrLab(t'break');
-        caseStatement();
+        caseStatement(startLine);
         brContTarget();
         break;
     case EXPROP: case LPAREN:

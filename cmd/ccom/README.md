@@ -112,7 +112,7 @@ reaches it off r1; the others pay a `utc`, in some 400 places.
 | `expr` | 1,598 | 5,151 |
 | `gen` | 2,534 | 4,822 |
 | `parse` | 1,078 | 4,676 |
-| `stmt` | 1,304 | 4,733 |
+| `stmt` | 1,319 | 4,745 |
 | `work` | 2,784 | 5,483 |
 
 `gen`, the code generator, left `work` once its two routines nested in `programme`, `genFullExpr` and
@@ -333,7 +333,7 @@ of image.
 
 ## Does the compiler fit?
 
-`/usr/bin/ccom` is 21,198 words of 28,672, and its arena takes what is left: 6,400 words, of which
+`/usr/bin/ccom` is 21,213 words of 28,672, and its arena takes what is left: 6,400 words, of which
 compiling `work` needs 5,483, and that is the tightest thing about it. The two big files use the buffers
 stdio keeps for stdin and stdout (`lib/iobufs.c`), since nothing is left for malloc; a first version let
 it fail, and made a system call per character. A program of one's own starts with 6,733 of them free.
@@ -384,6 +384,13 @@ it read as arguments (`genHelper(otherIns)`, `genComparison(curOP, otherIns)`, `
 and so on), and the scratch word is the two routines' own. `setAddrTo`'s `getOffset` returns the
 offset it used to store. 18 words of image; `gen` needs 47 more of arena, and its stack goes 19 words
 less deep, the parameters costing less than the frame they no longer share.
+`stmt`'s `statement` had fifteen, ten of which never reached its frame. Of the rest, `reportStmtType`
+and `standProc` take the line and the routine they read; `ifWhileStatement` takes the address of the
+branch target it sets, since on an error it leaves it as it was; `structBranch` takes the jump buffer
+of the `statement` that called it, each having its own; `setStrLab`'s pointer was its own scratch.
+`caseStatement` had a `startLine` of its own, set and never read, while the `reportStmtType` it calls
+printed `statement`'s: it takes that one now, and the dead one went. 15 words of image; the stack
+goes 19 words less deep compiling `work`.
 
 **What a header costs** (`test/hdrcost.sh`). A routine declared takes 8 words of arena and each parameter
 3 more, `...` included, whatever its type: the parameter names stay in the signature. `<stdio.h>`, 58
