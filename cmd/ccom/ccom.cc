@@ -6065,106 +6065,98 @@ IdentRecPtr enterType(int64_t name, int64_t bkt, TPtr typ)
     return np;
 } /* enterType */
 
-struct parseTypeRef {
-    static std::vector<parseTypeRef*> super;
-    parseTypeRef(TPtr & newtype, int64_t skipTarget_);
-    ~parseTypeRef() { super.pop_back(); }
-    typedef std::pair<int64_t, int64_t> pair;
-    typedef pair pair7[7];
-    typedef struct {
-            int64_t size, count;
-            pair7 pairs;
-            int64_t runWord, runFree;   // the byte run of chars: its word, bits left
-    } caserec;
-
-    int64_t skipTarget;
-    // '__lsb': this struct's fields fill the word from bit 0.  A
-    // per-instance member, so a member's own order cannot leak into its
-    // container (work.p2c saves/restores a global instead).
-    bool lsbOrder;
-    // Set when this call resolved its base type via the forward-reference
-    // placeholder path below (an undefined name used mid-typedef, e.g.
-    // 'typedef expr *eptr;' parsed before 'expr' itself is defined): the
-    // returned curType is a heap-allocated (allocPtr, not compact
-    // getPtrType) pointer-to-int stand-in whose base field the *later*
-    // real definition of the name patches in place. Callers applying a
-    // declarator '*' directly to such a curType must reuse it as-is
-    // instead of wrapping it in another getPtrType -- see parseOneDeclarator.
-    bool isForwardRef;
-    // The tag the record or enum being parsed completes, and its name.
-    IdentRecPtr tag;
-    int64_t tagName, tagBucket;
-    bool cond;
+typedef std::pair<int64_t, int64_t> pair;
+typedef pair pair7[7];
+typedef struct {
+        int64_t size, count;
+        pair7 pairs;
+        int64_t runWord, runFree;   // the byte run of chars: its word, bits left
+} caserec;
+/* The state of the parseTypeRef call at hand, which the routines below share.
+   parseTypeRef recurses, by way of parseRecordDecl, and keeps its caller's
+   around the call. */
+struct trstate {
     caserec cases;
-    int64_t numBits, bitWidth, span, rangeCnt, curDim;
-    int64_t nextEnum, enumName, enumBucket;
-    bool hasExplicit;
-    IdentRecPtr curEnum, curField;
-    TPtr arrayType{}, nestedType{}, tempType{}, curType{};
-    rangeList ranges;
-    rangeRec curRange;
-    IdentRecPtr lastEnum;
+    TPtr curType;
+    IdentRecPtr curEnum, curField, lastEnum;
+    IdentRecPtr tag;            // the tag the record or enum being parsed completes
+};
+static trstate ts;
+static bool lsbOrder;           // '__lsb': fields fill the word from bit 0
+// Set when parseTypeRef resolved its base type via the forward-reference
+// placeholder path (an undefined name used mid-typedef, e.g.
+// 'typedef expr *eptr;' parsed before 'expr' itself is defined): the
+// returned type is a heap-allocated (allocPtr, not compact getPtrType)
+// pointer-to-int stand-in whose base field the *later* real definition of
+// the name patches in place. Callers applying a declarator '*' directly to
+// such a type must reuse it as-is instead of wrapping it in another
+// getPtrType -- see parseOneDeclarator.
+bool isForwardRef;
 
-    // What a tag names before its body, and a typedef name before its
-    // definition: a pointer, whose base the body or the definition sets.
-    static TPtr mkStandIn(TPtr toType) {
-        TPtr p{};
-        p.setRep(besm6_alloc_record<Types>(offsetof(Types, szPtr)));
-        p.rep()->base = toType;
-        p.p.psize = 1;
-        p.p.bits = 15;
-        p.p.pk = kindPtr;
-        return p;
-    } /* mkStandIn */
+// What a tag names before its body, and a typedef name before its
+// definition: a pointer, whose base the body or the definition sets.
+static TPtr mkStandIn(TPtr toType)
+{
+    TPtr p{};
+    p.setRep(besm6_alloc_record<Types>(offsetof(Types, szPtr)));
+    p.rep()->base = toType;
+    p.p.psize = 1;
+    p.p.bits = 15;
+    p.p.pk = kindPtr;
+    return p;
+} /* mkStandIn */
 
-    // The keyword and the tag after it, if any.  A tag without a body: the
-    // type it names is curType, and the answer true.  Otherwise tag is the
-    // entry the body completes, entered first so that the body can point to
-    // itself.
-    bool readTag() {
-        bool isEnum = SY == ENUMSY;
-        inSymbol();
-        if (SY != IDENT and SY != TYPESY)
-            return false;
-        tagName = curIdent;
-        tagBucket = bucket;
-        IdentRecPtr found = hashTravPtr;
-        inSymbol();
-        bool useOnly = SY != BEGINSY;
-        if (found == NULL or
-            (not useOnly and found->pck.offset != curFrameRegTemplate)) {
-            if (useOnly and isEnum) {
-                error(errNotAType);
-                curType = IntegerType;
-                return true;
-            }
-            found = enterType(tagName, tagBucket, mkStandIn(IntegerType));
-        } else if (not useOnly and found->typ.p.pk != kindPtr) {
-            error(errIdentAlreadyDefined);
-            return false;
-        }
-        if (useOnly) {
-            curType = found->typ;
-            isForwardRef = curType.p.pk == kindPtr;
+// The keyword and the tag after it, if any.  A tag without a body: the
+// type it names is curType, and the answer true.  Otherwise tag is the
+// entry the body completes, entered first so that the body can point to
+// itself.
+static bool readTag()
+{
+    int64_t tagName, tagBucket;
+    bool isEnum = SY == ENUMSY;
+    inSymbol();
+    if (SY != IDENT and SY != TYPESY)
+        return false;
+    tagName = curIdent;
+    tagBucket = bucket;
+    IdentRecPtr found = hashTravPtr;
+    inSymbol();
+    bool useOnly = SY != BEGINSY;
+    if (found == NULL or
+        (not useOnly and found->pck.offset != curFrameRegTemplate)) {
+        if (useOnly and isEnum) {
+            error(errNotAType);
+            ts.curType = IntegerType;
             return true;
         }
-        tag = found;
+        found = enterType(tagName, tagBucket, mkStandIn(IntegerType));
+    } else if (not useOnly and found->typ.p.pk != kindPtr) {
+        error(errIdentAlreadyDefined);
         return false;
-    } /* readTag */
+    }
+    if (useOnly) {
+        ts.curType = found->typ;
+        isForwardRef = ts.curType.p.pk == kindPtr;
+        return true;
+    }
+    ts.tag = found;
+    return false;
+} /* readTag */
 
-    void definePtrType(TPtr toType) {
-        IdentRecPtr & typelist = programme::super.back()->typelist;
-        curType = mkStandIn(toType);
-        curEnum = besm6_alloc_record<IdentRec>(offsetof(IdentRec, szBase));
-        curEnum->pck.nidx = ord(typelist);
-        curEnum->id = curIdent;
-        curEnum->pck.offset = lineCnt;
-        curEnum->typ = curType;
-        curEnum->pck.cl = TYPEID;
-        typelist = curEnum;
-    } /* definePtrType */
-};
-std::vector<parseTypeRef*> parseTypeRef::super;
+static void definePtrType(TPtr toType)
+{
+    IdentRecPtr & typelist = programme::super.back()->typelist;
+    ts.curType = mkStandIn(toType);
+    ts.curEnum = besm6_alloc_record<IdentRec>(offsetof(IdentRec, szBase));
+    ts.curEnum->pck.nidx = ord(typelist);
+    ts.curEnum->id = curIdent;
+    ts.curEnum->pck.offset = lineCnt;
+    ts.curEnum->typ = ts.curType;
+    ts.curEnum->pck.cl = TYPEID;
+    typelist = ts.curEnum;
+} /* definePtrType */
+
+TPtr parseTypeRef(int64_t skipTarget);
 
 // --- Unified C declarator parsing -----------------------------------
 //
@@ -6312,7 +6304,7 @@ void readDeclaratorCore(std::vector<DclOp> & ops, Declarator & d)
 
 // ops is applied innermost-first (reverse of source order), so the
 // outermost dimension is ops.front(), processed last.
-Declarator parseOneDeclarator(TPtr baseType, bool isForwardRef = false)
+Declarator parseOneDeclarator(TPtr baseType, bool forwardRef = false)
 {
     Declarator d;
     std::vector<DclOp> ops;
@@ -6325,12 +6317,12 @@ Declarator parseOneDeclarator(TPtr baseType, bool isForwardRef = false)
         switch (it->opKind) {
         case opPtr:
             // baseType is already the forward-reference placeholder
-            // pointer itself (see parseTypeRef::isForwardRef) -- applying
+            // pointer itself (see isForwardRef) -- applying
             // getPtrType on top would compact-encode a second, bogus
             // pointer-to-pointer layer that never gets patched when the
             // real type is later defined. Only the very first op can be
             // this case (it's applied directly to baseType).
-            if (not (firstOp and isForwardRef))
+            if (not (firstOp and forwardRef))
                 d.type = getPtrType(d.type);
             break;
         case opFun:
@@ -6360,8 +6352,8 @@ TPtr readTypeName()
     TPtr nameBase = symType;
     bool fwd = false;
     if (has(Bits(STRUCTSY, UNIONSY, ENUMSY, CONSTSY), SY)) {
-        parseTypeRef typeParser(nameBase, skipToSet | Bits(RPAREN, COMMA));
-        fwd = typeParser.isForwardRef;
+        nameBase = parseTypeRef(skipToSet | Bits(RPAREN, COMMA));
+        fwd = isForwardRef;
     } else
         inSymbol();
     bool wasOptional = nameOptional;
@@ -6400,11 +6392,7 @@ SigPtr parseSignature()
                 break;
             }
             TPtr paramType{};
-            // Scoped exactly as parseGroupedDecls's typeParser is.
-            {
-                parseTypeRef sigTypeParser(paramType,
-                                           skipToSet | Bits(IDENT, RPAREN, COMMA));
-            }
+            paramType = parseTypeRef(skipToSet | Bits(IDENT, RPAREN, COMMA));
             nameOptional = true;
             noExtentOk = true;
             Declarator d = parseOneDeclarator(paramType);
@@ -6441,20 +6429,11 @@ void parseGroupedDecls(int64_t skipTarget,
                        bool fieldWidths = false)
 {
     TPtr baseTy{};
-    // Named (not a temporary) so isForwardRef is still readable after the
-    // type-spec is parsed.  Scoped to end right here, though: parseTypeRef::super
-    // must be popped back to the *enclosing* type-spec (e.g. the struct
-    // this field-group belongs to, if any) before reg() runs below --
-    // packOneField reads parseTypeRef::super.back()->cases expecting
-    // that enclosing record's running bit-packing state, not this
-    // field's own fresh one, and every struct's psize silently came out
-    // 0 (breaking array-of-struct sizing) while typeParser was still on
-    // the stack during registration.
+    // reg() runs once parseTypeRef has put the enclosing record's state back:
+    // packOneField reads that record's running bit-packing state in ts.cases.
     bool forwardRef;
-    {
-        parseTypeRef typeParser(baseTy, skipTarget | Bits(COMMA, SEMICOLON));
-        forwardRef = typeParser.isForwardRef;
-    }
+    baseTy = parseTypeRef(skipTarget | Bits(COMMA, SEMICOLON));
+    forwardRef = isForwardRef;
     bool more;
     do {
         Declarator d = parseOneDeclarator(baseTy, forwardRef);
@@ -6496,23 +6475,11 @@ void parseGroupedDecls(int64_t skipTarget,
     checkSymAndRead(SEMICOLON);
 }
 
-struct parseRecordDecl {
-    static std::vector<parseRecordDecl*> super;
-    parseRecordDecl(TPtr & rectype, bool isOuterDecl_, bool isUnion_);
-    ~parseRecordDecl() { super.pop_back(); }
-
-    bool isOuterDecl;
-    bool isUnion;
-    IdentRecPtr prevField;
-    parseTypeRef::caserec cases1, cases2;
-};
-std::vector<parseRecordDecl*> parseRecordDecl::super;
-
 // True if union member `c` extends the union past the running maximum `mx`.
 // Bigger by word size, or (for a single packed word) using more bits --
 // preserving the exact overlap rule of the former variant-tail loop.
-static bool unionMemberBigger(const parseTypeRef::caserec & mx,
-                              const parseTypeRef::caserec & c)
+static bool unionMemberBigger(const caserec & mx,
+                              const caserec & c)
 {
     return (mx.size < c.size) or
            ((c.size == 1) and (mx.size == 1) and
@@ -6525,13 +6492,10 @@ static bool unionMemberBigger(const parseTypeRef::caserec & mx,
 // bumps that state past fld. Called once per field of a C-style
 // grouped declaration ('TYPE a, b;'), each with its own already-resolved
 // fldType (a, b may differ once pointer/array declarator ops are applied).
-void packOneField(IdentRecPtr fld, TPtr fldType)
+static void packOneField(IdentRecPtr fld, TPtr fldType, bool recIsLsb)
 {
     int64_t fieldWidth, pairIdx, minFirst, scanIdx, curFirst;
-    parseTypeRef::pair * curSlot;
-
-    parseTypeRef::caserec &cases = parseTypeRef::super.back()->cases;
-    bool &lsbOrder = parseTypeRef::super.back()->lsbOrder;
+    pair * curSlot;
 
     fld->typ = fldType;
     /* A member with a width packs, first fit into the words of bit fields:
@@ -6544,86 +6508,84 @@ void packOneField(IdentRecPtr fld, TPtr fldType)
     if (fieldWidth != 0 and fieldWidth != 48) {
         fld->fpk.pckfield = true;
         fld->fpk.width = fieldWidth;
-        for (pairIdx = 0; pairIdx < cases.count; ++pairIdx) {
-L11523:     curSlot = &cases.pairs[pairIdx];
+        for (pairIdx = 0; pairIdx < ts.cases.count; ++pairIdx) {
+L11523:     curSlot = &ts.cases.pairs[pairIdx];
             if (curSlot->first >= fieldWidth) {
                 fld->fpk.shift = 48 - curSlot->first;
                 fld->pck.offset = curSlot->second;
-                if (not lsbOrder)
+                if (not recIsLsb)
                     fld->fpk.shift = 48 - fld->fpk.width - fld->fpk.shift;
                 curSlot->first = curSlot->first - fieldWidth;
                 if (curSlot->first == 0) {
-                    cases.count = cases.count - 1;
-                    cases.pairs[pairIdx] = cases.pairs[cases.count];
+                    ts.cases.count = ts.cases.count - 1;
+                    ts.cases.pairs[pairIdx] = ts.cases.pairs[ts.cases.count];
                 }
                 return;
             }
         }
-        if (cases.count != 7) {
-            pairIdx = cases.count;
-            cases.count = cases.count + 1;
+        if (ts.cases.count != 7) {
+            pairIdx = ts.cases.count;
+            ts.cases.count = ts.cases.count + 1;
         } else {
             minFirst = 48;
             for (scanIdx = 0; scanIdx < 7; ++scanIdx) {
-                curFirst = cases.pairs[scanIdx].first;
+                curFirst = ts.cases.pairs[scanIdx].first;
                 if (curFirst < minFirst) {
                     minFirst = curFirst;
                     pairIdx = scanIdx;
                 }
             } /* for */
         }
-        cases.pairs[pairIdx] = std::make_pair(48, cases.size);
-        cases.size = cases.size + 1;
+        ts.cases.pairs[pairIdx] = std::make_pair(48, ts.cases.size);
+        ts.cases.size = ts.cases.size + 1;
         goto L11523;
     } else if (fldType == CharType) {
         /* The next byte of the word the chars just before it began, from
            the top down, as b6cc lays them. */
-        if (cases.runFree < 8 or cases.runWord != cases.size - 1) {
-            cases.runWord = cases.size;
-            cases.runFree = 48;
-            cases.size = cases.size + 1;
+        if (ts.cases.runFree < 8 or ts.cases.runWord != ts.cases.size - 1) {
+            ts.cases.runWord = ts.cases.size;
+            ts.cases.runFree = 48;
+            ts.cases.size = ts.cases.size + 1;
         }
         fld->fpk.pckfield = true;
         fld->fpk.width = 8;
-        fld->fpk.shift = cases.runFree - 8;
-        fld->pck.offset = cases.runWord;
-        cases.runFree = cases.runFree - 8;
+        fld->fpk.shift = ts.cases.runFree - 8;
+        fld->pck.offset = ts.cases.runWord;
+        ts.cases.runFree = ts.cases.runFree - 8;
     } else if (fldType.p.pk == kindArray and isCharBased(fldType)) {
         /* An array of chars goes on from the last char's byte, and what
            follows it from its own last; its first byte is kept in shift. */
         int64_t bias = 0;
-        if (cases.runFree >= 8 and cases.runWord == cases.size - 1) {
-            bias = (48 - cases.runFree) / 8;
-            fld->pck.offset = cases.runWord;
+        if (ts.cases.runFree >= 8 and ts.cases.runWord == ts.cases.size - 1) {
+            bias = (48 - ts.cases.runFree) / 8;
+            fld->pck.offset = ts.cases.runWord;
         } else
-            fld->pck.offset = cases.size;
+            fld->pck.offset = ts.cases.size;
         fld->fpk.pckfield = false;
         fld->fpk.shift = bias;
         int64_t endByte = bias + byteSize(fldType);
-        cases.size = fld->pck.offset + (endByte + 5) / 6;
-        cases.runFree = 0;
+        ts.cases.size = fld->pck.offset + (endByte + 5) / 6;
+        ts.cases.runFree = 0;
         if (endByte % 6 != 0) {
-            cases.runWord = cases.size - 1;
-            cases.runFree = 48 - 8 * (endByte % 6);
+            ts.cases.runWord = ts.cases.size - 1;
+            ts.cases.runFree = 48 - 8 * (endByte % 6);
         }
     } else {
         fld->fpk.pckfield = false;
-        fld->pck.offset = cases.size;
-        cases.size = cases.size + typeSize(fldType);
+        fld->pck.offset = ts.cases.size;
+        ts.cases.size = ts.cases.size + typeSize(fldType);
     }
 } /* packOneField */
 
-parseRecordDecl::parseRecordDecl(TPtr & rectype, bool isOuterDecl_, bool isUnion_)
-    : isOuterDecl(isOuterDecl_), isUnion(isUnion_)
+static void parseRecordDecl(TPtr & rectype, bool isOuterDecl_, bool isUnion,
+                            int64_t skipTarget)
 {
-    TPtr &curType = parseTypeRef::super.back()->curType;
-    IdentRecPtr &curEnum = parseTypeRef::super.back()->curEnum;
-    IdentRecPtr &lastEnum = parseTypeRef::super.back()->lastEnum;
-    int64_t &skipTarget = parseTypeRef::super.back()->skipTarget;
-    parseTypeRef::caserec &cases = parseTypeRef::super.back()->cases;
+    IdentRecPtr prevField;
+    caserec cases1, cases2;
+    // lsbOrder is shared, and parsing a member's own type-spec resets it, so
+    // the record's own order is kept here.
+    bool recIsLsb = lsbOrder;
     int64_t savedLookup2 = lookup2;
-
-    super.push_back(this);
 
     if (SY != BEGINSY)
         requiredSymErr(BEGINSY);
@@ -6646,8 +6608,8 @@ parseRecordDecl::parseRecordDecl(TPtr & rectype, bool isOuterDecl_, bool isUnion
     // parsed straight into curType (promoted -- true-C anonymous members).
     // Inline 'struct {'/'union {' in a body is always anonymous; a named
     // nested record uses a typedef'd type name.
-    cases1 = cases;                     // union base: offset + packing state
-    cases2 = cases;                     // running max extent (union only)
+    cases1 = ts.cases;                     // union base: offset + packing state
+    cases2 = ts.cases;                     // running max extent (union only)
     while (has(Bits(IDENT, TYPESY, ENUMSY, STRUCTSY) | Bits(UNIONSY, LSBSY, CONSTSY), SY)) {
         // 'struct {' is an anonymous member; 'struct X' begins a type.
         bool anonymous = false;
@@ -6658,12 +6620,12 @@ parseRecordDecl::parseRecordDecl(TPtr & rectype, bool isOuterDecl_, bool isUnion
         if (anonymous) {
             bool nestedIsUnion = (SY == UNIONSY);
             if (isUnion)
-                cases = cases1;
+                ts.cases = cases1;
             lookupMode = lookField;
             inSymbol();                 // consume 'struct'/'union'
-            parseRecordDecl(curType, false, nestedIsUnion);   // consumes { ... }
-            if (isUnion and unionMemberBigger(cases2, cases))
-                cases2 = cases;
+            parseRecordDecl(ts.curType, false, nestedIsUnion, skipTarget);   // consumes { ... }
+            if (isUnion and unionMemberBigger(cases2, ts.cases))
+                cases2 = ts.cases;
             if (SY == SEMICOLON) {
                 lookupMode = lookField;
                 inSymbol();
@@ -6674,44 +6636,44 @@ parseRecordDecl::parseRecordDecl(TPtr & rectype, bool isOuterDecl_, bool isUnion
                     // In a union each declarator is a separate member starting
                     // at the union base.
                     if (isUnion)
-                        cases = cases1;
+                        ts.cases = cases1;
                     // lookField never sets isDefined (see Declarator);
                     // foundRec != NULL is the correct "already a field of this
                     // record" signal here.
                     if (d.foundRec)
                         error(errIdentAlreadyDefined);
-                    curEnum = besm6_alloc_record<IdentRec>(
+                    ts.curEnum = besm6_alloc_record<IdentRec>(
                         offsetof(IdentRec, szField));
-                    curEnum->id = d.name;
-                    curEnum->pck.nidx = ord(fieldHash[d.bucket]);
-                    curEnum->pck.cl = FIELDID;
-                    curEnum->uptype() = curType;
-                    curEnum->fpk.pckfield = false;
-                    curEnum->fpk.shift = 0;
-                    curEnum->fpk.width = d.width;
-                    fieldHash[d.bucket] = curEnum;
-                    if (curType.rep()->fields == NULL)
-                        curType.rep()->fields = curEnum;
+                    ts.curEnum->id = d.name;
+                    ts.curEnum->pck.nidx = ord(fieldHash[d.bucket]);
+                    ts.curEnum->pck.cl = FIELDID;
+                    ts.curEnum->uptype() = ts.curType;
+                    ts.curEnum->fpk.pckfield = false;
+                    ts.curEnum->fpk.shift = 0;
+                    ts.curEnum->fpk.width = d.width;
+                    fieldHash[d.bucket] = ts.curEnum;
+                    if (ts.curType.rep()->fields == NULL)
+                        ts.curType.rep()->fields = ts.curEnum;
                     else
-                        lastEnum->list() = curEnum;
-                    lastEnum = curEnum;
-                    packOneField(curEnum, d.type);
-                    if (isUnion and unionMemberBigger(cases2, cases))
-                        cases2 = cases;
+                        ts.lastEnum->list() = ts.curEnum;
+                    ts.lastEnum = ts.curEnum;
+                    packOneField(ts.curEnum, d.type, recIsLsb);
+                    if (isUnion and unionMemberBigger(cases2, ts.cases))
+                        cases2 = ts.cases;
                 }, true);
         }
         lookupMode = lookField;
     }
     if (isUnion)
-        cases = cases2;
+        ts.cases = cases2;
 
     // psize/bits belong to the *type* being defined; an inline anonymous
     // member (isOuterDecl_ == false) has no type of its own -- its extent is
     // already reflected in the shared `cases` that its caller reads.
     if (isOuterDecl_) {
-        rectype.p.psize = cases.size;
-        if ((cases.size == 1) and (cases.count == 1))
-            rectype.p.bits = 48 - cases.pairs[0].first;
+        rectype.p.psize = ts.cases.size;
+        if ((ts.cases.size == 1) and (ts.cases.count == 1))
+            rectype.p.bits = 48 - ts.cases.pairs[0].first;
         else
             rectype.p.bits = 48;
         prevField = rectype.rep()->fields;
@@ -6728,14 +6690,20 @@ parseRecordDecl::parseRecordDecl(TPtr & rectype, bool isOuterDecl_, bool isUnion
 // declaration-time constant-value parser.  Only the forward declaration
 // (above) is visible here.
 
-parseTypeRef::parseTypeRef(TPtr & newtype, int64_t skipTarget_)
-    : skipTarget(skipTarget_)
+TPtr parseTypeRef(int64_t skipTarget)
 {
+    int64_t bitWidth, span, rangeCnt, curDim;
+    int64_t nextEnum, enumName, enumBucket;
+    bool hasExplicit;
+    TPtr tempType{};
+    rangeList ranges;
+    rangeRec curRange;
+    trstate savedTs;
     bool &inTypeDef = programme::super.back()->inTypeDef;
-    super.push_back(this);
+    savedTs = ts;
     lsbOrder = false;
     isForwardRef = false;
-    tag = NULL;
+    ts.tag = NULL;
 L12247:
     if (SY == CONSTSY) {
         // A qualifier, read and dropped: nothing here is read-only.
@@ -6752,8 +6720,8 @@ L12247:
         nextEnum = 0;
         hasExplicit = false;
         lookupMode = lookDef;
-        curField = NULL;
-        curType.setRep(
+        ts.curField = NULL;
+        ts.curType.setRep(
             besm6_alloc_record<Types>(offsetof(Types, szScalar)));
         while (SY == IDENT) {
             if (isDefined)
@@ -6779,28 +6747,28 @@ L12247:
                     error(62); /* errIntNeeded */
                 hasExplicit = true;
             }
-            curEnum = besm6_alloc_record<IdentRec>(
+            ts.curEnum = besm6_alloc_record<IdentRec>(
                 offsetof(IdentRec, szIdent));
-            curEnum->pck.nidx = ord(symHash[enumBucket]);
-            curEnum->id = enumName;
-            curEnum->pck.offset = curFrameRegTemplate;
-            curEnum->typ = curType;
-            curEnum->pck.cl = ENUMID;
-            curEnum->list() = NULL;
-            curEnum->value() = nextEnum;
-            symHash[enumBucket] = curEnum;
+            ts.curEnum->pck.nidx = ord(symHash[enumBucket]);
+            ts.curEnum->id = enumName;
+            ts.curEnum->pck.offset = curFrameRegTemplate;
+            ts.curEnum->typ = ts.curType;
+            ts.curEnum->pck.cl = ENUMID;
+            ts.curEnum->list() = NULL;
+            ts.curEnum->value() = nextEnum;
+            symHash[enumBucket] = ts.curEnum;
             /* work.p2c increments an int and the machine keeps it one; here
                nextEnum is a 41-bit word in an int64_t, so the carry out of
                the sign bit has to be dropped rather than land in what would
                be the exponent field. */
             nextEnum = (nextEnum + 1) & INT41_MASK;
             span = span + 1;
-            if (curField == NULL) {
-                curType.rep()->enums = curEnum;
+            if (ts.curField == NULL) {
+                ts.curType.rep()->enums = ts.curEnum;
             } else {
-                curField->list() = curEnum;
+                ts.curField->list() = ts.curEnum;
             }
-            curField = curEnum;
+            ts.curField = ts.curEnum;
             if (SY == COMMA) {
                 lookupMode = lookDef;
                 inSymbol();
@@ -6810,25 +6778,25 @@ L12247:
             }
         }
         checkSymAndRead(ENDSY);
-        if (curField == NULL) {
-            curType = BooleanType;
+        if (ts.curField == NULL) {
+            ts.curType = BooleanType;
             error(errNoIdent);
         } else {
-            curType.rep()->numen = span;
+            ts.curType.rep()->numen = span;
             // start = -1 suppresses the name table (the value then prints as
             // an integer): explicit values can be sparse or negative,
             // so there is no dense name array to index by value.
-            curType.rep()->start = hasExplicit ? -1 : 0;
-            curType.p.psize = 1;
+            ts.curType.rep()->start = hasExplicit ? -1 : 0;
+            ts.curType.p.psize = 1;
             // Explicit values may be sparse or negative -> a full 48-bit
             // value field (like int); else the packed minimum.
-            curType.p.bits = hasExplicit ? 48
+            ts.curType.p.bits = hasExplicit ? 48
                              : (48 - minel((span - 1) & ((1L << 48) - 1)));
-            curType.p.pk = kindScalar;
-            curEnum = curType.rep()->enums;
-            while (curEnum) {
-                curEnum->typ = curType;
-                curEnum = curEnum->list();
+            ts.curType.p.pk = kindScalar;
+            ts.curEnum = ts.curType.rep()->enums;
+            while (ts.curEnum) {
+                ts.curEnum->typ = ts.curType;
+                ts.curEnum = ts.curEnum->list();
             }
         }
     } else
@@ -6836,20 +6804,20 @@ L12247:
         inSymbol();
         if (not (SY == IDENT or SY == TYPESY)) {
             error(errNoIdent);
-            curType = voidPtr;
+            ts.curType = voidPtr;
         } else {
             if (SY == TYPESY) {
-                curType = getPtrType(symType);
+                ts.curType = getPtrType(symType);
             } else if (hashTravPtr == NULL) {
                 if (inTypeDef) {
-                    if (knownInType(curEnum)) {
-                        curType = curEnum->typ;
+                    if (knownInType(ts.curEnum)) {
+                        ts.curType = ts.curEnum->typ;
                     } else {
                         definePtrType(IntegerType);
                     }
                 } else {
 L12366:             error(errNotAType);
-                    curType = voidPtr;
+                    ts.curType = voidPtr;
                 }
             } else
                 goto L12366;
@@ -6857,7 +6825,7 @@ L12366:             error(errNotAType);
         }
     } else if (SY == IDENT or SY == TYPESY) {
         if (SY == TYPESY) {
-            curType = symType;
+            ts.curType = symType;
         } else if (hashTravPtr == NULL and inTypeDef) {
             // C-style forward-referenced typedef pointer, e.g.
             // 'typedef expr *eptr;' parsed before 'expr' itself is
@@ -6865,8 +6833,8 @@ L12366:             error(errNotAType);
             // Mirrors the '^expr' handling in the MUL branch above,
             // just entered from a bare (not '*'-prefixed) name because
             // here the '*' is the caller's declarator, not ours.
-            if (knownInType(curEnum)) {
-                curType = curEnum->typ;
+            if (knownInType(ts.curEnum)) {
+                ts.curType = ts.curEnum->typ;
             } else {
                 definePtrType(IntegerType);
             }
@@ -6879,18 +6847,18 @@ L12366:             error(errNotAType);
         // A later specifier that is not int wins, making 'unsigned char' a
         // char.  Only a built-in type keyword is taken -- a typedef name is
         // raised to TYPESY by markTypeSym, which does not run here.
-        while (isIntTyp(curType) and SY == TYPESY) {
-            curType = symType;
+        while (isIntTyp(ts.curType) and SY == TYPESY) {
+            ts.curType = symType;
             inSymbol();
         }
-        if (isIntTyp(curType) and SY == COLON) {
+        if (isIntTyp(ts.curType) and SY == COLON) {
             inSymbol();
             if (SY != INTCONST)
                 error(errNumberTooLarge);
             else {
                 bitWidth = curToken.ii;
                 inSymbol();
-                curType = mkIntScl(bitWidth);
+                ts.curType = mkIntScl(bitWidth);
             }
         }
     } else {
@@ -6908,15 +6876,15 @@ L12366:             error(errNotAType);
             bool typeIsUnion = (SY == UNIONSY);
             if (readTag())
                 goto L12460;
-            curType.setRep(
+            ts.curType.setRep(
                 besm6_alloc_record<Types>(offsetof(Types, szStruct)));
-            curType.rep()->variants.setRep(NULL);
-            curType.rep()->fields = NULL;
-            curType.rep()->flag = false;
-            curType.rep()->lsbord = lsbOrder;
-            curType.p.psize = 0;
-            curType.p.bits = 48;
-            curType.p.pk = kindStruct;
+            ts.curType.rep()->variants.setRep(NULL);
+            ts.curType.rep()->fields = NULL;
+            ts.curType.rep()->flag = false;
+            ts.curType.rep()->lsbord = lsbOrder;
+            ts.curType.p.psize = 0;
+            ts.curType.p.bits = 48;
+            ts.curType.p.pk = kindStruct;
             // Captured after curType's word is fully set (psize/bits/pk),
             // not right after setRep(): fieldOwner is compared word-for-word
             // (TPtr::operator==) against each field's uptype() in
@@ -6924,22 +6892,22 @@ L12366:             error(errNotAType);
             // would silently defeat every "already a field of this
             // record" duplicate check.
             TPtr outerOwner = fieldOwner;   // a record defined inside another's body
-            fieldOwner = curType;
-            cases.size = 0;
-            cases.count = 0;
-            cases.runFree = 0;
-            parseRecordDecl(curType, true, typeIsUnion);
+            fieldOwner = ts.curType;
+            ts.cases.size = 0;
+            ts.cases.count = 0;
+            ts.cases.runFree = 0;
+            parseRecordDecl(ts.curType, true, typeIsUnion, skipTarget);
             fieldOwner = outerOwner;
         } else {
             error(errNotAType);
         }
     }
-    if (tag != NULL) {
-        tag->typ.rep()->base = curType;
-        tag->typ = curType;
+    if (ts.tag != NULL) {
+        ts.tag->typ.rep()->base = ts.curType;
+        ts.tag->typ = ts.curType;
     }
 L12460:
-    tempType = curType;
+    tempType = ts.curType;
     rangeCnt = 0;
     while (SY == LBRACK) {
         parseArrSz(curRange.asize);
@@ -6951,14 +6919,16 @@ L12460:
         }
         checkSymAndRead(RBRACK);
     }
-    curType = tempType;
+    ts.curType = tempType;
     for (curDim = rangeCnt - 1; curDim >= 0; --curDim) {
-        curType = makeArrayType(ranges[curDim].asize, curType);
+        ts.curType = makeArrayType(ranges[curDim].asize, ts.curType);
     }
 /* L13020: */
     if (errors)
         skip(skipToSet | Bits(RPAREN, RBRACK, SEMICOLON));
-    newtype = curType;
+    TPtr result = ts.curType;
+    ts = savedTs;
+    return result;
 } /* parseTypeRef */
 
 /* Lay an enumeration's names into the constant pool, once, and remember
@@ -8316,8 +8286,8 @@ int64_t registerDecls(IdentRecPtr & decls)
         TPtr regType{};
         bool forwardRef;
         {
-            parseTypeRef regTypeParser(regType, skipToSet | Bits(IDENT, SEMICOLON));
-            forwardRef = regTypeParser.isForwardRef;
+            regType = parseTypeRef(skipToSet | Bits(IDENT, SEMICOLON));
+            forwardRef = isForwardRef;
         }
         Declarator d = parseOneDeclarator(regType, forwardRef);
         // The pointee goes through regBase because it is needed again
@@ -9697,12 +9667,7 @@ void parseParameters(SigPtr matchTo)
             break;
         }
         TPtr paramType{};
-        // Scoped exactly as parseGroupedDecls's typeParser is: see its
-        // comment for why parseTypeRef::super must be popped back before
-        // any registration code runs.
-        {
-            parseTypeRef paramTypeParser(paramType, skipToSet | Bits(IDENT, RPAREN, COMMA));
-        }
+        paramType = parseTypeRef(skipToSet | Bits(IDENT, RPAREN, COMMA));
         // Set only here, and only once parseTypeRef is done, so that a
         // struct spelled out in the parameter's own type-spec still holds
         // its fields to the usual "every declarator is named" rule.
@@ -9953,10 +9918,9 @@ programme::programme(int64_t & argRetSizePtr, IdentRecPtr const l2idr2z_, bool b
                 bool forwardRef;
                 lookup2 = lookupMode = lookDef;
                 {
-                    parseTypeRef typeParser(constBase,
-                        skipToSet | Bits(IDENT, MUL, LPAREN, COMMA) |
+                    constBase = parseTypeRef(skipToSet | Bits(IDENT, MUL, LPAREN, COMMA) |
                         Bits(SEMICOLON));
-                    forwardRef = typeParser.isForwardRef;
+                    forwardRef = isForwardRef;
                 }
                 bool moreConsts = true;
                 while (moreConsts) {
@@ -10122,8 +10086,8 @@ programme::programme(int64_t & argRetSizePtr, IdentRecPtr const l2idr2z_, bool b
         // the same for the same reason.
         lookup2 = lookupMode = lookDef;
         {
-            parseTypeRef typeParser(baseTy, skipToSet | Bits(IDENT, MUL, LPAREN, COMMA) | Bits(SEMICOLON));
-            forwardRef = typeParser.isForwardRef;
+            baseTy = parseTypeRef(skipToSet | Bits(IDENT, MUL, LPAREN, COMMA) | Bits(SEMICOLON));
+            forwardRef = isForwardRef;
         }
         if (SY == SEMICOLON) {
             /* 'struct X { ... };' declares the tag alone. */
