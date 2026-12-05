@@ -9439,32 +9439,30 @@ void defineRoutine(bool bodyBlock = false)
     outputObjFile();
 } /* defineRoutine */
 
-struct initScalars {
+/* The type and the number regSysProc gives the next routine it registers. */
+static int64_t sysProcNum;
+static TPtr temptype;
+
+static void regSysProc(int64_t procId)
+{
+    IdentRecPtr &curIdRec = programme::super.back()->curIdRec;
+    curIdRec = besm6_alloc_record<IdentRec>(
+        offsetof(IdentRec, szSys));
+    // curIdRec@ := [procId, 0, , temptype, ROUTINEID, sysProcNum];
+    curIdRec->id = procId;
+    curIdRec->pck.offset = 0;
+    curIdRec->typ = temptype;
+    curIdRec->pck.cl = ROUTINEID;
+    curIdRec->procno() = sysProcNum;
+    addToHashTab(curIdRec);
+    sysProcNum = sysProcNum + 1;
+} /* registerSysProc */
+
+void initScalars()
+{
     Word savedIdent;
     int64_t topSize;
-    int64_t sysProcNum;
-    TPtr temptype;
-    IdentRecPtr &curIdRec;
-
-    void regSysProc(int64_t procId) {
-        curIdRec = besm6_alloc_record<IdentRec>(
-            offsetof(IdentRec, szSys));
-        // curIdRec@ := [procId, 0, , temptype, ROUTINEID, sysProcNum];
-        curIdRec->id = procId;
-        curIdRec->pck.offset = 0;
-        curIdRec->typ = temptype;
-        curIdRec->pck.cl = ROUTINEID;
-        curIdRec->procno() = sysProcNum;
-        addToHashTab(curIdRec);
-        sysProcNum = sysProcNum + 1;
-    } /* registerSysProc */
-
-    initScalars();
-};
-
-initScalars::initScalars() :
-    curIdRec(programme::super.back()->curIdRec)
-{
+    IdentRecPtr &curIdRec = programme::super.back()->curIdRec;
     IdentRecPtr programObj;
     BooleanType.setRep(
         besm6_alloc_record<Types>(offsetof(Types, szScalar)));
@@ -10475,89 +10473,93 @@ L23301:
     /* 23364 */
 } /* programme */
 
-struct initTables {
+static void initInsnTemplates()
+{
+    Insn insn;
     int64_t idx, jdx;
 
-    void initInsnTemplates() {
-        Insn insn;
+    for (insn = ATX; insn <= MADDJ; succ(insn))
+        InsnTemp[insn] = insn * 010000;
+    InsnTemp[ELFUN] = 0500000;
+    jdx = KUTC;
+    for (insn = UTC; insn <= VJM; succ(insn)) {
+        InsnTemp[insn] = jdx;
+        jdx = (jdx + 0100000);
+    }
+    for (idx=1; idx <= 15; ++idx)
+        indexreg[idx] = idx * frameRegTemplate;
+    jumpType = InsnTemp[UJ];
+} /* initInsnTemplates */
 
-        for (insn = ATX; insn <= MADDJ; succ(insn))
-            InsnTemp[insn] = insn * 010000;
-        InsnTemp[ELFUN] = 0500000;
-        jdx = KUTC;
-        for (insn = UTC; insn <= VJM; succ(insn)) {
-            InsnTemp[insn] = jdx;
-            jdx = (jdx + 0100000);
-        }
-        for (idx=1; idx <= 15; ++idx)
-            indexreg[idx] = idx * frameRegTemplate;
-        jumpType = InsnTemp[UJ];
-    } /* initInsnTemplates */
+static void regKeyWords()
+{
+    int64_t idx;
+    static constexpr int64_t resWordNameBase[20] = {
+            toText("const"),
+            toText("typedef"),
+            toText("enum"),
+            toText("__lsb"),
+            toText("struct"),
+            toText("if"),
+            toText("switch"),
+            toText("while"),
+            toText("for"),
+            toText("goto"),
+            toText("else"),
+            toText("do"),
+            toText("extern"),
+            toText("break"),
+            toText("continue"),
+            toText("case"),
+            toText("default"),
+            toText("union"),
+            toText("return"),
+            toText("static")};
+    SY = CONSTSY;
+    charClass = NOOP;
+    // CONSTSY..STATICSY are the consecutive reserved-word table. TYPESY
+    // sits before CONSTSY, outside this range; predefined type names are
+    // registered as TYPESY keywords later, by initScalars.
+    for (idx = 0; idx <= 19; ++idx) {
+        regResWord(resWordNameBase[idx]);
+        succ(SY);
+    }
+    SY = NOSY;
+    regResWord(toText("_Noretur"));     // names are eight characters
+} /* regKeyWords */
 
-    void regKeyWords() {
-        static constexpr int64_t resWordNameBase[20] = {
-                toText("const"),
-                toText("typedef"),
-                toText("enum"),
-                toText("__lsb"),
-                toText("struct"),
-                toText("if"),
-                toText("switch"),
-                toText("while"),
-                toText("for"),
-                toText("goto"),
-                toText("else"),
-                toText("do"),
-                toText("extern"),
-                toText("break"),
-                toText("continue"),
-                toText("case"),
-                toText("default"),
-                toText("union"),
-                toText("return"),
-                toText("static")};
-        SY = CONSTSY;
-        charClass = NOOP;
-        // CONSTSY..STATICSY are the consecutive reserved-word table. TYPESY
-        // sits before CONSTSY, outside this range; predefined type names are
-        // registered as TYPESY keywords later, by initScalars.
-        for (idx = 0; idx <= 19; ++idx) {
-            regResWord(resWordNameBase[idx]);
-            succ(SY);
-        }
-        SY = NOSY;
-        regResWord(toText("_Noretur"));     // names are eight characters
-    } /* regKeyWords */
+static void initArrays()
+{
+    clearLits();
+} /* initArrays */
 
-    void initArrays() {
-        clearLits();
-    } /* initArrays */
+static void initSets()
+{
+    skipToSet = (blockBegSys | statBegSys) & ~ Bits(CASESY);
+    bigSkipSet = skipToSet | statEndSys;
+} /* initSets */
 
-    void initSets() {
-        skipToSet = (blockBegSys | statBegSys) & ~ Bits(CASESY);
-        bigSkipSet = skipToSet | statEndSys;
-    } /* initSets */
-
-    initTables () {
-        initArrays();
-        initInsnTemplates();
-        initSets();
-        for (idx = 0; idx <= 127; ++idx) {
-            symHash[idx] = NULL;
-            fieldHash[idx] = NULL;
-            KeyWordHashTabBase[idx] = NULL;
-        }
-        regKeyWords();
-        internHead = NULL;
-        numLabTop = 0;
-        totalErrors = 0;
-        heapCallsCnt = 0;
-        objHalfIdx = 2;
-        readNext = true;
-        curFrameRegTemplate = frameRegTemplate;
-        curProcNesting = 1;
-    } /* initTables */
-};
+void initTables()
+{
+    int64_t idx;
+    initArrays();
+    initInsnTemplates();
+    initSets();
+    for (idx = 0; idx <= 127; ++idx) {
+        symHash[idx] = NULL;
+        fieldHash[idx] = NULL;
+        KeyWordHashTabBase[idx] = NULL;
+    }
+    regKeyWords();
+    internHead = NULL;
+    numLabTop = 0;
+    totalErrors = 0;
+    heapCallsCnt = 0;
+    objHalfIdx = 2;
+    readNext = true;
+    curFrameRegTemplate = frameRegTemplate;
+    curProcNesting = 1;
+} /* initTables */
 
 void finalize()
 {
