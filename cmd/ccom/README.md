@@ -144,7 +144,8 @@ source rather than about `cpp`'s output. The first file a marker names is the so
 any other is printed under a line with that file's name, the line itself keeping its usual shape so
 the marks still fall under it. Names are kept to 59 characters. Any other line beginning with `#` is
 an error, which is what an unpreprocessed `#define` meets.
-`-V` reports the arena peak. `work.p2c` is to lose its listing when it is ported.
+`-V` reports the arena peak; `b6ccom` also names the line being read when it was reached, which is
+where the arena was next given back. `work.p2c` is to lose its listing when it is ported.
 
 **The texts are on disk**, a line `n text` each in `ccom.err`, staged as `/usr/lib/ccom.err` on the
 `/usr` pack, where it takes one block. `ccom` reads the file when it reports an error, a line at a time
@@ -315,10 +316,23 @@ of image.
 ## Does the compiler fit?
 
 `/usr/bin/ccom` is 20,731 words of 28,672, and its arena takes what is left: 6,848 words, of which
-compiling `work` needs 6,425, and that is the tightest thing about it. The two big files use the buffers
+compiling `work` needs 6,497, and that is the tightest thing about it. The two big files use the buffers
 stdio keeps for stdin and stdout (`lib/iobufs.c`), since nothing is left for malloc; a first version let
 it fail, and made a system call per character. A program of one's own starts with 6,733 of them free.
 Before the port I had estimated 28,297 in all, arena included.
+
+**Taking the nesting out of the compiler's own source**, since C has none: of its 82 nested routines,
+`tools/nesting.py` tells which reach a frame around them and which can move to file scope as they are,
+and `test/samecc.sh` proves a move changed nothing, running the native compiler of a revision and the
+new one on every test and on that revision's units. The fixpoint cannot: both of its compilers compile
+the same source, so a name that came to mean a different variable would pass. A moved routine is
+`static`. A routine's record costs the same nested or not, 8 words and 3 a parameter, but it lives as
+long as the scope it is declared in, and `work`'s peak falls in `programme`'s own body. A routine moved
+out from level 3 was alive there anyway; one from level 4 was not, and costs its record at the peak.
+The first nine, which reach no frame (`escape` in `lex`, and in `work` `isCheapLval`, `enterType`,
+`mkStandIn`, `isMain` and the initializer's `addInitItem`, `putGap`, `emitInit`, `packsChars`), left
+the image as it was and cost 72 words there, six of them from level 4. All 39 at level 4 would cost
+about 470 of the 351 left, so `work` will have to become two units before the end.
 
 **What a header costs** (`test/hdrcost.sh`). A routine declared takes 8 words of arena and each parameter
 3 more, `...` included, whatever its type: the parameter names stay in the signature. `<stdio.h>`, 58

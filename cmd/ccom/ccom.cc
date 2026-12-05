@@ -522,6 +522,9 @@ std::string Real::print() const
 int64_t heap[32768];
 int64_t heapBase = 100, heapLimit = 074000;
 int64_t avail = 100, maxHeap;
+// The source line being read when the arena reached maxHeap, for -V.
+int64_t maxHeapLine;
+extern int64_t lineCnt;
 /* The top of the heap, moved down to reserve a region whose lifetime is a
    statement's, not an arena mark's.  settop() publishes it to the allocator,
    so besm6_alloc_words' own limit test keeps allocation out of those words. */
@@ -610,8 +613,10 @@ void rollup(void * p)
         fprintf(stderr, "Cannot rollup from %p to %p\n", (void*)(heap + avail), p);
         exit(1);
     }
-    if (maxHeap < avail)
+    if (maxHeap < avail) {
         maxHeap = avail;
+        maxHeapLine = lineCnt;
+    }
     avail = reinterpret_cast<int64_t*>(p) - heap;
     if (heap + avail != p) {
         fprintf(stderr, "Cannot rollup to unaligned pointer %p\n", p);
@@ -10853,7 +10858,8 @@ L9999:  printf(" IN %ld LINES %ld ERRORS\n", lineCnt-1, totalErrors);
     } else {
         finalize();
         if (verbose)
-            fprintf(stderr, "arena %ld words\n", (long)maxHeap);
+            fprintf(stderr, "arena %ld words, most at line %ld\n",
+                    (long)maxHeap, (long)maxHeapLine);
         fclose(asmOut);
         asmOut = NULL;
         exit(0);

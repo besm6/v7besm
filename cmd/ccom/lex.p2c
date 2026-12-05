@@ -296,6 +296,21 @@ extern int skipSp() {
 }
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* What a letter after a backslash stands for, or 0. */
+static int escape(char c) {
+    switch (c) {
+    case 'a': case 'A': return 7;
+    case 'b': case 'B': return 8;
+    case 'f': case 'F': return 12;
+    case 'n': case 'N': return 10;
+    case 'r': case 'R': return 13;
+    case 't': case 'T': return 9;
+    case 'v': case 'V': return 11;
+    }
+    return 0;
+} /* escape */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 extern void inSymbol() { /* inSymbol */
 /* Six characters more than doCharConst's 125 and its six-word lead-in: the
    padding word is unpacked past the last character, and a string filling its
@@ -324,21 +339,6 @@ int val;
 int jb1473[8];
 int textLit;
 symbol prevSY;                  /* a struct, union or enum keyword: a tag follows */
-//
-//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-/* What a letter after a backslash stands for, or 0. */
-int escape(char c) {
-    switch (c) {
-    case 'a': case 'A': return 7;
-    case 'b': case 'B': return 8;
-    case 'f': case 'F': return 12;
-    case 'n': case 'N': return 10;
-    case 'r': case 'R': return 13;
-    case 't': case 'T': return 9;
-    case 'v': case 'V': return 11;
-    }
-    return 0;
-} /* escape */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 void doCharConst(char lim) {

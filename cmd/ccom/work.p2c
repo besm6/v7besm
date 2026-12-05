@@ -549,6 +549,140 @@ static int allocGlobalObject(irptr arg) {
 } /* allocGlobalObject */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+static int isCheapLval(eptr e) {
+/* An lvalue whose address is reached without touching the accumulator and
+   without side effects: a plain variable, a dereference of one, a field of
+   such an lvalue, or an element at a variable index.  genRMWAssign may walk
+   one of these twice instead of materializing its address on the stack.
+   The element case does not look at the base for the same reason the field
+   case does not add code: reaching it only adjusts the displacement.
+   A pinned base (NOOP) is the cheapest of all -- genFullExpr answers it with
+   a bare descriptor, and at most a WTC/VTM reload for a base sharing the
+   fallback register, neither of which touches the accumulator -- but only on
+   that path: the arm that finds the register no longer live rebuilds the
+   address from expr2, which does cost instructions and the accumulator. */
+int idxOffset;
+    switch (e->op) {
+    case GETVAR:   return true;
+    case DEREF:    return e->expr1->op == GETVAR;
+    case GETFIELD: return isCheapLval(e->expr1);
+    case GETELT:   return stripIdx(e->expr2, &idxOffset)->op == GETVAR;
+    case NOOP:     return (e->typ.p.psize != 0) | has(liveRegs, e->typ.p.pad);
+    default:       return false;
+    }
+} /* isCheapLval */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* A type name entered in the current scope: a typedef, or a tag in the
+   mirror bucket. */
+static irptr enterType(int name, int bkt, tptr typ) {
+irptr np;
+    np = malloc(offsetof(identrec, szBase));
+    { register identrec *ir = np;
+        ir->id  =  name;
+        ir->typ  =  typ;
+        ir->pck.next  =  symHash[bkt];
+        ir->pck.p.offset  =  curFrameRegTemplate;
+        ir->pck.p.cl  =  TYPEID;
+    }
+    symHash[bkt]  =  np;
+    return np;
+} /* enterType */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* What a tag names before its body, and a typedef name before its
+   definition: a pointer, whose base the body or the definition sets. */
+static tptr mkStandIn(tptr toType) {
+tptr p;
+    p.rep = malloc(offsetof(types, szPtr));
+    p.rep->base = toType;
+    p.p.psize = 1;
+    p.p.bits = 15;
+    p.p.pk = kindPtr;
+    return p;
+} /* mkStandIn */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+static int isMain(irptr rout) {
+    return rout->id == t'main' && curProcNesting == 2;
+} /* isMain */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+static void addInitItem(int value, int count) {
+inititem *item;
+    item = malloc(sizeof(inititem));
+    { register inititem *it = item;
+        it->value  =  value;
+        it->count  =  count;
+        it->where  =  initPos;
+        it->next  =  initList;
+    }
+    initList  =  item;
+    initPos += count;
+} /* addInitItem */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+// Write out what initList says of size words of the module's data, which start
+// at off; the item that came last wins.  The data goes out as it is declared, so
+// no more than one variable's initializer is ever held, and it must not go back.
+static void putGap(int gap) {
+    if (gap)
+        fprintf(asmOut, "    . = . + %d\n", gap);
+} /* putGap */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+static void emitInit(int off, int size) {
+int i, gap;
+inititem *item;
+    fprintf(asmOut, "    .data\n");
+    if (dataPos < 0) {
+        fprintf(asmOut, ".Lglob:\n");
+        dataPos  =  0;
+    }
+    gap  =  off - dataPos;
+    for (i = 0; i < size; ++i) {
+        item  =  initList;
+        while (item && (i < item->where || item->where + item->count <= i))
+            item  =  item->next;
+        if (item == NULL || item->value == 0) {
+            ++gap;
+            continue;
+        }
+        putGap(gap);
+        gap  =  0;
+        putWord(item->value);
+    }
+    putGap(gap);
+    dataPos  =  off + size;
+    backToText();
+} /* emitInit */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* Chars that share words: a record's packed char members or an array member
+   that does not begin a word, rows of chars that do not, and arrays of any of
+   them.  An initializer, a word an item, cannot say yet where they go. */
+static int packsChars(tptr t) {
+irptr f;
+    while (t.p.pk == kindArray) {
+        if (isCharBased(t.rep->base) && (byteSize(t.rep->base) % 6 != 0) &&
+            (t.rep->base.p.pk == kindArray))
+            return true;
+        t  =  t.rep->base;
+    }
+    if (t.p.pk != kindStruct)
+        return false;
+    f  =  t.rep->fields;
+    while (f) {
+        if ((f->typ == charType) && f->fpk.p.pckfield || packsChars(f->typ))
+            return true;
+        if (f->fpk.p.pckfield == 0 && isCharBased(f->typ) && f->fpk.p.shift)
+            return true;
+        f  =  f->list;
+    }
+    return false;
+} /* packsChars */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 extern void programme(int *retSizePtr, irptr procName, int bodyBlock) { /* programme */
 irptr preDefHead, typelist, scopeBound, l2var4z, curIdRec, workidr;
 irptr retRec;                   /* where a wide result goes, or NULL */
@@ -1539,30 +1673,6 @@ insnltyp *condChain, *thenChain;
     insnList->ilm = ilRVAL;
     insnList->st = stWORD;
 } /* genCondOp */
-//
-//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-int isCheapLval(eptr e) {
-/* An lvalue whose address is reached without touching the accumulator and
-   without side effects: a plain variable, a dereference of one, a field of
-   such an lvalue, or an element at a variable index.  genRMWAssign may walk
-   one of these twice instead of materializing its address on the stack.
-   The element case does not look at the base for the same reason the field
-   case does not add code: reaching it only adjusts the displacement.
-   A pinned base (NOOP) is the cheapest of all -- genFullExpr answers it with
-   a bare descriptor, and at most a WTC/VTM reload for a base sharing the
-   fallback register, neither of which touches the accumulator -- but only on
-   that path: the arm that finds the register no longer live rebuilds the
-   address from expr2, which does cost instructions and the accumulator. */
-int idxOffset;
-    switch (e->op) {
-    case GETVAR:   return true;
-    case DEREF:    return e->expr1->op == GETVAR;
-    case GETFIELD: return isCheapLval(e->expr1);
-    case GETELT:   return stripIdx(e->expr2, &idxOffset)->op == GETVAR;
-    case NOOP:     return (e->typ.p.psize != 0) | has(liveRegs, e->typ.p.pad);
-    default:       return false;
-    }
-} /* isCheapLval */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 void genRMWAssign() {
@@ -2663,23 +2773,6 @@ int noComma, flags;
 } /* parseSignature */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-/* A type name entered in the current scope: a typedef, or a tag in the
-   mirror bucket. */
-irptr enterType(int name, int bkt, tptr typ) {
-irptr np;
-    np = malloc(offsetof(identrec, szBase));
-    { register identrec *ir = np;
-        ir->id  =  name;
-        ir->typ  =  typ;
-        ir->pck.next  =  symHash[bkt];
-        ir->pck.p.offset  =  curFrameRegTemplate;
-        ir->pck.p.cl  =  TYPEID;
-    }
-    symHash[bkt]  =  np;
-    return np;
-} /* enterType */
-//
-//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 tptr parseTypeRef(int skipTarget) {
 typedef struct {
             int first, second;
@@ -2703,19 +2796,6 @@ irptr l3idr31z;
 irptr tag;
 int tagName, tagBucket;
 tptr outer121z;
-//
-//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-/* What a tag names before its body, and a typedef name before its
-   definition: a pointer, whose base the body or the definition sets. */
-tptr mkStandIn(tptr toType) {
-tptr p;
-    p.rep = malloc(offsetof(types, szPtr));
-    p.rep->base = toType;
-    p.p.psize = 1;
-    p.p.bits = 15;
-    p.p.pk = kindPtr;
-    return p;
-} /* mkStandIn */
 //
 /* The keyword and the tag after it, if any.  A tag without a body: the type
    it names is curType, and the answer true.  Otherwise tag is the entry the
@@ -3267,11 +3347,6 @@ L13020:
         skip(skipToSet | [RPAREN, RBRACK, SEMICOLON]);
     return curType;
 } /* parseTypeRef */
-//
-//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-int isMain(irptr rout) {
-    return rout->id == t'main' && curProcNesting == 2;
-} /* isMain */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 /* The exit: A is the value, and a void main's is its exit status. */
@@ -4650,56 +4725,6 @@ void beginInitSeg(irptr var, int designator) {
 } /* beginInitSeg */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-void addInitItem(int value, int count) {
-inititem *item;
-    item = malloc(sizeof(inititem));
-    { register inititem *it = item;
-        it->value  =  value;
-        it->count  =  count;
-        it->where  =  initPos;
-        it->next  =  initList;
-    }
-    initList  =  item;
-    initPos += count;
-} /* addInitItem */
-//
-//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-// Write out what initList says of size words of the module's data, which start
-// at off; the item that came last wins.  The data goes out as it is declared, so
-// no more than one variable's initializer is ever held, and it must not go back.
-void putGap(int gap) {
-    if (gap)
-        fprintf(asmOut, "    . = . + %d\n", gap);
-} /* putGap */
-//
-//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-void emitInit(int off, int size) {
-int i, gap;
-inititem *item;
-    fprintf(asmOut, "    .data\n");
-    if (dataPos < 0) {
-        fprintf(asmOut, ".Lglob:\n");
-        dataPos  =  0;
-    }
-    gap  =  off - dataPos;
-    for (i = 0; i < size; ++i) {
-        item  =  initList;
-        while (item && (i < item->where || item->where + item->count <= i))
-            item  =  item->next;
-        if (item == NULL || item->value == 0) {
-            ++gap;
-            continue;
-        }
-        putGap(gap);
-        gap  =  0;
-        putWord(item->value);
-    }
-    putGap(gap);
-    dataPos  =  off + size;
-    backToText();
-} /* emitInit */
-//
-//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 // Write out var's initializer.  A variable declared extern has no place in the
 // module's data until it gets its value there.
 void initVarOut(irptr var, int start) {
@@ -4734,29 +4759,6 @@ inititem *item;
 // '[index]=' designator moves the destination; bare items and 'value:count'
 // fills follow one another.  An unbraced initializer is a single scalar (','
 // separates declarators, not items).
-/* Chars that share words: a record's packed char members or an array member
-   that does not begin a word, rows of chars that do not, and arrays of any of
-   them.  An initializer, a word an item, cannot say yet where they go. */
-int packsChars(tptr t) {
-irptr f;
-    while (t.p.pk == kindArray) {
-        if (isCharBased(t.rep->base) && (byteSize(t.rep->base) % 6 != 0) &&
-            (t.rep->base.p.pk == kindArray))
-            return true;
-        t  =  t.rep->base;
-    }
-    if (t.p.pk != kindStruct)
-        return false;
-    f  =  t.rep->fields;
-    while (f) {
-        if ((f->typ == charType) && f->fpk.p.pckfield || packsChars(f->typ))
-            return true;
-        if (f->fpk.p.pckfield == 0 && isCharBased(f->typ) && f->fpk.p.shift)
-            return true;
-        f  =  f->list;
-    }
-    return false;
-} /* packsChars */
 //
 void parseInitializer(irptr var) {
 eptr boundary;
