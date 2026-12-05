@@ -113,7 +113,7 @@ reaches it off r1; the others pay a `utc`, in some 400 places.
 | `gen` | 2,534 | 4,822 |
 | `parse` | 1,078 | 4,676 |
 | `stmt` | 1,319 | 4,745 |
-| `work` | 2,789 | 5,504 |
+| `work` | 2,832 | 5,535 |
 
 `gen`, the code generator, left `work` once its two routines nested in `programme`, `genFullExpr` and
 `formOperator`, could stand at file scope. They took the three of `programme`'s locals only they used;
@@ -333,8 +333,8 @@ of image.
 
 ## Does the compiler fit?
 
-`/usr/bin/ccom` is 21,243 words of 28,672, and its arena takes what is left: 6,336 words, of which
-compiling `work` needs 5,504, and that is the tightest thing about it. The two big files use the buffers
+`/usr/bin/ccom` is 21,286 words of 28,672, and its arena takes what is left: 6,336 words, of which
+compiling `work` needs 5,535, and that is the tightest thing about it. The two big files use the buffers
 stdio keeps for stdin and stdout (`lib/iobufs.c`), since nothing is left for malloc; a first version let
 it fail, and made a system call per character. A program of one's own starts with 6,733 of them free.
 Before the port I had estimated 28,297 in all, arena included.
@@ -462,6 +462,15 @@ P2C's `assembler` and `fortran` after a parameter list are gone: once a prototyp
 itself, `assembler` only set a flag that made the routine's type differ from an ordinary one's, and
 `fortran` was a relic of the Dubna library. A call compiles to the same code either way. A
 prototype may be repeated, as in C, and `extern` on one changes nothing at file scope.
+
+Inside a routine, `extern` on a variable gives it no storage: the file's own variable of that name,
+if one is in sight, static or not, is the one meant, and otherwise an external
+(`test/run/168_block_extern.p2c`). It used to be taken for a local, without a word. A routine may
+declare an external routine of its own by a prototype, but not one the file already declares:
+that is error 2. The test for a definition completing a prototype took the file's pending one for
+the routine's own and walked the wrong list, crashing `b6ccom` and looping `ccom`; it asks now
+whether the name was found in this scope. A block inside a routine takes no declarations but
+`register` ones.
 
 ## `const`
 

@@ -10078,6 +10078,8 @@ void programme(int64_t & argRetSizePtr, IdentRecPtr const argProcName,
         // plain 'TYPE name;' would then reach here.
         if (d.ptrOnly and SY == LPAREN and d.foundRec and
             d.foundRec->id == d.name and
+            // this scope's: lookDef leaves an outer scope's there too
+            d.wasDefined and
             d.foundRec->pck.cl == ROUTINEID and
             d.foundRec->list() == NULL and
             d.foundRec->preDefLink() and
@@ -10143,6 +10145,25 @@ void programme(int64_t & argRetSizePtr, IdentRecPtr const argProcName,
                     SY != BECOMES)
                     error(64); /* errIncorrectRangeDefinition */
                 declFlag = true;
+                if (externDecl and curProcNesting != 1) {
+                    /* Said extern inside a routine: no storage.  The file's
+                       own variable of that name, if one is in sight, is the
+                       one meant, static or not; otherwise the external. */
+                    declFlag = false;
+                    workidr = curIdRec->next();
+                    while (workidr and workidr->id != d.name)
+                        workidr = workidr->next();
+                    if (workidr and workidr->pck.offset == frameRegTemplate and
+                        (workidr->pck.cl == VARID or workidr->pck.cl == STATICID)) {
+                        curIdRec->pck.offset = frameRegTemplate;
+                        curIdRec->pck.cl = workidr->pck.cl;
+                        curIdRec->value() = workidr->value();
+                        curIdRec->typ = workidr->typ;
+                    } else {
+                        curVal.ii = d.name;
+                        curIdRec->value() = allocExtSymbol(extSymMask);
+                    }
+                }
                 if (curProcNesting == 1) {
                     curExternFile = externFileList;
                     // A reference to the library's or another module's

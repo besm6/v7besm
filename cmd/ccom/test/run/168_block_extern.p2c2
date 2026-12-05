@@ -1,0 +1,2 @@
+int other = 3;
+int helper(int z) { return z * 10; }

@@ -1351,6 +1351,8 @@ routState saved;
         if (curDeclarator.ptrOnly && SY == LPAREN &&
             curDeclarator.foundRec &&
             curDeclarator.foundRec->id == curDeclarator.name &&
+            /* this scope's: lookDef leaves an outer scope's there too */
+            curDeclarator.wasDefined &&
             curDeclarator.foundRec->pck.p.cl == ROUTINEID &&
             curDeclarator.foundRec->list == NULL &&
             curDeclarator.foundRec->r2.preDefLink &&
@@ -1418,6 +1420,27 @@ routState saved;
                     SY != BECOMES)
                     error(64); /* errIncorrectRangeDefinition */
                 declFlag  =  true;
+                if (externDecl && curProcNesting != 1) {
+                    /* Said extern inside a routine: no storage.  The file's
+                       own variable of that name, if one is in sight, is the
+                       one meant, static or not; otherwise the external. */
+                    declFlag  =  false;
+                    workidr  =  curIdRec->pck.p.next;
+                    while (workidr && workidr->id != curDeclarator.name)
+                        workidr  =  workidr->pck.p.next;
+                    if (workidr && workidr->pck.p.offset == frameRegTemplate &&
+                        (workidr->pck.p.cl == VARID || workidr->pck.p.cl == STATICID)) {
+                        { register identrec *ir = curIdRec;
+                            ir->pck.p.offset  =  frameRegTemplate;
+                            ir->pck.p.cl  =  workidr->pck.p.cl;
+                            ir->value  =  workidr->value;
+                            ir->typ  =  workidr->typ;
+                        }
+                    } else {
+                        curVal.i  =  curDeclarator.name;
+                        curIdRec->value  =  allocExtSymbol(extSymMask);
+                    }
+                }
                 if (curProcNesting == 1) {
                     curExternFile  =  externFileList;
                     errName  =  curDeclarator.name;

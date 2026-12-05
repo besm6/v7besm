@@ -1,0 +1,42 @@
+// extern inside a routine: no storage of its own.  The file's own variable of
+// that name, static or not, is the one meant; otherwise the external, here in
+// 168_block_extern.p2c2.  A routine may declare an external routine too.
+int printf(char *, ...);
+int shared = 5;
+static int hidden = 7;
+int table[3] = { 10, 20, 30 };
+
+void bump() {
+    extern int other;
+    extern int shared;
+    other = other + 1;
+    shared = shared + 100;
+}
+
+int sum(int n) {
+    extern int table[];
+    extern int hidden;
+    int i, s;
+    s = hidden;
+    for (i = 0; i < n; ++i)
+        s = s + table[i];
+    return s;
+}
+
+void nested() {
+    int other;
+    other = 99;
+    {
+        printf("local %d\n", other);
+    }
+}
+
+void main(int argc, char **argv) {
+    extern int other;
+    extern int helper(int);
+    int local;
+    local = 1;
+    bump();
+    nested();
+    printf("%d %d %d %d\n", other, shared, sum(3), helper(local));
+}

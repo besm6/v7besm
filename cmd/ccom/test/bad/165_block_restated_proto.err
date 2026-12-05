@@ -1,0 +1,5 @@
+Error 2: Identifier already defined 
+ Previous declaration was not a forward declaration 
+    6      extern int twice(int v);
+^^^^^                      0
+ IN 8 LINES 1 ERRORS

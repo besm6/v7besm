@@ -1,0 +1,8 @@
+// A routine the file has declared, declared again inside a routine: the
+// definition test must not take the file's pending prototype for one of this
+// scope (it crashed and looped once).
+int twice(int v);
+void main(int argc, char **argv) {
+    extern int twice(int v);
+}
+int twice(int v) { return v + v; }
