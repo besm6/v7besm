@@ -406,8 +406,12 @@ five parents the structs became functions and their routines take the same argum
 The host's own shapes stay where they differ: `structBranch` throws rather than jumping through a
 buffer, `processInsn` is the body of the loop it had been inline in, `genOneOp`'s buffer is static,
 there being no image to keep it out of, and `lexer` answers whether to scan again where the native one
-jumps back. `b6ccom` writes the same text for every test and unit as before. `programme`'s frame is
-still `programme::super` there, as are `parseTypeRef`'s and the rest still nested in `work`.
+jumps back. `b6ccom` writes the same text for every test and unit as before. Then `work`'s:
+`programme`'s frame is `curRout` and file-scope variables, saved and set afresh around a nested
+routine as in `work`; `parseTypeRef`'s is the static `ts`, kept aside around each call, with
+`lsbOrder` and `isForwardRef` global as they are in `work`, which is what the two compilers must agree
+on; and no `X::super` is left. The switch's clause chain took `work`'s name, `chain`, since the
+host's `prev` collided with locals elsewhere.
 
 **What a header costs** (`test/hdrcost.sh`). A routine declared takes 8 words of arena and each parameter
 3 more, `...` included, whatever its type: the parameter names stay in the signature. `<stdio.h>`, 58

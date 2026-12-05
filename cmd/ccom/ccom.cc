@@ -1518,49 +1518,59 @@ void defExtern()
     curExternFile->location = 512;
 }
 
-struct programme {
-    programme(int64_t & argRetSizePtr, IdentRecPtr l2idr2z_, bool bodyBlock_ = false);
+void programme(int64_t & argRetSizePtr, IdentRecPtr argProcName,
+               bool argBodyBlock = false);
 
+/* The routine being compiled: its frame and the high-water mark of it, what
+   programme was called with, and the state of its declarations. */
+struct RoutState {
+    int64_t localSize, sizeCount;
+    int64_t *retSizePtr;
     IdentRecPtr procName;
-    IdentRecPtr preDefHead, typelist, scopeBound, curIdRec, workidr;
-    IdentRecPtr retRec;     // where a wide result goes, or NULL
-    bool isPredefined, declFlag, inTypeDef, externDecl;
-    bool done, retSeen, hadParens, typedefPending;
-    int64_t errName;
-    TPtr specType, standIn, typedRetType, ceTyp;
-    Word ceVal;
-    SetOfSYs bodyStatSys;
-    StrLabel * strLabList;
-    /* The switch being parsed.  A label reaches it from wherever it is
-       written. */
-    SwState curSwitch{};          // zero, as stmt.p2c's static starts
-    /* Non-zero while a switch body is being parsed, so a label knows it has
-       one to bind to.  caseStatement counts it up and down, which nests by
-       itself. */
-    int64_t switchDepth;
-    CaseChainPtr curClause, clause, prev;
-    TPtr itemtype;
-    Word itemvalue;
-
-    int64_t formalWords, ii, localSize, sizeCount, jj;
-    /* Shared by formOperator and genFullExpr, which are siblings here so that
-       the twelve routines inside genFullExpr stay at nesting 4.  They belong to
-       whichever programme is running: formOperator is never re-entered, so one
-       copy per invocation is more isolation than the three need, and none of
-       them outlives the call that sets it. */
-    int64_t nextInsn;
-    bool rhsMode;
-    InsnList * saved;
-    int64_t toAlloc;
+    bool bodyBlock;
+    IdentRecPtr retRec;         // where a wide result goes, or NULL
+    IdentRecPtr preDefHead, typelist, scopeBound;
     int64_t labFence;
-    static std::vector<programme *> super;
-    programme();
-    ~programme() {
-        super.pop_back();
-    }
 };
+static RoutState curRout;
+static IdentRecPtr curIdRec, workidr;
+static bool isPredefined, declFlag, inTypeDef, externDecl;
+static bool done, retSeen, hadParens, typedefPending;
+static int64_t errName;
+static TPtr specType, typedRetType, ceTyp;
+static Word ceVal;
+static SetOfSYs bodyStatSys;
+static StrLabel * strLabList;
+/* The switch being parsed.  A label reaches it from wherever it is
+   written. */
+static SwState curSwitch{};
+/* Non-zero while a switch body is being parsed, so a label knows it has
+   one to bind to.  caseStatement counts it up and down, which nests by
+   itself. */
+static int64_t switchDepth;
+static CaseChainPtr curClause, clause, chain;
+static TPtr itemtype;
+static Word itemvalue;
+static int64_t formalWords, jj;
+/* Shared by formOperator and genFullExpr; none of them outlives the call that
+   sets it. */
+static int64_t nextInsn;
+static bool rhsMode;
+static InsnList * saved;
+static int64_t toAlloc;
 
-std::vector<programme *> programme::super;
+/* The state a routine's declarations begin with, and still hold when one of
+   them is a routine of its own: what that one's programme changed is put back
+   by this. */
+static void freshState()
+{
+    inTypeDef = false;
+    typedefPending = false;
+    retSeen = false;
+    bodyStatSys = statBegSys;
+    strLabList = NULL;
+    switchDepth = 0;
+} /* freshState */
 
 const char *progname;
 
@@ -2254,25 +2264,25 @@ std::string bset(int64_t t)
     std::ostringstream ostr;
     ostr <<'[';
     int64_t start = minel(t);
-    int64_t prev = start;
+    int64_t last = start;
     t = t & ~ Bits(start);
     while (t) {
         int64_t m = minel(t);
-        if (m != prev + 1) {
+        if (m != last + 1) {
             if (ostr.str().size() != 1) ostr << ',';
             ostr << start;
-            if (start != prev)
-                ostr << (prev-start == 1 ? "," : "..") << prev;
+            if (start != last)
+                ostr << (last-start == 1 ? "," : "..") << last;
             start = m;
         }
-        prev = m;
+        last = m;
         t = t & ~ Bits(m);
     }
     if (ostr.str().size() != 1) ostr << ',';
     if (start >= 0) {
         ostr << start;
-        if (start != prev)
-            ostr << (prev-start == 1 ? "," : "..") << prev;
+        if (start != last)
+            ostr << (last-start == 1 ? "," : "..") << last;
     }
     ostr << ']';
     return ostr.str();
@@ -3308,8 +3318,8 @@ void hash(IdentRecPtr & list, IdentRecPtr rec)
 // the saved Declarator::name explicitly instead.
 bool knownInType(IdentRecPtr & rec, int64_t name = curIdent)
 {
-    if (programme::super.back()->typelist) {
-        rec = programme::super.back()->typelist;
+    if (curRout.typelist) {
+        rec = curRout.typelist;
         while (rec) {
             if (rec->id == name) {
                 return true;
@@ -3457,18 +3467,7 @@ SigPtr mkEllipsisSig(int64_t offset)
     return res;
 } /* mkEllipsisSig */
 
-struct formOperator {
-    static std::vector<formOperator*> super;
-    formOperator(OpGen what);
-    ~formOperator() { super.pop_back(); }
-
-    int64_t pinReg;
-    ExprPtr helpExpr;
-    bool direction;
-    bool noTarget;
-    Word spareRegs, pinBit;
-};
-std::vector<formOperator*> formOperator::super;
+void formOperator(OpGen what);
 
 /* The buffer genOneOp gathers an operation's instructions in, and the labels
    the operation defines.  out.p2c keeps the buffer on genOneOp's stack, out of
@@ -4242,12 +4241,11 @@ void genFullExpr(ExprPtr exprToGen);
 
 static void genHelper(InsnList * otherIns)
 {
-    InsnList * &saved = programme::super.back()->saved;
     push();
     saved = insnList;
     insnList = otherIns;
     prepLoad();
-    addToInsnList(getHelperProc(programme::super.back()->nextInsn));
+    addToInsnList(getHelperProc(nextInsn));
     insnList->regsused = insnList->regsused | saved->regsused | BitRange(11,14);
     saved->tail->next = insnList->head;
     insnList->head = saved->head;
@@ -4281,8 +4279,6 @@ static void tryFlip(bool commutes, InsnList * otherIns)
 {
     int64_t how;
     InsnList * rhsList;
-    InsnList * &saved = programme::super.back()->saved;
-    int64_t &nextInsn = programme::super.back()->nextInsn;
 
     if (not has(otherIns->regsused, 0)) {
         how = 0;
@@ -4511,7 +4507,6 @@ static void genRMWAssign(ExprPtr exprToGen)
     ExprPtr innerNode, rhsExpr, lhsExpr, rmwLhs;
     ExprPtr synthOp, synthAsn;
     Operator innerOp;
-    bool &rhsMode = programme::super.back()->rhsMode;
 
     lhsExpr = exprToGen->expr1;
     innerNode = exprToGen->expr2;
@@ -4579,7 +4574,6 @@ static void genGetElt(ExprPtr exprToGen)
     ExprPtr arrExpr, idxExpr, baseExpr;
     InsnListPtr getEltInsns[10];
     int64_t idxOffsets[10];
-    InsnList * &saved = programme::super.back()->saved;
 
     dimCnt = 0;
     baseExpr = exprToGen;
@@ -4850,8 +4844,8 @@ static void genEntry(ExprPtr exprToGen)
        arguments; the call's value is then that temporary. */
     int64_t tmpOff = -1;
     if (not isProc and typeSize(resTyp) > 1) {
-        int64_t &localSize = programme::super.back()->localSize;
-        int64_t &sizeCount = programme::super.back()->sizeCount;
+        int64_t &localSize = curRout.localSize;
+        int64_t &sizeCount = curRout.sizeCount;
         IdentRecPtr tmp = besm6_alloc_record<IdentRec>(offsetof(IdentRec, szIdent));
         tmpOff = localSize;
         localSize = localSize + typeSize(resTyp);
@@ -5083,9 +5077,7 @@ static void genComparison(Operator curOP, InsnList * otherIns)
        negate. */
     int64_t cmpIdx;
     Kind curVarKind;
-    int64_t &nextInsn = programme::super.back()->nextInsn;
     int64_t work;
-    TPtr &specType = programme::super.back()->specType;
 
     cmpIdx = curOP - NEOP;
     negate = cmpIdx & 1;
@@ -5217,11 +5209,7 @@ void genFullExpr(ExprPtr exprToGen)
     /* The normalization mode to stamp on the instruction being emitted, which
        every arm settles before the one place that stores it. */
     int64_t insnMode;
-    bool &rhsMode = programme::super.back()->rhsMode;
-    int64_t &nextInsn = programme::super.back()->nextInsn;
     OpFlg flags;
-    InsnList * &saved = programme::super.back()->saved;
-    IdentRecPtr &curIdRec = programme::super.back()->curIdRec;
 
     static int level;
     Level l(level);
@@ -5767,20 +5755,22 @@ L10122:
     /* 10656 */
 } /* genFullExpr */
 
-formOperator::formOperator(OpGen op)
+void formOperator(OpGen op)
 { /* formOperator */
-    int64_t & localSize = programme::super.back()->localSize;
-    int64_t & sizeCount = programme::super.back()->sizeCount;
+    int64_t pinReg;
+    ExprPtr helpExpr;
+    bool direction;
+    bool noTarget;
+    Word spareRegs, pinBit;
+    int64_t & localSize = curRout.localSize;
+    int64_t & sizeCount = curRout.sizeCount;
     /* How many instructions SETREG's address took. */
     int64_t insnCnt;
     /* BRANCH's own target: it starts as the one the caller left in jumpTarget
        and is handed back through it, so the two are exchanged rather than
        shared. */
     int64_t ownTarget;
-    int64_t & nextInsn = programme::super.back()->nextInsn;
-    bool & rhsMode = programme::super.back()->rhsMode;
 
-    super.push_back(this);
     rhsMode = true;
     if ((errors and (op != SETREG)) or curExpr == NULL)
         return;
@@ -6145,7 +6135,7 @@ static bool readTag()
 
 static void definePtrType(TPtr toType)
 {
-    IdentRecPtr & typelist = programme::super.back()->typelist;
+    IdentRecPtr & typelist = curRout.typelist;
     ts.curType = mkStandIn(toType);
     ts.curEnum = besm6_alloc_record<IdentRec>(offsetof(IdentRec, szBase));
     ts.curEnum->pck.nidx = ord(typelist);
@@ -6699,7 +6689,6 @@ TPtr parseTypeRef(int64_t skipTarget)
     rangeList ranges;
     rangeRec curRange;
     trstate savedTs;
-    bool &inTypeDef = programme::super.back()->inTypeDef;
     savedTs = ts;
     lsbOrder = false;
     isForwardRef = false;
@@ -6733,8 +6722,6 @@ L12247:
             // enumerators auto-increment from it, through the shared
             // const-expression path.
             if (charClass == ASSIGNOP) {
-                TPtr &ceTyp = programme::super.back()->ceTyp;
-                Word &ceVal = programme::super.back()->ceVal;
                 /* The value names ordinary identifiers, as parseArrSz's do. */
                 int64_t enumLookup = lookup2;
                 lookup2 = lookupMode = lookUse;
@@ -6971,9 +6958,7 @@ void parseDecls(int64_t declKind)
 {
     Word frame;
 
-    IdentRecPtr &procName = programme::super.back()->procName;
-    IdentRecPtr &curIdRec = programme::super.back()->curIdRec;
-    int64_t &errName = programme::super.back()->errName;
+    IdentRecPtr &procName = curRout.procName;
 
     switch (declKind) {
     case 0: {
@@ -7021,7 +7006,7 @@ void parseDecls(int64_t declKind)
 void labCheckAndDefine(bool isDef)
 {
     int64_t labIdx;
-    int64_t &labFence = programme::super.back()->labFence;
+    int64_t &labFence = curRout.labFence;
 
     labIdx = numLabTop - 1;
     while (labIdx >= labFence and numLabs[labIdx].id != curToken)
@@ -8189,7 +8174,6 @@ void fullExpression()
 void setStrLab()
 {
     StrLabel * strLabPtr;
-    StrLabel * &strLabList = programme::super.back()->strLabList;
 
     strLabPtr = new StrLabel;
     padToLeft();
@@ -8210,7 +8194,6 @@ void setBrCont()
 
 void brContTarget()
 {
-    StrLabel * &strLabList = programme::super.back()->strLabList;
 
     /* assigning target for break/continue if used */
     if (strLabList->target)
@@ -8339,7 +8322,6 @@ static void reportStmtType(int64_t startLine)
 void structBranch()
 {
     StrLabel * curLab;
-    StrLabel * &strLabList = programme::super.back()->strLabList;
 
     curLab = strLabList;
     while (curLab) {
@@ -8361,8 +8343,6 @@ void structBranch()
 static void caseStatement(int64_t startLine)
 {
     const int64_t caseTabMin = 9; // clause count from which a switch indexes
-    SwState &curSwitch = programme::super.back()->curSwitch;
-    CaseChainPtr &curClause = programme::super.back()->curClause;
     SwState savSwitch;
     int64_t savTop;
     bool itemsEnded;
@@ -8375,7 +8355,7 @@ static void caseStatement(int64_t startLine)
 
     savSwitch = curSwitch;
     savTop = heaptop();
-    ++programme::super.back()->switchDepth;
+    ++switchDepth;
     parentExpression();
     exprtype = curExpr->vt.typ;
     curSwitch.otherSeen = false;
@@ -8501,7 +8481,7 @@ L16211:
     }
     /* Put back the switch this one is nested in. */
 L16220:
-    --programme::super.back()->switchDepth;
+    --switchDepth;
     settop(savTop);
     curSwitch = savSwitch;
 } /* caseStatement */
@@ -8782,8 +8762,6 @@ void parseInitializer(IdentRecPtr var) {
    stood. */
 void constExpr()
 {
-    TPtr &ceTyp = programme::super.back()->ceTyp;
-    Word &ceVal = programme::super.back()->ceVal;
     ExprPtr boundary;
 
     setup(boundary);
@@ -8800,7 +8778,7 @@ void constExpr()
 /* The exit: A is the value, and a void main's is its exit status. */
 void formReturn()
 {
-    IdentRecPtr &procName = programme::super.back()->procName;
+    IdentRecPtr &procName = curRout.procName;
 
     if (isMain(procName) and procName->typ == voidType)
         form1Insn(InsnTemp[XTA]);
@@ -8808,8 +8786,7 @@ void formReturn()
 } /* formReturn */
 
 void returnOp() {
-    IdentRecPtr &procName = programme::super.back()->procName;
-    bool &retSeen = programme::super.back()->retSeen;
+    IdentRecPtr &procName = curRout.procName;
 
     if (not has(statEndSys, SY)) {
         /* return expr: load expr to ACC, then jump */
@@ -8830,7 +8807,7 @@ void returnOp() {
             convPtr(procName->typ, curExpr);
             /* A wide result is stored where the caller's pointer says, and
                the pointer is what comes back, as b6cc has it. */
-            IdentRecPtr retRec = programme::super.back()->retRec;
+            IdentRecPtr retRec = curRout.retRec;
             if (retRec) {
                 ExprPtr ptr = mkExpr(GETVAR, retRec->typ, (ExprPtr)retRec, NULL);
                 curExpr = mkExpr(ASSIGNOP, procName->typ,
@@ -8897,7 +8874,6 @@ static void standProc(IdentRecPtr routRec)
 
 void Statement()
 {
-    StrLabel * &strLabList = programme::super.back()->strLabList;
     ExprPtr boundary;
     IdClass idCls;
     Word curOffset;
@@ -8912,7 +8888,7 @@ void Statement()
     }
     // The frame words a statement takes for the results of its calls are
     // given back when it ends.
-    int64_t &localSize = programme::super.back()->localSize;
+    int64_t &localSize = curRout.localSize;
     int64_t stmtLocalSize = localSize;
     setup(boundary);
     bailOut = false;
@@ -8926,14 +8902,8 @@ void Statement()
                them with a do-while -- reaches it from here.  Several may
                stand in front of one statement, and the statement they label
                is then the one this same call goes on to parse. */
-            while (programme::super.back()->switchDepth
+            while (switchDepth
                    and (SY == CASESY or SY == DEFAULTSY)) {
-                SwState &curSwitch = programme::super.back()->curSwitch;
-                CaseChainPtr &curClause = programme::super.back()->curClause;
-                CaseChainPtr &clause = programme::super.back()->clause;
-                CaseChainPtr &prev = programme::super.back()->prev;
-                TPtr &itemtype = programme::super.back()->itemtype;
-                Word &itemvalue = programme::super.back()->itemvalue;
                 const int64_t caseWords = sizeof(CaseChain) / sizeof(int64_t);
 
                 curSwitch.goodMode = curSwitch.goodMode and (arithMode == 1);
@@ -8980,7 +8950,7 @@ void Statement()
                                            rawIntToI64(curClause->value)) {
                                     break;
                                 } else {
-                                    prev = curClause;
+                                    chain = curClause;
                                     curClause = curClause->next;
                                 }
                             }
@@ -8989,7 +8959,7 @@ void Statement()
                                 curSwitch.allClauses = clause;
                             } else {
                                 clause->next = curClause;
-                                prev->next = clause;
+                                chain->next = clause;
                             }
                         }
                     }
@@ -9228,8 +9198,6 @@ void Statement()
 // must move with lookupMode, since every inSymbol() resets lookupMode from it.
 void parseArrSz(int64_t & asize)
 {
-    TPtr &ceTyp = programme::super.back()->ceTyp;
-    Word &ceVal = programme::super.back()->ceVal;
 
     int64_t savedLookup = lookup2;
     lookup2 = lookupMode = lookUse;
@@ -9320,10 +9288,9 @@ void defineRoutine(bool bodyBlock = false)
     Word tmpWord;
     bool hasMain = false;
     SigPtr mainSig = NULL;
-    IdentRecPtr &procName = programme::super.back()->procName;
-    int64_t &sizeCount = programme::super.back()->sizeCount;
-    int64_t &localSize = programme::super.back()->localSize;
-    bool &done = programme::super.back()->done;
+    IdentRecPtr &procName = curRout.procName;
+    int64_t &sizeCount = curRout.sizeCount;
+    int64_t &localSize = curRout.localSize;
 
     objHalfIdx = 2;
     objBuffer[1] = 0;
@@ -9415,7 +9382,6 @@ static TPtr temptype;
 
 static void regSysProc(int64_t procId)
 {
-    IdentRecPtr &curIdRec = programme::super.back()->curIdRec;
     curIdRec = besm6_alloc_record<IdentRec>(
         offsetof(IdentRec, szSys));
     // curIdRec@ := [procId, 0, , temptype, ROUTINEID, sysProcNum];
@@ -9432,7 +9398,6 @@ void initScalars()
 {
     Word savedIdent;
     int64_t topSize;
-    IdentRecPtr &curIdRec = programme::super.back()->curIdRec;
     IdentRecPtr programObj;
     BooleanType.setRep(
         besm6_alloc_record<Types>(offsetof(Types, szScalar)));
@@ -9620,8 +9585,6 @@ void parseParameters(SigPtr matchTo)
     SigPtr newSig, lastSig;
     bool noComma, matching, sawEllips;
     int64_t ii;
-    IdentRecPtr &curIdRec = programme::super.back()->curIdRec;
-    int64_t &formalWords = programme::super.back()->formalWords;
 
     formalCnt = 0;
     lastSig = NULL;
@@ -9737,7 +9700,7 @@ void parseParameters(SigPtr matchTo)
            fixed offsets from the locals -- unless they vary in number: then
            they are where r6 points, the first at 0, as in C. */
         ii = argWords(curIdRec->sig()) +
-             (typeSize(programme::super.back()->typedRetType) > 1 ? 1 : 0);
+             (typeSize(typedRetType) > 1 ? 1 : 0);
         formalWords = 0;
         if (not has(curIdRec->flags(), 23)) {
             ii = -7 - (isMain(curIdRec) ? 3 : ii);
@@ -9795,7 +9758,7 @@ void parseParameters(SigPtr matchTo)
 //   void makeFormals() {
 //       IdentRecPtr np;
 //       SigPtr curSig;
-//       IdentRecPtr &curIdRec = programme::super.back()->curIdRec;
+//       IdentRecPtr &curIdRec = curIdRec;
 //
 //       for (curSig = curIdRec->sig(); curSig != NULL; curSig = curSig->next) {
 //           np = besm6_alloc_record<IdentRec>(offsetof(IdentRec, szIdent));
@@ -9821,7 +9784,6 @@ void makeFormals()
     IdentRecPtr np;
     SigPtr curSig;
     int64_t ii;
-    IdentRecPtr &curIdRec = programme::super.back()->curIdRec;
 
     curSig = curIdRec->sig();
     for (ii = 0; ii < formalCnt and curSig != NULL; ++ii) {
@@ -9860,8 +9822,7 @@ void makeFormals()
 
 void exitScope(IdentRecPtr arg[128])
 {
-    IdentRecPtr &workidr = programme::super.back()->workidr;
-    IdentRecPtr &scopeBound = programme::super.back()->scopeBound;
+    IdentRecPtr &scopeBound = curRout.scopeBound;
 
     for (int ii = 0; ii <= 127; ++ii) {
         workidr = arg[ii];
@@ -9872,25 +9833,24 @@ void exitScope(IdentRecPtr arg[128])
     }
 } /* exitScope */
 
-programme::programme(int64_t & argRetSizePtr, IdentRecPtr const l2idr2z_, bool bodyBlock_)
-    : procName(l2idr2z_)
+void programme(int64_t & argRetSizePtr, IdentRecPtr const argProcName,
+               bool argBodyBlock)
 {
-    super.push_back(this);
-    localSize = argRetSizePtr;
-    retRec = sretRec;
-    if (curProcNesting == 1 and localSize == 0) {
+    /* The caller's state, which a nested routine's programme sets up afresh. */
+    RoutState savedRout;
+    curRout.retSizePtr = &argRetSizePtr;
+    curRout.procName = argProcName;
+    curRout.bodyBlock = argBodyBlock;
+    curRout.localSize = *curRout.retSizePtr;
+    curRout.retRec = sretRec;
+    freshState();
+    if (curProcNesting == 1 and curRout.localSize == 0) {
         initScalars();          // reads the first token itself
         return;
     }
-    preDefHead = uProcPtr;
-    inTypeDef = false;
-    typedefPending = false;
-    typelist = NULL;
-    retSeen = false;
-    bodyStatSys = statBegSys;
-    strLabList = NULL;
-    switchDepth = 0;
-    labFence = numLabTop;
+    curRout.preDefHead = uProcPtr;
+    curRout.typelist = NULL;
+    curRout.labFence = numLabTop;
     // Not just TYPESY -- a type-spec can also open with '__lsb', 'struct',
     // 'union' or 'enum' (mirrors parseRecordDecl's own field-group loop
     // condition), so those must be recognized as a declaration start
@@ -10005,7 +9965,7 @@ programme::programme(int64_t & argRetSizePtr, IdentRecPtr const l2idr2z_, bool b
                         TPtr placeholderPtr = pending->typ;
                         placeholderPtr.rep()->base = d.type;
                         pending->typ = d.type;
-                        hash(typelist, pending);
+                        hash(curRout.typelist, pending);
                         curIdRec = pending;
                         // definePtrType parks lineCnt in offset so error 79
                         // can name the line of an unresolved forward
@@ -10027,13 +9987,13 @@ programme::programme(int64_t & argRetSizePtr, IdentRecPtr const l2idr2z_, bool b
         curExpr = NULL;
     // A name a typedef used before defining it, still undefined once the
     // typedefs are over.  Not between two of them: the next may define it.
-    if (SY != TYPEDEFSY and typelist) {
-        while (typelist) {
-            errName = typelist->id;
-            curIdRec = typelist;
+    if (SY != TYPEDEFSY and curRout.typelist) {
+        while (curRout.typelist) {
+            errName = curRout.typelist->id;
+            curIdRec = curRout.typelist;
             parseDecls(1);
             error(79); /* errNotFullyDefined */
-            typelist = typelist->next();
+            curRout.typelist = curRout.typelist->next();
         }
     }
     // The file-init code is emitted once, by defineRoutine's formFileInit call.
@@ -10208,16 +10168,16 @@ programme::programme(int64_t & argRetSizePtr, IdentRecPtr const l2idr2z_, bool b
                     } else if (curProcNesting == 1) {
                         curIdRec->value() = moduleDataSize;
                     } else
-                        curIdRec->value() = localSize;
+                        curIdRec->value() = curRout.localSize;
                     if (staticDecl) {
                         moduleDataSize = moduleDataSize + jj;
                         if (curProcNesting == 1)
-                            localSize = moduleDataSize;
+                            curRout.localSize = moduleDataSize;
                     } else if (curProcNesting == 1) {
                         moduleDataSize = moduleDataSize + jj;
-                        localSize = moduleDataSize;
+                        curRout.localSize = moduleDataSize;
                     } else
-                        localSize = localSize + jj;
+                        curRout.localSize = curRout.localSize + jj;
                     curExternFile = NULL;
                 }
                 if (SY == BECOMES) {
@@ -10240,9 +10200,9 @@ programme::programme(int64_t & argRetSizePtr, IdentRecPtr const l2idr2z_, bool b
                         } else if (curProcNesting == 1) {
                             moduleDataSize = moduleDataSize +
                                              typeSize(curIdRec->typ);
-                            localSize = moduleDataSize;
+                            curRout.localSize = moduleDataSize;
                         } else
-                            localSize = localSize + typeSize(curIdRec->typ);
+                            curRout.localSize = curRout.localSize + typeSize(curIdRec->typ);
                     }
                 }
                 moreDecls = (SY == COMMA);
@@ -10301,10 +10261,10 @@ programme::programme(int64_t & argRetSizePtr, IdentRecPtr const l2idr2z_, bool b
                 formalWords = hashTravPtr->r2.level;
                 curFrameRegTemplate = curFrameRegTemplate + indexreg[1];
                 curProcNesting = curProcNesting + 1;
-                if (preDefHead == hashTravPtr) {
-                    preDefHead = hashTravPtr->preDefLink();
+                if (curRout.preDefHead == hashTravPtr) {
+                    curRout.preDefHead = hashTravPtr->preDefLink();
                 } else {
-                    curIdRec = preDefHead;
+                    curIdRec = curRout.preDefHead;
                     while (hashTravPtr != curIdRec) {
                         workidr = curIdRec;
                         curIdRec = curIdRec->preDefLink();
@@ -10329,15 +10289,18 @@ programme::programme(int64_t & argRetSizePtr, IdentRecPtr const l2idr2z_, bool b
                     error(errBadSymbol);
                 if (not hadParens)
                     error(42); /* errNoParamList */
-                setup(scopeBound);
+                setup(curRout.scopeBound);
                 makeFormals();
                 inSymbol();
+                savedRout = curRout;
                 programme(formalWords, curIdRec, true);
+                curRout = savedRout;
+                freshState();
                 // The formals are above the mark now, so the hash buckets
                 // have to be walked before the rollback releases them.
                 exitScope(symHash);
                 exitScope(fieldHash);
-                myrollup(scopeBound);
+                myrollup(curRout.scopeBound);
                 goto L23301;
             }
             checkSymAndRead(SEMICOLON);
@@ -10348,8 +10311,8 @@ programme::programme(int64_t & argRetSizePtr, IdentRecPtr const l2idr2z_, bool b
             if ((curProcNesting == 2 or externDecl) and not staticDecl)
                 curIdRec->flags() = curIdRec->flags() | Bits(20);
             curIdRec->r2.level = formalWords;
-            curIdRec->setPreDef(preDefHead);
-            preDefHead = curIdRec;
+            curIdRec->setPreDef(curRout.preDefHead);
+            curRout.preDefHead = curIdRec;
 L23301:
             /* Nothing to unhash: a formal is entered in the symbol table
                only by makeFormals, above the scope mark, and exitScope has
@@ -10361,11 +10324,11 @@ L23301:
         markTypeSym();
     } /* 23320 */
     markTypeSym();
-    if (CH == 0 and bodyBlock_) {
+    if (CH == 0 and curRout.bodyBlock) {
         requiredSymErr(ENDSY);
         return;
     }
-    if (bodyBlock_) {
+    if (curRout.bodyBlock) {
         if (not has((bodyStatSys | blockBegSys), SY) and
             not has(declStartSys | Bits(ENDSY), SY))
             errAndSkip(84 /* errErrorInDeclarations */,
@@ -10373,9 +10336,9 @@ L23301:
     } else if (CH and not has(blockBegSys, SY) and
                not has(declStartSys, SY))
         errAndSkip(84 /* errErrorInDeclarations */, skipToSet);
-    } while (not ((bodyBlock_ and (has(bodyStatSys, SY) or
+    } while (not ((curRout.bodyBlock and (has(bodyStatSys, SY) or
                                   has(declStartSys | Bits(ENDSY), SY))) or
-                  (not bodyBlock_ and (CH == 0 or has(statBegSys, SY) or
+                  (not curRout.bodyBlock and (CH == 0 or has(statBegSys, SY) or
                                       has(declStartSys, SY)))));
     // Checked once per programme() call (guarded by curProcNesting==1, so
     // effectively once for the whole compile), not once per do-while
@@ -10399,28 +10362,28 @@ L23301:
     /* What the file declared and never defined is external, but a static
        routine, or one nested in another, has nowhere else to come from. */
     bool undefSeen = false;
-    while (preDefHead != uProcPtr) {
-        if (not has(preDefHead->flags(), 20)) {
+    while (curRout.preDefHead != uProcPtr) {
+        if (not has(curRout.preDefHead->flags(), 20)) {
             if (not undefSeen)
                 error(85); /* errNotFullyDefinedProcedures */
             undefSeen = true;
-            printTextWord(preDefHead->id);
+            printTextWord(curRout.preDefHead->id);
         }
-        preDefHead = preDefHead->preDefLink();
+        curRout.preDefHead = curRout.preDefHead->preDefLink();
     }
     if (undefSeen)
         putchar('\n');
     lookup2 = lookupMode = lookUse;
     if (curProcNesting == 1)
-        localSize = moduleDataSize;
-    defineRoutine(bodyBlock_);
+        curRout.localSize = moduleDataSize;
+    defineRoutine(curRout.bodyBlock);
     if (curProcNesting > 1 and
-        not retSeen and (procName->typ != voidType)) {
+        not retSeen and (curRout.procName->typ != voidType)) {
         printf(" Above function must return a value\n");
         error(200);
     }
     done = true;
-    while (numLabTop > labFence) {
+    while (numLabTop > curRout.labFence) {
         numLabTop = numLabTop - 1;
         if (not numLabs[numLabTop].defined) {
             printTextWord(numLabs[numLabTop].id.ii);
@@ -10429,11 +10392,11 @@ L23301:
         }
     }
     if (not done) {
-        printTextWord(procName->id);
+        printTextWord(curRout.procName->id);
         putchar(' ');
         error(18); /* errLabelNotDefined */
     }
-    argRetSizePtr = sizeCount;
+    *curRout.retSizePtr = curRout.sizeCount;
     /* 23364 */
 } /* programme */
 
