@@ -7636,23 +7636,7 @@ void bldCondOp(ExprPtr condExpr, ExprPtr thenExpr)
 
 void parseUnaryExpression();
 
-struct Factor {
-    static std::vector<Factor*> super;
-    Factor();
-    ~Factor() { super.pop_back(); }
-
-    Word setBits;
-    Word hiBit, loBit;
-    ExprPtr lowExpr, newExpr, setExpr;
-    IdentRecPtr routine;
-    TPtr eltTyp{};
-    bool firstElt;
-
-    void stdCall();
-};
-std::vector<Factor*> Factor::super;
-
-void Factor::stdCall()
+static void stdCall(IdentRecPtr routine)
 {
     TPtr argTyp{};
     int64_t asint64_t;
@@ -7759,9 +7743,14 @@ void Factor::stdCall()
     checkSymAndRead(RPAREN);
 } /* stdCall */
 
-Factor::Factor()
+void factor()
 { /* factor */
-    super.push_back(this);
+    Word setBits;
+    Word hiBit, loBit;
+    ExprPtr lowExpr, newExpr, setExpr;
+    IdentRecPtr routine;
+    TPtr eltTyp{};
+    bool firstElt;
     if (SY == IDENT or SY == INTCONST or SY == REALCONST or
         SY == CHARCONST or SY == STRINGSY or SY == LPAREN or
         SY == LBRACK) {
@@ -7787,7 +7776,7 @@ Factor::Factor()
                     if (routine->pck.offset == 0) {
                         if (routine->typ != voidType and
                             SY == LPAREN) {
-                            stdCall();
+                            stdCall(routine);
                         } else {
                             error(44); /* errIncorrectUsageOfStandProcOrFunc */
                             curExpr = uVarPtr;
@@ -7954,7 +7943,7 @@ void parseUnaryExpression()
     if (oper != NOOP)
         parseUnaryExpression();
     else
-        Factor();
+        factor();
     if (oper != NOOP) {
         arg1Type = curExpr->vt.typ;
         switch (oper) {
@@ -8065,43 +8054,44 @@ void parseUnaryExpression()
     }
 } /* parseUnaryExpression */
 
+static void bldByPrc(int64_t prec, Operator oper, ExprPtr leftExpr, bool match)
+{
+    switch (prec) {
+    case precMul:
+    case precAdd:
+        bldArithOp(oper, leftExpr, match);
+        break;
+    case precRel:
+    case precEq:
+        bldRelOp(oper, leftExpr);
+        break;
+    case precShift:
+    case precBitAnd:
+    case precBitXor:
+    case precBitOr:
+        bldBitOp(oper, leftExpr);
+        break;
+    case precAnd:
+    case precOr:
+        bldLogOp(oper, leftExpr, match);
+        break;
+    case precComma:
+        /* The value and the type are the right operand's; the left one is
+           kept for its effects alone.  The one arm that does not read
+           'oper', which is as well: the lexer sets charClass for operator
+           characters only, so at a comma it still holds whatever the last
+           operator left there. */
+        curExpr = mkExpr(COMMAOP, curExpr->vt.typ, leftExpr, curExpr);
+        break;
+    }
+} /* bldByPrc */
+
 void parsePrc(int64_t minPrec)
 {
     Operator oper;
     ExprPtr leftExpr, thenExpr;
     int64_t curPrec;
     bool match;
-
-    auto bldByPrc = [&](int64_t prec) {
-        switch (prec) {
-        case precMul:
-        case precAdd:
-            bldArithOp(oper, leftExpr, match);
-            break;
-        case precRel:
-        case precEq:
-            bldRelOp(oper, leftExpr);
-            break;
-        case precShift:
-        case precBitAnd:
-        case precBitXor:
-        case precBitOr:
-            bldBitOp(oper, leftExpr);
-            break;
-        case precAnd:
-        case precOr:
-            bldLogOp(oper, leftExpr, match);
-            break;
-        case precComma:
-            /* The value and the type are the right operand's; the left one is
-               kept for its effects alone.  The one arm that does not read
-               'oper', which is as well: the lexer sets charClass for operator
-               characters only, so at a comma it still holds whatever the last
-               operator left there. */
-            curExpr = mkExpr(COMMAOP, curExpr->vt.typ, leftExpr, curExpr);
-            break;
-        }
-    };
 
     /* Parse left operand with unary operators */
     parseUnaryExpression();
@@ -8165,7 +8155,7 @@ void parsePrc(int64_t minPrec)
                    ready for RMWASSIGN.expr2.  RMWASSIGN.expr1 carries the
                    original lvalue subtree, evaluated once at codegen time. */
                 match = typeCheck(arg1Type, arg2Type);
-                bldByPrc(opPrec[oper]);
+                bldByPrc(opPrec[oper], oper, leftExpr, match);
                 curExpr->expr1 = curExpr->expr2;
                 curExpr->expr2 = NULL;
                 arg2Type = curExpr->vt.typ;
@@ -8207,7 +8197,7 @@ void parsePrc(int64_t minPrec)
             arg2Type = curExpr->vt.typ;
             match = typeCheck(arg1Type, arg2Type);
 
-            bldByPrc(curPrec);
+            bldByPrc(curPrec, oper, leftExpr, match);
         }
     }
 } /* parsePrc */
