@@ -1,7 +1,7 @@
 #!/bin/sh
 # One of the compiler's own compilation units, as a single source.
 #
-#   unit.sh lex|out|expr|work|workmain >file.p2c
+#   unit.sh lex|out|expr|gen|parse|stmt|work|workmain >file.p2c
 #
 # The language has no include: a unit is the shared declarations, what it uses
 # of what the other units offer -- a line a name -- and its own text.  Names it
@@ -11,7 +11,7 @@ case $1 in
 workmain) exec cat workmain.p2c ;;
 esac
 cat defs.p2c
-for u in lex out expr gen stmt work; do
+for u in lex out expr gen parse stmt work; do
     [ "$u" = "$1" ] || cat "$u.def"
 done | awk -v unit="$1.p2c" '
     BEGIN {

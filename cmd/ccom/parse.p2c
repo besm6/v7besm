@@ -1,0 +1,846 @@
+/* The expression parser. */
+int lvalOpSet = [GETELT, GETVAR, GETFIELD, DEREF];
+/* The construct an error is reported against, as the one word its six
+   characters occupy: an array is not assignable, so it is held as a word,
+   which is what %a prints.  Every one of them is exactly six characters,
+   since a single-quoted literal is right-aligned in its word and a shorter
+   one would not fill what %a writes. */
+int stmtName;
+int readNext;
+tptr arg1Type;
+eptr curExpr;
+//
+void expression();
+void fullExpression();
+static void parseUnaryExpression();
+void parseCallArgs(irptr subroutine, eptr callee);
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* parsePostfix: consume any chain of postfix operators (->field,
+   .field, [idx], (args)) acting on curExpr.  Returns with SY pointing at
+   the first token that is neither a postfix operator nor the trailing `]`
+   of an index list.  Safe to call when the next token isn't a postfix
+   at all (loop simply exits). */
+void parsePostfix() {
+eptr postNode;
+tptr opTyp, baseTyp;
+kind typKind;
+int idxStep;
+L13462:
+    opTyp  =  curExpr->typ;
+    typKind  =  opTyp.p.pk;
+    if (SY == ARROW) {
+        /* '->' is deref + struct field selection; build DEREF here,
+           then jump to label 55 to consume the field IDENT.  The pointee
+           goes through baseTyp because it is needed again below, for the
+           DEREF node and for opTyp. */
+        if (typKind == kindPtr) {
+            baseTyp  =  ptrBase(opTyp);
+            if (baseTyp.p.pk == kindStruct) {
+                /* Through a register pointer the record is already pinned:
+                   stand its `with` entry in for the deref, and the field
+                   access costs the one instruction it costs under `with`. */
+                if ((curExpr->op == GETVAR) &&
+                    (curExpr->id1->pck.p.cl == REGID))
+                    curExpr  =  (eptr)curExpr->id1->value;
+                else
+                    curExpr  =  mkExpr(DEREF, baseTyp, curExpr, NULL);
+                opTyp  =  baseTyp;
+                goto L55;
+            }
+        }
+        stmtName  =  '  ->  ';
+        error(errWrongVarTypeBefore);
+        postNode = malloc(sizeof(expr));
+        postNode->expr1  =  curExpr;
+        postNode->typ  =  opTyp;
+        curExpr  =  postNode;
+        inSymbol();
+    } else if (SY == PERIOD) {
+        if (typKind == kindStruct) {
+L55:
+            lookupMode  =  lookField;
+            fieldOwner  =  opTyp;
+            inSymbol();
+            if (hashTravPtr == NULL) {
+                error(20); /* errDigitGreaterThan7 ??? */
+            } else {
+                curExpr  =  mkExpr(GETFIELD, hashTravPtr->typ,
+                                   curExpr, (eptr)hashTravPtr);
+            }
+            inSymbol();
+        } else {
+            stmtName  =  '  .   ';
+            error(errWrongVarTypeBefore);
+            return;
+        }
+    } else if (SY == LBRACK) {
+        stmtName  =  '  [   ';
+        postNode  =  curExpr;
+        expression();
+        opTyp  =  postNode->typ;
+        idxStep  =  eltStep(opTyp);
+        if (isCharPtr(opTyp))
+            curExpr = flatMemAt(mkByteAdd(postNode, curExpr));
+        else if (idxStep) {
+            /* p[i] is *(p + i), an lvalue like any other DEREF. */
+            curExpr = mkExpr(DEREF, ptrBase(opTyp),
+                             mkExpr(INTPLUS, opTyp, postNode,
+                                    scaleIdx(curExpr, idxStep)), NULL);
+        } else if (opTyp.p.pk != kindArray) {
+            error(errWrongVarTypeBefore);
+        } else if (opTyp.rep->base == charType && ! charAligned(postNode)) {
+            /* A char of an array that need not begin a word: through a char
+               pointer to its first byte, with the bound checked here. */
+            if ((curExpr->op == GETENUM) &&
+                ((curExpr->num1 < 0) || (opTyp.rep->asize <= curExpr->num1)))
+                error(29); /* errIndexOutOfBounds */
+            curExpr = flatMemAt(mkByteAdd(charArrFat(postNode), curExpr));
+        } else {
+            postNode  =  mkExpr(GETELT, opTyp.rep->base,
+                              postNode, curExpr);
+            curExpr  =  postNode;
+        }
+        if (SY != RBRACK)
+            error(67 /*errNeedBracketAfterIndices*/);
+        inSymbol();
+    } else if ((SY == LPAREN) && isRoutinePtr(opTyp)) {
+        /* A call through a pointer to a routine.  Unary '*' leaves such a
+           pointer alone, so 'f(x)' and '(*f)(x)' arrive here alike. */
+        parseCallArgs(NULL, curExpr);
+    } else return;
+    goto L13462;
+} /* parsePostfix */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+static void parseLval() {
+    curExpr  =  mkExpr(GETVAR, hashTravPtr->typ, (eptr)hashTravPtr, NULL);
+    inSymbol();
+    parsePostfix();
+    /* A register pointer that no '->' consumed stands for its own value, the
+       address of the record pinned in the register.  Taking that address of
+       the `with` entry also re-derives it when the register was demoted.  The
+       result is not an lvalue, so assigning to such a pointer is refused by
+       the ordinary lvalue check. */
+    if ((curExpr->op == GETVAR) &&
+        (curExpr->id1->pck.p.cl == REGID)) {
+        curExpr  =  mkRef((eptr)curExpr->id1->value, curExpr->typ);
+    }
+} /* parseLval */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* The arguments of a call, matched against the callee's formals.  Both
+   shapes read the same sigrec chain: a direct call takes it from the
+   callee's record, a call through a pointer (callee != NULL, a value of
+   pointer-to-routine type) from the type, which carries the whole calling
+   convention. */
+void parseCallArgs(irptr subroutine, eptr callee) {
+int noArgs, tooMany, isVarArg;
+eptr curActual, callExpr, argList;
+sigptr curSig;
+tptr routTyp, formType;
+    curSig  =  NULL;
+    if (callee == NULL) {
+        { register identrec *ir = subroutine;
+            if (ir->typ != voidType)
+                liveRegs &= ~(ir->flags & ~calleeSaved);
+            noArgs  =  1 ^ ((ir->flags >> (47-24)) & 1);
+            isVarArg  =  (ir->flags >> (47-23)) & 1;
+        }
+    } else {
+        routTyp  =  ptrBase(callee->typ);
+        noArgs  =  1 ^ ((routTyp.rep->rflags >> (47-24)) & 1);
+        isVarArg  =  (routTyp.rep->rflags >> (47-23)) & 1;
+    }
+    callExpr = malloc(sizeof(expr));
+    argList  =  callExpr;
+    needsFrame  =  true;
+    { register expr *ex = callExpr;
+        if (callee == NULL) {
+            ex->typ  =  subroutine->typ;
+            ex->op  =  ALNUM;
+            ex->id2  =  subroutine;
+        } else {
+            ex->typ  =  routTyp.rep->rresult;
+            ex->op  =  INDCALL;
+            ex->expr2  =  callee;
+        }
+        ex->expr1  =  NULL;
+    }
+    if (SY == LPAREN) {
+        if (noArgs) {
+            if (callee == NULL)
+                curSig  =  subroutine->r1.sig;
+            else
+                curSig  =  routTyp.rep->rparams;
+            if (curSig == NULL) {
+                inSymbol();
+                if (SY != RPAREN) {
+                    error(errTooManyArguments);
+                    badExpr();
+                    return;
+                }
+                curExpr = callExpr;
+                inSymbol();
+                return;
+            }
+        }
+        do {
+            if (noArgs) {
+                /* The last node of a variadic signature is the marker: the
+                   caller fills that slot with the pointer, not with an
+                   actual, so reaching it means the rest is the tail. */
+                if (isVarArg && curSig && curSig->next == NULL)
+                    curSig  =  NULL;
+                tooMany  =  curSig == NULL && ! isVarArg;
+                if (curSig)
+                    formType  =  curSig->ptyp;
+                if (tooMany) {
+                    error(errTooManyArguments);
+                    badExpr();
+                    return;
+                }
+            }
+            expression();
+            if (noArgs && curSig == NULL) {
+                /* A tail actual answers to no formal, so all that is asked
+                   of it is that it be one word, as printf asks. */
+                if (curExpr->typ.p.pk == kindArray)
+                    curExpr = decayArray(curExpr);
+                if (typeSize(curExpr->typ) != 1)
+                    error(40); /*errIncompatibleArgumentTypes*/
+            } else if (noArgs) {
+                /* A pointer formal takes an array actual by decay, as in C. */
+                if (formType.p.pk == kindPtr)
+                    curExpr = decayArray(curExpr);
+                arg1Type  =  curExpr->typ;
+                if (arg1Type != voidType) {
+                    /* Every formal is taken by value, so an actual converts
+                       the way an assignment to it would. */
+                    if (!typeCheck(arg1Type, formType) &&
+                       ! castArith(formType, &curExpr))
+                        error(40); /*errIncompatibleArgumentTypes*/
+                convPtr(formType, &curExpr);
+                }
+            }
+            curActual = malloc(sizeof(expr));
+            { register expr *ex = curActual;
+                ex->typ.rep  =  NULL;
+                ex->expr1  =  NULL;
+                ex->expr2  =  curExpr;
+            }
+            argList->expr1  =  curActual;
+            argList  =  curActual;
+            if (noArgs && curSig)
+                curSig  =  curSig->next;
+        } while (SY == COMMA);
+        if (isVarArg && curSig && curSig->next == NULL)
+            curSig  =  NULL;      /* every mandatory formal was supplied */
+        if (SY != RPAREN || noArgs && curSig)
+            error(errNoCommaOrParenOrTooFewArgs);
+        else
+            inSymbol();
+    } else {
+        error(42); /*errNoArgList*/
+    }
+    curExpr  =  callExpr;
+} /* parseCallArgs */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+static void factor() { /* factor */
+int setBits, hiBit, loBit;
+eptr lowExpr, newExpr, setExpr;
+irptr routine;
+tptr eltTyp;
+int firstElt;
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+void stdCall() {
+tptr argTyp;
+int asBitset;
+int stProcNo, checkMode, resultValue;
+int hasFields;
+    stProcNo  =  routine->low;
+    if (SY != LPAREN) {
+        requiredSymErr(LPAREN);
+        badExpr();
+        return;
+    }
+    if (has([fnSIZEOF, fnOFFSETOF], stProcNo)) {
+        lookupMode = lookUse;
+        inSymbol();
+        if (has([TYPESY, STRUCTSY, UNIONSY, ENUMSY, CONSTSY], SY)) {
+            /* A whole type name, declarator and all: sizeof(char *),
+               sizeof(int[4]), offsetof(rec, f). */
+            argTyp = readTypeName();
+        } else {
+            if (stProcNo == fnSIZEOF) {
+                readNext = false;
+                expression();
+                argTyp = curExpr->typ;
+            } else {
+                error(errNotAType);
+                argTyp = intType;
+                if (SY == IDENT)
+                    inSymbol();
+            }
+        }
+        if (stProcNo == fnOFFSETOF) {
+            /* Only a record has fields.  Error 22 names the construct it is
+               reporting on, since stmtName otherwise still holds whatever
+               operator set it last. */
+            hasFields  =  argTyp.p.pk == kindStruct;
+            if (! hasFields) {
+                stmtName  =  'OFFSET';
+                error(errWrongVarTypeBefore);
+            }
+            if (SY != COMMA)
+                requiredSymErr(COMMA);
+            else {
+                fieldOwner = argTyp;
+                lookupMode = lookField;
+                inSymbol();
+            }
+            resultValue = 0;
+            if (SY != IDENT) {
+                error(errNoIdent);
+            } else {
+                /* The name is read either way, to keep the parse in step, but
+                   looked up only where a field could be found. */
+                if (hasFields) {
+                    if (hashTravPtr == NULL)
+                        error(errNotDefined);
+                    else {
+                        /* In bytes; a packed char's own is its byte. */
+                        resultValue = hashTravPtr->pck.p.offset * 6;
+                        if (hashTravPtr->fpk.p.pckfield &&
+                            hashTravPtr->typ == charType)
+                            resultValue += (40 - hashTravPtr->fpk.p.shift) / 8;
+                        else if (hashTravPtr->fpk.p.pckfield == 0 &&
+                                 isCharBased(hashTravPtr->typ))
+                            resultValue += hashTravPtr->fpk.p.shift;
+                    }
+                }
+                inSymbol();
+            }
+        } else {
+            resultValue = byteSize(argTyp);
+        }
+        curExpr = mkIntLit(resultValue);
+        checkSymAndRead(RPAREN);
+        return;
+    }
+    expression();
+    arg1Type  =  curExpr->typ;
+    /* The set of functions this argument type admits.  Every type outside
+       these two admits none: the address-of operator is not one of them. */
+    if (arg1Type == realType)
+        checkMode  =  [fnABS];
+    else if (isIntTyp(arg1Type))
+        checkMode  =  [fnABS, fnMALLOC, fnCARD, fnMINEL];
+    else
+        checkMode  =  0U;
+    asBitset  =  E48 >> stProcNo;
+    if ((stProcNo != fnSIZEOF) && ((asBitset & checkMode) == 0U))
+        error(errNeedOtherTypesOfOperands);
+    if ((asBitset & (E48>>fnABS | E48>>fnSIZEOF)) == 0U) {
+        arg1Type  =  routine->typ;
+    } else if (isIntTyp(arg1Type) && (stProcNo == fnABS)) {
+        stProcNo  =  fnABSI;
+    }
+    if (stProcNo == fnSIZEOF)
+      curExpr  =  mkIntLit(byteSize(arg1Type));
+    else {
+      /* malloc counts bytes, as C's does, and the arena words. */
+      if (stProcNo == fnMALLOC)
+          curExpr  =  mkExprFold(IDIVOP, intType,
+              mkExprFold(INTPLUS, intType, curExpr, mkIntLit(5)), mkIntLit(6));
+      curExpr  =  mkExpr(STANDPROC, arg1Type, curExpr, (eptr)stProcNo);
+    }
+    checkSymAndRead(RPAREN);
+} /* stdCall */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+    switch (SY) {
+    case IDENT:
+        if (hashTravPtr == NULL) {
+            error(errNotDefined);
+            curExpr  =  uVarPtr;
+            inSymbol();
+        } else
+            switch (hashTravPtr->pck.p.cl) {
+            case ENUMID:
+                curExpr = malloc(sizeof(expr));
+                { register expr *ex = curExpr;
+                    ex->typ  =  hashTravPtr->typ;
+                    ex->op  =  GETENUM;
+                    ex->num1  =  hashTravPtr->value;
+                    ex->num2  =  0;
+                }
+                inSymbol();
+                break;
+            case ROUTINEID:
+                routine  =  hashTravPtr;
+                inSymbol();
+                if (routine->pck.p.offset == 0) {
+                    if ((routine->typ != voidType) &&
+                       (SY == LPAREN)) {
+                        stdCall();
+                    } else {
+                        error(44); /* errIncorrectUsageOfStandProcOrFunc */
+                        curExpr  =  uVarPtr;
+                    }
+                } else if (SY == LPAREN) {
+                    parseCallArgs(routine, NULL);
+                } else {
+                    /* A routine named without an argument list is a function
+                       designator, and is worth its entry address; a '&' in
+                       front of it is the identity, as in C. */
+                    if (routine->pck.p.offset != frameRegTemplate) {
+                        /* A nested routine needs a display an indirect call
+                           has no way to set up. */
+                        error(81); /* errProcNestingTooDeep */
+                        curExpr  =  uVarPtr;
+                    } else {
+                        /* The routine's type is built here, on demand, and
+                           not kept in its record: a stored one would cost
+                           every routine a heap record, and this compiler has
+                           barely any heap to spare when compiling itself. */
+                        curExpr  =  mkExpr(PROCADDR,
+                                           getPtrType(makeRoutineType(routine)),
+                                           NULL, (eptr)routine);
+                    }
+                }
+                break;
+            case VARID: case REGID: case STATICID:
+                parseLval();
+            } /* switch */
+        break;
+    case LPAREN:
+        inSymbol();
+        if (has([TYPESY, STRUCTSY, UNIONSY, ENUMSY, CONSTSY], SY)) {
+            /* '(' type-name ')' cast-expression.  int and float differ in
+               representation, so a cast between the two converts, the way an
+               assignment does; any other pair of types of the same size is a
+               reinterpretation, and costs nothing. */
+            eltTyp  =  readTypeName();
+            checkSymAndRead(RPAREN);
+            parseUnaryExpression();
+            /* An enumeration whose enumerators were left to run in sequence
+               carries a table of their names; a cast of one to a text word
+               answers the name rather than the ordinal, which is what %t
+               writes.  Not folded even for a constant enumerator: the name
+               lives in the constant pool, so it is read there. */
+            if (isTextWord(eltTyp) &&
+                curExpr->typ.p.pk == kindScalar &&
+                curExpr->typ.rep->start != -1)
+                curExpr = mkExpr(TONAME, eltTyp, curExpr, NULL);
+            castArith(eltTyp, &curExpr);
+            convPtr(eltTyp, &curExpr);
+            if (typeSize(curExpr->typ) != typeSize(eltTyp))
+                error(errNeedOtherTypesOfOperands);
+            curExpr->typ  =  eltTyp;
+        } else {
+            readNext  =  false;
+            fullExpression();
+            checkSymAndRead(RPAREN);
+        }
+        break;
+    case INTCONST: case REALCONST: case CHARCONST: case STRINGSY:
+        curExpr = malloc(sizeof(expr));
+        curExpr->typ = parseLiteral(&curExpr->num1, false);
+        curExpr->num2  =  (int)numFormat;
+        curExpr->op  =  GETENUM;
+        inSymbol();
+        break;
+    case LBRACK: {
+        curExpr = malloc(sizeof(expr));
+        inSymbol();
+        setExpr  =  curExpr;
+        setBits  =  0U;
+        if (SY != RBRACK) {
+            firstElt  =  true;
+            readNext  =  false;
+            do {
+                newExpr  =  curExpr;
+                expression();
+                if (firstElt) {
+                    eltTyp  =  curExpr->typ;
+                    if (eltTyp.p.pk != kindScalar)
+                        error(23); /* errTypeIdInsteadOfVar */
+                } else {
+                    if (! typeCheck(eltTyp, curExpr->typ))
+                        error(24); /*errIncompatibleExprsInSetCtor*/
+                }
+                firstElt  =  false;
+                lowExpr  =  curExpr;
+                if (SY == COLON) {
+                    expression();
+                    if (! typeCheck(eltTyp, curExpr->typ))
+                        error(24); /*errIncompatibleExprsInSetCtor*/
+                    if ((lowExpr->op != GETENUM) ||
+                       (curExpr->op != GETENUM))
+                        error(errNoConstant);
+                    loBit  =  lowExpr->num1;
+                    hiBit  =  curExpr->num1;
+                    setBits  =  setBits |
+                    // [loBit..hiBit];
+                    ((all1 >> loBit) ^ (all1 >> 1 >> hiBit));
+                    curExpr  =  newExpr;
+                    goto L14567;
+                } else {
+                    if (lowExpr->op == GETENUM) {
+                        loBit  =  lowExpr->num1;
+                        setBits |= E48 >> loBit;
+                        curExpr  =  newExpr;
+                        goto L14567;
+                    }
+                    error(errNoConstant);
+                }
+                curExpr  =  mkExpr(SETOR, intType, newExpr, lowExpr);
+L14567:         ;
+            } while (SY == COMMA);
+        }
+        checkSymAndRead(RBRACK);
+        { register expr *ex = setExpr;
+            ex->op  =  GETENUM;
+            ex->typ  =  intType;
+            ex->num1  =  setBits;
+        }
+        break;
+    }; /* LBRACK */
+    default:
+        error(errBadSymbol);
+        badExpr();
+        return;
+    } /* switch */
+    /* Any factor producing an rvalue/lvalue may be followed by postfix
+       operators (->field for ptr-to-struct deref+select, .field for struct member,
+       [idx] for array element).  parseLval already drained them above;
+       parsePostfix is a no-op when SY is not a postfix token. */
+    parsePostfix();
+    if (charClass == INCROP || charClass == DECROP) {
+        if (! has(lvalOpSet, curExpr->op))
+            error(27);
+        if (! typeCheck(curExpr->typ, intType) && eltStep(curExpr->typ) == 0)
+            error(62);
+        setBits = (charClass == INCROP);
+        inSymbol();
+        curExpr = bldIncDec(curExpr, setBits, true);
+    }
+} /* factor */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+static void parseUnaryExpression() {
+operator oper;
+eptr leftExpr;
+int bit;
+    oper = NOOP;
+    if (has([PLUSOP, MINUSOP, BITNEGOP, NOTOP, MUL, SETAND, INCROP, DECROP],
+            charClass)) {
+        if (charClass != PLUSOP)
+            oper = charClass;
+        inSymbol();
+    }
+    if (oper != NOOP)
+        parseUnaryExpression();
+    else
+        factor();
+    if (oper != NOOP) {
+        arg1Type = curExpr->typ;
+        switch (oper) {
+        case MINUSOP:
+            if (arg1Type == realType) {
+                curExpr = mkUnaryFold(RNEGOP, realType, curExpr);
+            } else if (typeCheck(arg1Type, intType)) {
+                curExpr = mkUnaryFold(INEGOP, intType, curExpr);
+            } else {
+                error(69); /* errUnaryMinusNeedRealOrInteger */
+                return;
+            }
+            break;
+        case BITNEGOP:
+            if (typeCheck(arg1Type, intType)) {
+                curExpr = mkUnaryFold(BITNEGOP, intType, curExpr);
+            } else {
+                error(62); /* errIntegerNeeded */
+                return;
+            }
+            break;
+        case NOTOP:
+            if (arg1Type == boolType) {
+                curExpr = mkUnaryFold(NOTOP, boolType, curExpr);
+            } else if (isIntTyp(arg1Type) || arg1Type.p.pk == kindPtr) {
+                curExpr = mkExpr(EQOP, boolType, condVal(curExpr), mkIntLit(0));
+            } else {
+                error(errNeedOtherTypesOfOperands);
+                return;
+            }
+            break;
+        case MUL:
+            /* An array is its first element's address here too, so '*a' is
+               'a[0]', as in C. */
+            if (arg1Type.p.pk == kindArray) {
+                curExpr = decayArray(curExpr);
+                arg1Type = curExpr->typ;
+            }
+            if (isCharPtr(arg1Type))
+                curExpr = flatMemAt(curExpr);
+            else if (arg1Type.p.pk == kindPtr) {
+                /* Dereferencing a pointer to a routine yields the routine,
+                   which is worth its address again: leave the pointer as it
+                   is, so '(*f)(x)' is the same expression as 'f(x)'. */
+                if (! isRoutinePtr(arg1Type))
+                    curExpr = mkExpr(DEREF, ptrBase(arg1Type),
+                                     curExpr, NULL);
+            } else {
+                stmtName = 'unary*';
+                error(errWrongVarTypeBefore);
+            }
+            break;
+        case SETAND:
+            if (curExpr->op == PROCADDR)
+                break;   /* a function designator is already its address */
+            if (! has(lvalOpSet, curExpr->op))
+                error(27); /* errExpressionWhereVariableExpected */
+            if ((curExpr->op == GETELT) &&
+                (curExpr->expr1->op == GETVAR) &&
+                (curExpr->expr1->id1 == flatMemVar)) {
+                curExpr = curExpr->expr2;
+                curExpr->typ = charPtrType;
+            } else if (curExpr->op == GETELT &&
+                       isCharArray(curExpr->expr1->typ) &&
+                       curExpr->expr1->typ.p.pad) {
+                /* The first byte of the array, and on from there. */
+                leftExpr = curExpr->expr2;
+                curExpr = mkByteAdd(
+                    mkFat(mkRef(curExpr->expr1, intType), charPtrType, false),
+                    leftExpr);
+            } else if ((arg1Type == charType) && (curExpr->op == GETFIELD) &&
+                       curExpr->id2->fpk.p.pckfield) {
+                /* A packed char member: its byte of the word it shares.  One
+                   of a bit-field record that is not on a byte has none. */
+                bit  =  40 - curExpr->id2->fpk.p.shift;
+                if ((bit % 8 != 0) || (bit < 0))
+                    error(27); /* errExpressionWhereVariableExpected */
+                curExpr = mkByteAdd(
+                    mkFat(mkRef(curExpr, intType), charPtrType, false),
+                    mkIntLit(bit / 8));
+            } else if (arg1Type == charType) {
+                /* A char with a word to itself sits in its last byte. */
+                curExpr = mkFat(mkRef(curExpr, intType), charPtrType, true);
+            } else {
+                /* The address of an lvalue is a pointer to its type, which
+                   an array of chars that need not begin a word has none of. */
+                if ((arg1Type.p.pk == kindArray) && isCharBased(arg1Type) &&
+                    ! charAligned(curExpr))
+                    error(27); /* errExpressionWhereVariableExpected */
+                curExpr = mkRef(curExpr, getPtrType(arg1Type));
+            }
+            break;
+        case INCROP:
+        case DECROP:
+            if (! has(lvalOpSet, curExpr->op)) {
+                error(27); /* errExpressionWhereVariableExpected */
+                return;
+            }
+            if (! typeCheck(arg1Type, intType) && eltStep(arg1Type) == 0) {
+                error(62); /* errIntegerNeeded */
+                return;
+            }
+            curExpr = bldIncDec(curExpr, oper == INCROP, false);
+            break;
+        }
+    }
+} /* parseUnaryExpression */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+static void parsePrc(int minPrec) {
+/* Read here and by bldByPrc just below, and nowhere else.  Declared before it
+   so the nested routine can see it. */
+static int opPrec[ALTERN+1] = {
+    precNone:24,
+    [CONDOP]=precCond,
+    [OROP]=precOr,
+    [ANDOP]=precAnd,
+    [SETOR]=precBitOr,
+    [SETXOR]=precBitXor,
+    [SETAND]=precBitAnd,
+    [NEOP]=precEq, [EQOP]=precEq,
+    [LTOP]=precRel, [GEOP]=precRel, [GTOP]=precRel, [LEOP]=precRel,
+    [SHLEFT]=precShift, [SHRIGHT]=precShift,
+    [PLUSOP]=precAdd, [MINUSOP]=precAdd,
+    [MUL]=precMul, [RDIVOP]=precMul, [IDIVOP]=precMul, [IMODOP]=precMul };
+operator oper;
+eptr leftExpr, thenExpr;
+int curPrec;
+int match;
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+void bldByPrc(int prec) {
+    switch (prec) {
+    case precMul:
+    case precAdd:
+        bldArithOp(oper, leftExpr, match);
+        break;
+    case precRel:
+    case precEq:
+        bldRelOp(oper, leftExpr);
+        break;
+    case precShift:
+    case precBitAnd:
+    case precBitXor:
+    case precBitOr:
+        bldBitOp(oper, leftExpr);
+        break;
+    case precAnd:
+    case precOr:
+        bldLogOp(oper, leftExpr, match);
+        break;
+    case precComma:
+        /* The value and the type are the right operand's; the left one is
+           kept for its effects alone.  The one arm that does not read 'oper',
+           which is as well: the lexer sets charClass for operator characters
+           only, so at a comma it still holds whatever the last operator left
+           there. */
+        curExpr = mkExpr(COMMAOP, curExpr->typ, leftExpr, curExpr);
+        break;
+    }
+} /* bldByPrc */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+    /* Parse left operand with unary operators */
+    parseUnaryExpression();
+
+    /* Climb through operators at this precedence level and higher */
+    while (true) {
+        if (SY == EXPROP)
+            curPrec = opPrec[charClass];
+        else if (SY == BECOMES)
+            curPrec = precAssign;
+        else if (SY == COMMA)
+            curPrec = precComma;
+        else
+            curPrec = precNone;
+
+        /* Stop if operator has lower precedence than minimum */
+        if (curPrec < minPrec)
+            return;
+
+        oper = charClass;
+        inSymbol();
+        leftExpr = curExpr;
+
+        /* By the precedence, not by 'oper': charClass is set for operator
+           characters only, so at a comma it still holds whatever the last
+           operator left there -- CONDOP, if the left operand ended in a
+           ternary, which would take '(a ? b : c, d)' for one.  precCond is
+           opPrec[CONDOP] and nothing else's, so the two tests agree wherever
+           charClass means anything at all. */
+        if (curPrec == precCond) {
+            /* Right-associative ternary: cond ? thenExpr : elseExpr.  The
+               middle operand is a full expression, as in C -- a comma is an
+               operator there, the ':' ending it either way -- while the third
+               is a conditional-expression, which is why the else arm is
+               parsed at precCond and an assignment to a ternary binds outside
+               it. */
+            parsePrc(precComma);
+            if (SY != COLON)
+                requiredSymErr(COLON);
+            else
+                inSymbol();
+            thenExpr = curExpr;
+            parsePrc(precCond);
+            bldCondOp(leftExpr, thenExpr);
+        } else if (curPrec == precAssign) {
+            /* Right-associative assignment: lhs [op]= rhs.  `oper` (captured
+               above before inSymbol) is ASSIGNOP for plain `=`; for op-assign
+               (+=, -=, *=, /=, %=, &=, |=, ^=, <<=, >>=) it carries the
+               underlying operation, lexed as SY=BECOMES + charClass=op.
+               Plain `=` yields ASSIGNOP(lhs, rhs).  Op-assign yields
+               RMWASSIGN(lhs, inner-op(rhs, NULL)) where inner-op carries
+               the operator (e.g. INTPLUS) and the RHS in expr1; expr2 is
+               the don't-care slot.  Codegen for RMWASSIGN walks lhs once,
+               materialising its address into a spill slot when needed,
+               then synthesises the equivalent ASSIGNOP for emission. */
+            /* An array is never an lvalue: its name in a value context is
+               an address, so there is nothing to assign to. */
+            if (! has(lvalOpSet, leftExpr->op) ||
+                leftExpr->typ.p.pk == kindArray)
+                error(27); /* errExpressionWhereVariableExpected */
+            parsePrc(precAssign);
+            arg1Type = leftExpr->typ;
+            arg2Type = curExpr->typ;
+            if (oper != ASSIGNOP) {
+                /* Reuse bldArithOp/bldBitOp/bldLogOp for operator selection
+                   (PLUSOP vs INTPLUS, etc.) and type promotion, then drop
+                   the leftExpr slot of the result so it stores op(rhs, NULL)
+                   ready for RMWASSIGN.expr2.  RMWASSIGN.expr1 carries the
+                   original lvalue subtree, evaluated once at codegen time. */
+                match = typeCheck(arg1Type, arg2Type);
+                bldByPrc(opPrec[oper]);
+                curExpr->expr1 = curExpr->expr2;
+                curExpr->expr2 = NULL;
+                arg2Type = curExpr->typ;
+            }
+            if (leftExpr && leftExpr->op == DEREF &&
+                isCharPtr(leftExpr->expr1->typ))
+                leftExpr = flatMemAt(leftExpr->expr1);
+            /* An array assigned to a pointer decays, as in C.  An array is
+               not assignable at all, again as in C: it is not a modifiable
+               lvalue, and its name in a value context is an address. */
+            if (arg1Type.p.pk == kindPtr) {
+                curExpr = decayArray(curExpr);
+                arg2Type = curExpr->typ;
+            }
+            if (arg1Type.p.pk == kindArray)
+                arg2Type  =  arg1Type;   /* refused above; one report, not two */
+            if (! typeCheck(arg1Type, arg2Type)) {
+                if (castArith(arg1Type, &curExpr)) {
+                    /* int <-> real, converted as C does */
+                } else if (isCharPtr(arg1Type) &&
+                         isCharPtr(arg2Type))
+                    curExpr = curExpr;
+                else
+                    error(33); /* errIllegalTypesForAssignment */
+            }
+            if (oper == ASSIGNOP)
+                convPtr(arg1Type, &curExpr);
+            curExpr = mkExpr(oper != ASSIGNOP ? RMWASSIGN : ASSIGNOP,
+                             arg1Type, leftExpr, curExpr);
+        } else {
+            /* Recursively parse right operand with higher precedence */
+            /* For left-associative: use curPrec + 1 */
+            parsePrc(curPrec + 1);
+
+            /* Build AST node based on operator type */
+            arg1Type = leftExpr->typ;
+            arg2Type = curExpr->typ;
+            match = typeCheck(arg1Type, arg2Type);
+
+            bldByPrc(curPrec);
+        }
+    }
+} /* parsePrc */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+void expression() {
+    if (readNext)
+        inSymbol();
+    else
+        readNext  =  true;
+    parsePrc(precAssign);
+} /* expression */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* C's full expression -- the only place a comma is an operator rather than a
+   separator.  Everywhere else an expression is an assignment-expression, which
+   is why an initializer, an actual argument and a case label still split on
+   the comma. */
+void fullExpression() {
+    if (readNext)
+        inSymbol();
+    else
+        readNext  =  true;
+    parsePrc(precComma);
+} /* fullExpression */

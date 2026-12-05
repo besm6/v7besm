@@ -13,7 +13,7 @@ dir=
 b=$root/build/cmd
 export B6CCOMERR=$root/cmd/ccom/ccom.err
 sh "$root/cmd/ccom/native.sh" "$root/build" "$dir" || exit 1
-set -- "$dir/lex.p2c" "$dir/out.p2c" "$dir/expr.p2c" "$dir/gen.p2c" "$dir/stmt.p2c" "$dir/work.p2c" "$dir/workmain.p2c" "$@"
+set -- "$dir/lex.p2c" "$dir/out.p2c" "$dir/expr.p2c" "$dir/gen.p2c" "$dir/parse.p2c" "$dir/stmt.p2c" "$dir/work.p2c" "$dir/workmain.p2c" "$@"
 bad=0
 for f; do
     n=$(basename "$f" .p2c)

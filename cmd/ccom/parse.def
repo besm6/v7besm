@@ -1,0 +1,10 @@
+/* What parse.p2c offers the others. */
+extern int lvalOpSet;
+extern int stmtName;
+extern int readNext;
+extern tptr arg1Type;
+extern eptr curExpr;
+extern void expression();
+extern void fullExpression();
+extern void parseCallArgs(irptr subroutine, eptr callee);
+extern void parsePostfix();
