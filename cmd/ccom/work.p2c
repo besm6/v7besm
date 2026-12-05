@@ -115,8 +115,7 @@ static int isMain(irptr rout) {
 // sizes, and a type nested inside a function is only visible within
 // that function's own scope in this codebase's Pascal-style nesting --
 // so rangeRec lives here, at programme's own level, declared before
-// parseTypeRef so that parseRecordDecl (nested inside it) can also see
-// it.
+// parseTypeRef and the routines it uses.
 typedef struct {
             int asize;
 } rangeRec;
@@ -503,582 +502,6 @@ int noComma, flags;
 } /* parseSignature */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-tptr parseTypeRef(int skipTarget) {
-typedef struct {
-            int first, second;
-} pair;
-typedef pair pair7[7];
-typedef struct {
-            int size, count;
-            pair7 pairs;
-            int runWord, runFree;   /* the byte run of chars: its word, bits left */
-} caserec;
-int cond;
-int typeIsUnion;
-caserec cases;
-int numBits, bitWidth, span, rangeCnt, curDim;
-int nextEnum, hasExplicit, enumName, enumBucket, enumLookup;
-irptr curEnum, curField;
-tptr arrayType, nestedType, tempType, curType;
-rangeList ranges;
-rangeRec curRange;
-irptr lastEnum;
-irptr tag;
-int tagName, tagBucket;
-tptr outerOwner;
-//
-/* The keyword and the tag after it, if any.  A tag without a body: the type
-   it names is curType, and the answer true.  Otherwise tag is the entry the
-   body completes, entered first so that the body can point to itself. */
-int readTag() {
-irptr found;
-int isEnum, useOnly;
-    isEnum  =  SY == ENUMSY;
-    inSymbol();
-    if (! has([IDENT,TYPESY], SY))
-        return false;
-    tagName  =  curIdent;
-    tagBucket  =  bucket;
-    found  =  hashTravPtr;
-    inSymbol();
-    useOnly  =  SY != BEGINSY;
-    if (found == NULL ||
-        ! useOnly && found->pck.p.offset != curFrameRegTemplate) {
-        if (useOnly && isEnum) {
-            error(errNotAType);
-            curType  =  intType;
-            return true;
-        }
-        found  =  enterType(tagName, tagBucket, mkStandIn(intType));
-    } else if (! useOnly && found->typ.p.pk != kindPtr) {
-        error(errIdentAlreadyDefined);
-        return false;
-    }
-    if (useOnly) {
-        curType  =  found->typ;
-        isForwardRef  =  curType.p.pk == kindPtr;
-        return true;
-    }
-    tag  =  found;
-    return false;
-} /* readTag */
-//
-//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-void definePtrType(tptr toType) {
-    curType  =  mkStandIn(toType);
-    curEnum = malloc(offsetof(identrec, szBase));
-    { register identrec *ir = curEnum;
-        ir->pck.next  =  curRout.typelist;
-        ir->id  =  curIdent;
-        ir->typ  =  curType;
-    }
-    curEnum->pck.p.offset  =  lineCnt;
-    curEnum->pck.p.cl  =  TYPEID;
-    curRout.typelist  =  curEnum;
-} /* definePtrType */
-//
-//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-// Assigns curField's offset (and, in a __packed struct, its bit
-// shift/width) within the enclosing record's shared bit-packing state
-// (cases), then bumps that state past it. Operates on curField (not a
-// parameter) so packFieldChain below can call it in a loop exactly like
-// the original Pascal-derived packFields()/ctypes-branch packFields()
-// did -- see packFieldChain's own comment for why this stayed a
-// once-per-GROUP call with an internal loop, rather than one call per
-// individual declarator.  recIsLsb is a parameter, not a read of the enclosing
-// scope: this routine is parseRecordDecl's sibling, which keeps it at nesting
-// 4, and parseRecordDecl recurses for a nested struct, so its locals cannot be
-// promoted.
-void packOneField(int recIsLsb) {
-int fieldWidth, pairIdx, minFirst, scanIdx, curFirst;
-int placed, bias, endByte;
-pair *curSlot;
-    /* A member with a width packs, first fit into the words of bit fields:
-       one given as name:N (kept in fpk.width, for a pointer or an enum), or
-       a narrow integer.  A char and an array of chars take the byte run,
-       which never shares a word with bit fields; anything else a word. */
-    fieldWidth  =  curField->fpk.p.width;
-    if ((fieldWidth == 0) && isNarrowInt(curField->typ))
-        fieldWidth  =  typeBits(curField->typ);
-    if ((fieldWidth != 0) && (fieldWidth != 48)) {
-        curField->fpk.p.pckfield  =  true;
-        curField->fpk.p.width  =  fieldWidth;
-        placed  =  false;
-        while (! placed) {
-            pairIdx  =  0;
-            while ((pairIdx < cases.count) && (! placed)) {
-                curSlot  =  &cases.pairs[pairIdx];
-                if (curSlot->first >= fieldWidth) {
-                    curField->fpk.p.shift  =  48 - curSlot->first;
-                    curField->pck.p.offset  =  curSlot->second;
-                    if (! recIsLsb)
-                        curField->fpk.p.shift  =  48 - curField->fpk.p.width -
-                                                  curField->fpk.p.shift;
-                    curSlot->first  =  curSlot->first - fieldWidth;
-                    if (curSlot->first == 0) {
-                        --cases.count;
-                        cases.pairs[pairIdx]  =
-                            cases.pairs[cases.count];
-                    }
-                    placed  =  true;
-                }
-                ++pairIdx;
-            }
-            if (! placed) {
-                if (cases.count != 7) {
-                    pairIdx  =  cases.count;
-                    ++cases.count;
-                } else {
-                    minFirst  =  48;
-                    for (scanIdx = 0; scanIdx < 7; ++scanIdx) {
-                        curFirst  =  cases.pairs[scanIdx].first;
-                        if (curFirst < minFirst) {
-                            minFirst  =  curFirst;
-                            pairIdx  =  scanIdx;
-                        }
-                    } /* for */
-                }
-                { register pair *prp = &cases.pairs[pairIdx];
-                    prp->first  =  48;
-                    prp->second  =  cases.size;
-                }
-                ++cases.size;
-            }
-        }
-    } else if (curField->typ == charType) {
-        /* The next byte of the word the chars just before it began, from
-           the top down, as b6cc lays them. */
-        if ((cases.runFree < 8) || (cases.runWord != cases.size - 1)) {
-            cases.runWord  =  cases.size;
-            cases.runFree  =  48;
-            ++cases.size;
-        }
-        curField->fpk.p.pckfield  =  true;
-        curField->fpk.p.width  =  8;
-        curField->fpk.p.shift  =  cases.runFree - 8;
-        curField->pck.p.offset  =  cases.runWord;
-        cases.runFree  =  cases.runFree - 8;
-    } else if (curField->typ.p.pk == kindArray && isCharBased(curField->typ)) {
-        /* An array of chars goes on from the last char's byte, and what
-           follows it from its own last; its first byte is kept in shift. */
-        if ((cases.runFree >= 8) && (cases.runWord == cases.size - 1)) {
-            bias  =  (48 - cases.runFree) / 8;
-            curField->pck.p.offset  =  cases.runWord;
-        } else {
-            bias  =  0;
-            curField->pck.p.offset  =  cases.size;
-        }
-        curField->fpk.p.pckfield  =  false;
-        curField->fpk.p.shift  =  bias;
-        endByte  =  bias + byteSize(curField->typ);
-        cases.size  =  curField->pck.p.offset + (endByte + 5) / 6;
-        cases.runFree  =  0;
-        if (endByte % 6 != 0) {
-            cases.runWord  =  cases.size - 1;
-            cases.runFree  =  48 - 8 * (endByte % 6);
-        }
-    } else {
-        curField->fpk.p.pckfield  =  false;
-        curField->pck.p.offset  =  cases.size;
-        cases.size += typeSize(curField->typ);
-    }
-} /* packOneField */
-//
-//
-//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-void parseRecordDecl(tptr *rectype, int isOuterDecl, int isUnion) { /* parseRecordDecl */
-tptr selType;
-irptr prevField;
-int nestedIsUnion;
-caserec cases1, cases2;
-// lsbOrder is a single shared global, which parsing a field's own type-spec
-// resets, so the record's own order is kept here.
-int recIsLsb, fieldIsInt, fieldIsNarrow, declWidth, anonymous;
-//
-//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-    if (SY != BEGINSY)
-        requiredSymErr(BEGINSY);
-    recIsLsb  =  lsbOrder;
-    // lookup2 (not just lookupMode) must carry lookField through
-    // parseTypeRef's own internal inSymbol() calls -- every inSymbol()
-    // resets lookupMode := lookup2 on exit, so a field's declarator name
-    // a few tokens into its type-spec is classified under whatever
-    // lookup2 holds, not this line's lookupMode.
-    lookup2  =  lookupMode  =  lookField;
-    inSymbol();
-    // A record body is a member list terminated by ENDSY. In a struct the
-    // members are laid out sequentially; in a union they overlap at the base
-    // (cases1) and the record spans the largest of them (cases2). A member is
-    // either a C field group ('TYPE a, b;' -- one FIELDID per declarator,
-    // packed onto the shared flat field chain; TYPE may be a named nested
-    // record) or an inline anonymous nested struct/union, whose fields are
-    // parsed straight into curType (promoted -- true-C anonymous members).
-    // Inline 'struct {'/'union {' in a body is always anonymous; a named
-    // nested record uses a typedef'd type name.
-    cases1  =  cases;
-    cases2  =  cases;
-    while (has([IDENT, TYPESY, ENUMSY, STRUCTSY, UNIONSY, LSBSY, CONSTSY], SY)) {
-        /* 'struct {' is an anonymous member; 'struct X' begins a type. */
-        anonymous  =  false;
-        if (has([STRUCTSY, UNIONSY], SY)) {
-            while (skipSp());
-            anonymous  =  CH == '{';
-        }
-        if (anonymous) {
-            nestedIsUnion  =  SY == UNIONSY;
-            if (isUnion)
-                cases  =  cases1;
-            lookupMode  =  lookField;
-            inSymbol();
-            parseRecordDecl(&curType, false, nestedIsUnion);
-            /* Anonymous members promote their fields into this record and
-               share its layout state. */
-            if (isUnion && ((cases2.size < cases.size) ||
-                (cases.size == 1) && (cases2.size == 1) &&
-                (cases.count == 1) && (cases2.count == 1) &&
-                (cases.pairs[0].first < cases2.pairs[0].first)))
-                cases2  =  cases;
-            if (SY == SEMICOLON) {
-                lookupMode  =  lookField;
-                inSymbol();
-            }
-        } else {
-            selType = parseTypeRef(skipTarget | [UNIONSY, STRUCTSY, ENDSY]);
-            lsbOrder  =  recIsLsb;
-            prevField  =  NULL;
-            do {
-                parseOneDeclarator(&curDeclarator, selType, isForwardRef);
-                /* C spelling: the width belongs to this declarator, not to
-                   the shared type-spec, so comma-separated fields may each
-                   choose their own.  An integer takes the narrow type; a
-                   pointer, a record or another scalar -- a char, an enum --
-                   keeps its own and the width, not less than it needs. */
-                declWidth  =  0;
-                if (SY == COLON) {
-                    fieldIsInt  =  isIntTyp(curDeclarator.typ);
-                    fieldIsNarrow  =  (curDeclarator.typ.p.pk == kindPtr) ||
-                        (curDeclarator.typ.p.pk == kindStruct) ||
-                        (curDeclarator.typ.p.pk == kindScalar);
-                    if (! fieldIsInt && ! fieldIsNarrow)
-                        error(62); /* errIntNeeded */
-                    inSymbol();
-                    if (SY != INTCONST)
-                        error(errNumberTooLarge);
-                    else {
-                        declWidth  =  curToken.i;
-                        inSymbol();
-                        if (fieldIsInt) {
-                            curDeclarator.typ  =  mkIntScl(declWidth);
-                            declWidth  =  0;
-                        } else if (! fieldIsNarrow) {
-                            declWidth  =  0;
-                        } else if ((declWidth < typeBits(curDeclarator.typ)) ||
-                                   (48 < declWidth) ||
-                                   isFatPtr(curDeclarator.typ) && (declWidth != 48)) {
-                            error(errNumberTooLarge);
-                            declWidth  =  0;
-                        }
-                    }
-                }
-                if (curDeclarator.name) {
-                    if (curDeclarator.foundRec)
-                        error(errIdentAlreadyDefined);
-                    curEnum = malloc(offsetof(identrec, szField));
-                    { register identrec *ir = curEnum;
-                        ir->id  =  curDeclarator.name;
-                        ir->pck.p.next  =  fieldHash[curDeclarator.bucket];
-                        ir->pck.p.cl  =  FIELDID;
-                        ir->list  =  NULL;
-                        ir->uptype  =  curType;
-                        ir->fpk.w  =  0;
-                        ir->fpk.p.width  =  declWidth;
-                        ir->typ  =  curDeclarator.typ;
-                    }
-                    fieldHash[curDeclarator.bucket]  =  curEnum;
-                    if (prevField == NULL) {
-                        curField  =  curEnum;
-                    } else {
-                        prevField->list  =  curEnum;
-                    }
-                    prevField  =  curEnum;
-                }
-                moreDecls  =  SY == COMMA;
-                if (moreDecls)
-                    inSymbol();
-            } while (moreDecls);
-            if (prevField) {
-                if (curType.rep->fields == NULL) {
-                    curType.rep->fields  =  curField;
-                } else {
-                    lastEnum->list  =  curField;
-                }
-                lastEnum  =  curEnum;
-                // Pack the group; in a union each declarator overlaps at the
-                // base (reset cases before each), tracking the max extent.
-                do {
-                    if (isUnion)
-                        cases  =  cases1;
-                    packOneField(recIsLsb);
-                    if (isUnion && ((cases2.size < cases.size) ||
-                        (cases.size == 1) && (cases2.size == 1) &&
-                        (cases.count == 1) && (cases2.count == 1) &&
-                        (cases.pairs[0].first < cases2.pairs[0].first)))
-                        cases2  =  cases;
-                    cond  =  (curField == curEnum);
-                    curField  =  curField->list;
-                } while (!cond);
-            }
-            checkSymAndRead(SEMICOLON);
-        }
-        lookupMode  =  lookField;
-    }
-    if (isUnion)
-        cases  =  cases2;
-
-    // psize/bits belong to the type being defined; an inline anonymous member
-    // (isOuterDecl == false) has no type of its own -- its extent is already
-    // reflected in the shared `cases` its caller reads.
-    if (isOuterDecl) {
-        rectype->p.psize  =  cases.size;
-        if ((cases.size == 1) && (cases.count == 1)) {
-            rectype->p.bits  =  48 - cases.pairs[0].first;
-        } else {
-            rectype->p.bits  =  48;
-        }
-        prevField  =  rectype->p.rep->fields;
-        while (prevField) {
-            prevField->uptype  =  *rectype;
-            prevField  =  prevField->list;
-        }
-    }
-    checkSymAndRead(ENDSY);
-} /* parseRecordDecl*/
-//
-//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-    lsbOrder  =  false;
-    isForwardRef  =  false;
-    tag  =  NULL;
-L12247:
-    if (SY == CONSTSY) {
-        /* A qualifier, read and dropped: nothing here is read-only. */
-        inSymbol();
-        goto L12247;
-    }
-    if (SY == IDENT)
-        markTypeSym();
-    if (SY == ENUMSY) {
-        if (readTag())
-            goto L12460;
-        checkSymAndRead(BEGINSY);
-        span  =  0;
-        nextEnum  =  0;
-        hasExplicit  =  false;
-        lookupMode  =  lookDef;
-        curField  =  NULL;
-        curType.rep = malloc(offsetof(types, szScalar));
-        while (SY == IDENT) {
-            if (isDefined)
-                error(errIdentAlreadyDefined);
-            enumName  =  curIdent;
-            enumBucket  =  bucket;
-            inSymbol();
-            // Optional '= constExpr': an explicit enumerator value.  Later
-            // enumerators auto-increment from it, through the shared
-            // const-expression path.
-            if (charClass == ASSIGNOP) {
-                /* The value names ordinary identifiers, as parseArrSz's do. */
-                enumLookup  =  lookup2;
-                lookup2  =  lookupMode  =  lookUse;
-                inSymbol();
-                constExpr();
-                lookup2  =  enumLookup;
-                if (ceTyp.rep && ceTyp.p.pk == kindScalar)
-                    nextEnum  =  ceVal;
-                else
-                    error(62); /* errIntNeeded */
-                hasExplicit  =  true;
-            }
-            curEnum = malloc(offsetof(identrec, szIdent));
-            { register identrec *ir = curEnum;
-                ir->pck.next  =  symHash[enumBucket];
-                ir->id  =  enumName;
-                ir->typ  =  curType;
-                ir->list  =  NULL;
-                ir->value  =  nextEnum;
-            }
-            curEnum->pck.p.offset  =  curFrameRegTemplate;
-            curEnum->pck.p.cl  =  ENUMID;
-            symHash[enumBucket]  =  curEnum;
-            ++nextEnum;
-            ++span;
-            if (curField == NULL) {
-                curType.rep->enums  =  curEnum;
-            } else {
-                curField->list  =  curEnum;
-            }
-            curField  =  curEnum;
-            if (SY == COMMA) {
-                lookupMode  =  lookDef;
-                inSymbol();
-            } else {
-                if (SY != ENDSY)
-                    requiredSymErr(ENDSY);
-            }
-        }
-        checkSymAndRead(ENDSY);
-        if (curField == NULL) {
-            curType  =  boolType;
-            error(errNoIdent);
-        } else {
-            { register types *ty = (curType.rep);
-                ty->numen  =  span;
-                // start = -1 suppresses the name table (the value then
-                // prints as an integer): explicit values can be sparse or
-                // negative, so there is no dense name array to index by value.
-                ty->start  =  hasExplicit ? -1 : 0;
-            }
-            curType.p.psize  =  1;
-            // Explicit values may be sparse or negative -> a full 48-bit
-            // value field (like int); else the packed minimum.
-            curType.p.bits  =  hasExplicit ? 48 : (48 - minel(span - 1));
-            curType.p.pk  =  kindScalar;
-            curEnum  =  curType.rep->enums;
-            while (curEnum) {
-                curEnum->typ  =  curType;
-                curEnum  =  curEnum->list;
-            }
-        }
-    } else if (charClass == MUL) {
-        inSymbol();
-        if (! has([IDENT,TYPESY], SY)) {
-            error(errNoIdent);
-            curType  =  voidPtr;
-        } else {
-            if (SY == TYPESY) {
-                curType = getPtrType(symType);
-            } else if (hashTravPtr == NULL) {
-                if (inTypeDef) {
-                    if (knownInType(&curEnum, curIdent)) {
-                        curType  =  curEnum->typ;
-                    } else {
-                        definePtrType(intType);
-                    }
-                } else {
-L12366:             error(errNotAType);
-                    curType  =  voidPtr;
-                }
-            } else {
-                goto L12366;
-            }
-            inSymbol();
-        }
-    } else if (has([IDENT,TYPESY], SY)) {
-        if (SY == TYPESY) {
-            curType  =  symType;
-        } else if ((hashTravPtr == NULL) && inTypeDef) {
-            /* C-style forward-referenced typedef pointer, e.g.
-               'typedef expr *eptr;' parsed before 'expr' itself is
-               defined (common for mutually-recursive record types).
-               Mirrors the '^expr' handling in the MUL branch above,
-               just entered from a bare (not '*'-prefixed) name because
-               here the '*' is the caller's declarator, not ours. */
-            if (knownInType(&curEnum, curIdent)) {
-                curType  =  curEnum->typ;
-            } else {
-                definePtrType(intType);
-            }
-            isForwardRef  =  true;
-        } else
-            goto L12366;
-        inSymbol();
-        /* A run of type specifiers is one type: this machine has one integer,
-           so 'unsigned', 'long long', 'short int' and the rest all name it.
-           A later specifier that is not int wins, making 'unsigned char' a
-           char.  Only a built-in type keyword is taken -- a typedef name is
-           raised to TYPESY by markTypeSym, which does not run here. */
-        while (isIntTyp(curType) && (SY == TYPESY)) {
-            curType  =  symType;
-            inSymbol();
-        }
-        if (isIntTyp(curType) && (SY == COLON)) {
-            inSymbol();
-            if (SY != INTCONST)
-                error(errNumberTooLarge);
-            else {
-                bitWidth = curToken.i;
-                inSymbol();
-                curType = mkIntScl(bitWidth);
-            }
-        }
-    } else {
-        if (SY == LSBSY) {
-            /* '__lsb' packs the bit fields of a struct from the low end of
-               the word, the first at bit 0, instead of from the high end. */
-            lsbOrder  =  true;
-            inSymbol();
-            goto L12247;
-        }
-        if (has([STRUCTSY, UNIONSY], SY)) {
-            // A union is a kindStruct whose members overlap (same base offset,
-            // size = max member); the only difference from a struct is the
-            // layout mode passed to parseRecordDecl.
-            typeIsUnion  =  SY == UNIONSY;
-            if (readTag())
-                goto L12460;
-            curType.rep = malloc(offsetof(types, szStruct));
-            { register types *ty = (curType.rep);
-                ty->variants.rep  =  NULL;
-                ty->fields  =  NULL;
-                ty->flag  =  false;
-                ty->lsbord  =  lsbOrder;
-            }
-            curType.p.psize  =  0;
-            curType.p.bits  =  48;
-            curType.p.pk  =  kindStruct;
-            /* Captured after curType's word is fully set (psize/bits/pk),
-               not right after malloc: fieldOwner is compared word-for-word
-               against each field's uptype in the lookField lexer case, so
-               a premature snapshot here would silently defeat every
-               "already a field of this record" duplicate check. */
-            outerOwner  =  fieldOwner;   /* a record defined inside another's body */
-            fieldOwner  =  curType;
-            cases.size  =  0;
-            cases.count  =  0;
-            cases.runFree  =  0;
-            parseRecordDecl(&curType, true, typeIsUnion);
-            fieldOwner  =  outerOwner;
-        } else {
-            error(errNotAType);
-        }
-    }
-    if (tag != NULL) {
-        tag->typ.rep->base  =  curType;
-        tag->typ  =  curType;
-    }
-L12460:
-    tempType  =  curType;
-    rangeCnt  =  0;
-    while (SY == LBRACK) {
-        parseArrSz(&curRange.asize);
-        if (rangeCnt == 20) {
-            error(errVarTooComplex);
-        } else {
-            ranges[rangeCnt]  =  curRange;
-            ++rangeCnt;
-        }
-        checkSymAndRead(RBRACK);
-    }
-    curType  =  tempType;
-    for (curDim = rangeCnt - 1; curDim >= 0; --curDim) {
-        curType  =  makeArrayType(ranges[curDim].asize, curType);
-    }
-L13020:
-    if (errors)
-        skip(skipToSet | [RPAREN, RBRACK, SEMICOLON]);
-    return curType;
-} /* parseTypeRef */
-//
-//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 /* The exit: A is the value, and a void main's is its exit status. */
 void formReturn() {
     if (isMain(curRout.procName) && curRout.procName->typ == voidType)
@@ -1240,14 +663,12 @@ sigptr mainSig;
 } /* defineRoutine */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-static void mainProgram() { /* mainProgram */
-int topSize, savedIdent;
-irptr programObj;
-int sysProcNum;
-tptr temptype;
+/* The type and the number regSysProc gives the next routine it registers. */
+static int sysProcNum;
+static tptr temptype;
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-void regSysProc(int procId) {
+static void regSysProc(int procId) {
     curIdRec = malloc(offsetof(identrec, szSys));
     { register identrec *ir = curIdRec;
         ir->pck.next  =  NULL;
@@ -1261,6 +682,9 @@ void regSysProc(int procId) {
 } /* regSysProc */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+static void mainProgram() { /* mainProgram */
+int topSize, savedIdent;
+irptr programObj;
     boolType.rep = malloc(offsetof(types, szScalar));
     { register types *ty = (boolType.rep);
         ty->numen  =  2;
@@ -2264,19 +1688,598 @@ L23301:     ;
 } /* programme */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-extern void initTables() { /* initTables */
-int idx, jdx;
-
+// What parseTypeRef declares for the routines below.
+typedef struct {
+            int first, second;
+} pair;
+typedef pair pair7[7];
+typedef struct {
+            int size, count;
+            pair7 pairs;
+            int runWord, runFree;   /* the byte run of chars: its word, bits left */
+} caserec;
+/* The state of the parseTypeRef call at hand, which the routines below share.
+   parseTypeRef recurses, by way of parseRecordDecl, and keeps the caller's
+   around the call. */
+typedef struct {
+    caserec cases;
+    tptr curType;
+    irptr curEnum, curField, lastEnum;
+    irptr tag;
+} trstate;
+static trstate ts;
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-void initInsnTemplates() {
+/* The keyword and the tag after it, if any.  A tag without a body: the type
+   it names is curType, and the answer true.  Otherwise tag is the entry the
+   body completes, entered first so that the body can point to itself. */
+static int readTag() {
+irptr found;
+int isEnum, useOnly;
+int tagName, tagBucket;
+    isEnum  =  SY == ENUMSY;
+    inSymbol();
+    if (! has([IDENT,TYPESY], SY))
+        return false;
+    tagName  =  curIdent;
+    tagBucket  =  bucket;
+    found  =  hashTravPtr;
+    inSymbol();
+    useOnly  =  SY != BEGINSY;
+    if (found == NULL ||
+        ! useOnly && found->pck.p.offset != curFrameRegTemplate) {
+        if (useOnly && isEnum) {
+            error(errNotAType);
+            ts.curType  =  intType;
+            return true;
+        }
+        found  =  enterType(tagName, tagBucket, mkStandIn(intType));
+    } else if (! useOnly && found->typ.p.pk != kindPtr) {
+        error(errIdentAlreadyDefined);
+        return false;
+    }
+    if (useOnly) {
+        ts.curType  =  found->typ;
+        isForwardRef  =  ts.curType.p.pk == kindPtr;
+        return true;
+    }
+    ts.tag  =  found;
+    return false;
+} /* readTag */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+static void definePtrType(tptr toType) {
+    ts.curType  =  mkStandIn(toType);
+    ts.curEnum = malloc(offsetof(identrec, szBase));
+    { register identrec *ir = ts.curEnum;
+        ir->pck.next  =  curRout.typelist;
+        ir->id  =  curIdent;
+        ir->typ  =  ts.curType;
+    }
+    ts.curEnum->pck.p.offset  =  lineCnt;
+    ts.curEnum->pck.p.cl  =  TYPEID;
+    curRout.typelist  =  ts.curEnum;
+} /* definePtrType */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+// Assigns ts.curField's offset (and, packed, its bit shift and width) in the
+// record's layout state, ts.cases, then moves that state past it.  recIsLsb is
+// the record's own order, which parseRecordDecl keeps: a member's type-spec
+// resets lsbOrder.
+static void packOneField(int recIsLsb) {
+int fieldWidth, pairIdx, minFirst, scanIdx, curFirst;
+int placed, bias, endByte;
+pair *curSlot;
+    /* A member with a width packs, first fit into the words of bit fields:
+       one given as name:N (kept in fpk.width, for a pointer or an enum), or
+       a narrow integer.  A char and an array of chars take the byte run,
+       which never shares a word with bit fields; anything else a word. */
+    fieldWidth  =  ts.curField->fpk.p.width;
+    if ((fieldWidth == 0) && isNarrowInt(ts.curField->typ))
+        fieldWidth  =  typeBits(ts.curField->typ);
+    if ((fieldWidth != 0) && (fieldWidth != 48)) {
+        ts.curField->fpk.p.pckfield  =  true;
+        ts.curField->fpk.p.width  =  fieldWidth;
+        placed  =  false;
+        while (! placed) {
+            pairIdx  =  0;
+            while ((pairIdx < ts.cases.count) && (! placed)) {
+                curSlot  =  &ts.cases.pairs[pairIdx];
+                if (curSlot->first >= fieldWidth) {
+                    ts.curField->fpk.p.shift  =  48 - curSlot->first;
+                    ts.curField->pck.p.offset  =  curSlot->second;
+                    if (! recIsLsb)
+                        ts.curField->fpk.p.shift  =  48 - ts.curField->fpk.p.width -
+                                                  ts.curField->fpk.p.shift;
+                    curSlot->first  =  curSlot->first - fieldWidth;
+                    if (curSlot->first == 0) {
+                        --ts.cases.count;
+                        ts.cases.pairs[pairIdx]  =
+                            ts.cases.pairs[ts.cases.count];
+                    }
+                    placed  =  true;
+                }
+                ++pairIdx;
+            }
+            if (! placed) {
+                if (ts.cases.count != 7) {
+                    pairIdx  =  ts.cases.count;
+                    ++ts.cases.count;
+                } else {
+                    minFirst  =  48;
+                    for (scanIdx = 0; scanIdx < 7; ++scanIdx) {
+                        curFirst  =  ts.cases.pairs[scanIdx].first;
+                        if (curFirst < minFirst) {
+                            minFirst  =  curFirst;
+                            pairIdx  =  scanIdx;
+                        }
+                    } /* for */
+                }
+                { register pair *prp = &ts.cases.pairs[pairIdx];
+                    prp->first  =  48;
+                    prp->second  =  ts.cases.size;
+                }
+                ++ts.cases.size;
+            }
+        }
+    } else if (ts.curField->typ == charType) {
+        /* The next byte of the word the chars just before it began, from
+           the top down, as b6cc lays them. */
+        if ((ts.cases.runFree < 8) || (ts.cases.runWord != ts.cases.size - 1)) {
+            ts.cases.runWord  =  ts.cases.size;
+            ts.cases.runFree  =  48;
+            ++ts.cases.size;
+        }
+        ts.curField->fpk.p.pckfield  =  true;
+        ts.curField->fpk.p.width  =  8;
+        ts.curField->fpk.p.shift  =  ts.cases.runFree - 8;
+        ts.curField->pck.p.offset  =  ts.cases.runWord;
+        ts.cases.runFree  =  ts.cases.runFree - 8;
+    } else if (ts.curField->typ.p.pk == kindArray && isCharBased(ts.curField->typ)) {
+        /* An array of chars goes on from the last char's byte, and what
+           follows it from its own last; its first byte is kept in shift. */
+        if ((ts.cases.runFree >= 8) && (ts.cases.runWord == ts.cases.size - 1)) {
+            bias  =  (48 - ts.cases.runFree) / 8;
+            ts.curField->pck.p.offset  =  ts.cases.runWord;
+        } else {
+            bias  =  0;
+            ts.curField->pck.p.offset  =  ts.cases.size;
+        }
+        ts.curField->fpk.p.pckfield  =  false;
+        ts.curField->fpk.p.shift  =  bias;
+        endByte  =  bias + byteSize(ts.curField->typ);
+        ts.cases.size  =  ts.curField->pck.p.offset + (endByte + 5) / 6;
+        ts.cases.runFree  =  0;
+        if (endByte % 6 != 0) {
+            ts.cases.runWord  =  ts.cases.size - 1;
+            ts.cases.runFree  =  48 - 8 * (endByte % 6);
+        }
+    } else {
+        ts.curField->fpk.p.pckfield  =  false;
+        ts.curField->pck.p.offset  =  ts.cases.size;
+        ts.cases.size += typeSize(ts.curField->typ);
+    }
+} /* packOneField */
+//
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+static void parseRecordDecl(tptr *rectype, int isOuterDecl, int isUnion,
+                            int skipTarget) { /* parseRecordDecl */
+int cond;
+tptr selType;
+irptr prevField;
+int nestedIsUnion;
+caserec cases1, cases2;
+// lsbOrder is a single shared global, which parsing a field's own type-spec
+// resets, so the record's own order is kept here.
+int recIsLsb, fieldIsInt, fieldIsNarrow, declWidth, anonymous;
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+    if (SY != BEGINSY)
+        requiredSymErr(BEGINSY);
+    recIsLsb  =  lsbOrder;
+    // lookup2 (not just lookupMode) must carry lookField through
+    // parseTypeRef's own internal inSymbol() calls -- every inSymbol()
+    // resets lookupMode := lookup2 on exit, so a field's declarator name
+    // a few tokens into its type-spec is classified under whatever
+    // lookup2 holds, not this line's lookupMode.
+    lookup2  =  lookupMode  =  lookField;
+    inSymbol();
+    // A record body is a member list terminated by ENDSY. In a struct the
+    // members are laid out sequentially; in a union they overlap at the base
+    // (cases1) and the record spans the largest of them (cases2). A member is
+    // either a C field group ('TYPE a, b;' -- one FIELDID per declarator,
+    // packed onto the shared flat field chain; TYPE may be a named nested
+    // record) or an inline anonymous nested struct/union, whose fields are
+    // parsed straight into curType (promoted -- true-C anonymous members).
+    // Inline 'struct {'/'union {' in a body is always anonymous; a named
+    // nested record uses a typedef'd type name.
+    cases1  =  ts.cases;
+    cases2  =  ts.cases;
+    while (has([IDENT, TYPESY, ENUMSY, STRUCTSY, UNIONSY, LSBSY, CONSTSY], SY)) {
+        /* 'struct {' is an anonymous member; 'struct X' begins a type. */
+        anonymous  =  false;
+        if (has([STRUCTSY, UNIONSY], SY)) {
+            while (skipSp());
+            anonymous  =  CH == '{';
+        }
+        if (anonymous) {
+            nestedIsUnion  =  SY == UNIONSY;
+            if (isUnion)
+                ts.cases  =  cases1;
+            lookupMode  =  lookField;
+            inSymbol();
+            parseRecordDecl(&ts.curType, false, nestedIsUnion, skipTarget);
+            /* Anonymous members promote their fields into this record and
+               share its layout state. */
+            if (isUnion && ((cases2.size < ts.cases.size) ||
+                (ts.cases.size == 1) && (cases2.size == 1) &&
+                (ts.cases.count == 1) && (cases2.count == 1) &&
+                (ts.cases.pairs[0].first < cases2.pairs[0].first)))
+                cases2  =  ts.cases;
+            if (SY == SEMICOLON) {
+                lookupMode  =  lookField;
+                inSymbol();
+            }
+        } else {
+            selType = parseTypeRef(skipTarget | [UNIONSY, STRUCTSY, ENDSY]);
+            lsbOrder  =  recIsLsb;
+            prevField  =  NULL;
+            do {
+                parseOneDeclarator(&curDeclarator, selType, isForwardRef);
+                /* C spelling: the width belongs to this declarator, not to
+                   the shared type-spec, so comma-separated fields may each
+                   choose their own.  An integer takes the narrow type; a
+                   pointer, a record or another scalar -- a char, an enum --
+                   keeps its own and the width, not less than it needs. */
+                declWidth  =  0;
+                if (SY == COLON) {
+                    fieldIsInt  =  isIntTyp(curDeclarator.typ);
+                    fieldIsNarrow  =  (curDeclarator.typ.p.pk == kindPtr) ||
+                        (curDeclarator.typ.p.pk == kindStruct) ||
+                        (curDeclarator.typ.p.pk == kindScalar);
+                    if (! fieldIsInt && ! fieldIsNarrow)
+                        error(62); /* errIntNeeded */
+                    inSymbol();
+                    if (SY != INTCONST)
+                        error(errNumberTooLarge);
+                    else {
+                        declWidth  =  curToken.i;
+                        inSymbol();
+                        if (fieldIsInt) {
+                            curDeclarator.typ  =  mkIntScl(declWidth);
+                            declWidth  =  0;
+                        } else if (! fieldIsNarrow) {
+                            declWidth  =  0;
+                        } else if ((declWidth < typeBits(curDeclarator.typ)) ||
+                                   (48 < declWidth) ||
+                                   isFatPtr(curDeclarator.typ) && (declWidth != 48)) {
+                            error(errNumberTooLarge);
+                            declWidth  =  0;
+                        }
+                    }
+                }
+                if (curDeclarator.name) {
+                    if (curDeclarator.foundRec)
+                        error(errIdentAlreadyDefined);
+                    ts.curEnum = malloc(offsetof(identrec, szField));
+                    { register identrec *ir = ts.curEnum;
+                        ir->id  =  curDeclarator.name;
+                        ir->pck.p.next  =  fieldHash[curDeclarator.bucket];
+                        ir->pck.p.cl  =  FIELDID;
+                        ir->list  =  NULL;
+                        ir->uptype  =  ts.curType;
+                        ir->fpk.w  =  0;
+                        ir->fpk.p.width  =  declWidth;
+                        ir->typ  =  curDeclarator.typ;
+                    }
+                    fieldHash[curDeclarator.bucket]  =  ts.curEnum;
+                    if (prevField == NULL) {
+                        ts.curField  =  ts.curEnum;
+                    } else {
+                        prevField->list  =  ts.curEnum;
+                    }
+                    prevField  =  ts.curEnum;
+                }
+                moreDecls  =  SY == COMMA;
+                if (moreDecls)
+                    inSymbol();
+            } while (moreDecls);
+            if (prevField) {
+                if (ts.curType.rep->fields == NULL) {
+                    ts.curType.rep->fields  =  ts.curField;
+                } else {
+                    ts.lastEnum->list  =  ts.curField;
+                }
+                ts.lastEnum  =  ts.curEnum;
+                // Pack the group; in a union each declarator overlaps at the
+                // base (reset cases before each), tracking the max extent.
+                do {
+                    if (isUnion)
+                        ts.cases  =  cases1;
+                    packOneField(recIsLsb);
+                    if (isUnion && ((cases2.size < ts.cases.size) ||
+                        (ts.cases.size == 1) && (cases2.size == 1) &&
+                        (ts.cases.count == 1) && (cases2.count == 1) &&
+                        (ts.cases.pairs[0].first < cases2.pairs[0].first)))
+                        cases2  =  ts.cases;
+                    cond  =  (ts.curField == ts.curEnum);
+                    ts.curField  =  ts.curField->list;
+                } while (!cond);
+            }
+            checkSymAndRead(SEMICOLON);
+        }
+        lookupMode  =  lookField;
+    }
+    if (isUnion)
+        ts.cases  =  cases2;
+
+    // psize/bits belong to the type being defined; an inline anonymous member
+    // (isOuterDecl == false) has no type of its own -- its extent is already
+    // reflected in the shared `cases` its caller reads.
+    if (isOuterDecl) {
+        rectype->p.psize  =  ts.cases.size;
+        if ((ts.cases.size == 1) && (ts.cases.count == 1)) {
+            rectype->p.bits  =  48 - ts.cases.pairs[0].first;
+        } else {
+            rectype->p.bits  =  48;
+        }
+        prevField  =  rectype->p.rep->fields;
+        while (prevField) {
+            prevField->uptype  =  *rectype;
+            prevField  =  prevField->list;
+        }
+    }
+    checkSymAndRead(ENDSY);
+} /* parseRecordDecl*/
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+tptr parseTypeRef(int skipTarget) {
+int typeIsUnion;
+trstate savedTs;
+int numBits, bitWidth, span, rangeCnt, curDim;
+int nextEnum, hasExplicit, enumName, enumBucket, enumLookup;
+tptr arrayType, nestedType, tempType;
+rangeList ranges;
+rangeRec curRange;
+tptr outerOwner;
+    savedTs  =  ts;
+    lsbOrder  =  false;
+    isForwardRef  =  false;
+    ts.tag  =  NULL;
+L12247:
+    if (SY == CONSTSY) {
+        /* A qualifier, read and dropped: nothing here is read-only. */
+        inSymbol();
+        goto L12247;
+    }
+    if (SY == IDENT)
+        markTypeSym();
+    if (SY == ENUMSY) {
+        if (readTag())
+            goto L12460;
+        checkSymAndRead(BEGINSY);
+        span  =  0;
+        nextEnum  =  0;
+        hasExplicit  =  false;
+        lookupMode  =  lookDef;
+        ts.curField  =  NULL;
+        ts.curType.rep = malloc(offsetof(types, szScalar));
+        while (SY == IDENT) {
+            if (isDefined)
+                error(errIdentAlreadyDefined);
+            enumName  =  curIdent;
+            enumBucket  =  bucket;
+            inSymbol();
+            // Optional '= constExpr': an explicit enumerator value.  Later
+            // enumerators auto-increment from it, through the shared
+            // const-expression path.
+            if (charClass == ASSIGNOP) {
+                /* The value names ordinary identifiers, as parseArrSz's do. */
+                enumLookup  =  lookup2;
+                lookup2  =  lookupMode  =  lookUse;
+                inSymbol();
+                constExpr();
+                lookup2  =  enumLookup;
+                if (ceTyp.rep && ceTyp.p.pk == kindScalar)
+                    nextEnum  =  ceVal;
+                else
+                    error(62); /* errIntNeeded */
+                hasExplicit  =  true;
+            }
+            ts.curEnum = malloc(offsetof(identrec, szIdent));
+            { register identrec *ir = ts.curEnum;
+                ir->pck.next  =  symHash[enumBucket];
+                ir->id  =  enumName;
+                ir->typ  =  ts.curType;
+                ir->list  =  NULL;
+                ir->value  =  nextEnum;
+            }
+            ts.curEnum->pck.p.offset  =  curFrameRegTemplate;
+            ts.curEnum->pck.p.cl  =  ENUMID;
+            symHash[enumBucket]  =  ts.curEnum;
+            ++nextEnum;
+            ++span;
+            if (ts.curField == NULL) {
+                ts.curType.rep->enums  =  ts.curEnum;
+            } else {
+                ts.curField->list  =  ts.curEnum;
+            }
+            ts.curField  =  ts.curEnum;
+            if (SY == COMMA) {
+                lookupMode  =  lookDef;
+                inSymbol();
+            } else {
+                if (SY != ENDSY)
+                    requiredSymErr(ENDSY);
+            }
+        }
+        checkSymAndRead(ENDSY);
+        if (ts.curField == NULL) {
+            ts.curType  =  boolType;
+            error(errNoIdent);
+        } else {
+            { register types *ty = (ts.curType.rep);
+                ty->numen  =  span;
+                // start = -1 suppresses the name table (the value then
+                // prints as an integer): explicit values can be sparse or
+                // negative, so there is no dense name array to index by value.
+                ty->start  =  hasExplicit ? -1 : 0;
+            }
+            ts.curType.p.psize  =  1;
+            // Explicit values may be sparse or negative -> a full 48-bit
+            // value field (like int); else the packed minimum.
+            ts.curType.p.bits  =  hasExplicit ? 48 : (48 - minel(span - 1));
+            ts.curType.p.pk  =  kindScalar;
+            ts.curEnum  =  ts.curType.rep->enums;
+            while (ts.curEnum) {
+                ts.curEnum->typ  =  ts.curType;
+                ts.curEnum  =  ts.curEnum->list;
+            }
+        }
+    } else if (charClass == MUL) {
+        inSymbol();
+        if (! has([IDENT,TYPESY], SY)) {
+            error(errNoIdent);
+            ts.curType  =  voidPtr;
+        } else {
+            if (SY == TYPESY) {
+                ts.curType = getPtrType(symType);
+            } else if (hashTravPtr == NULL) {
+                if (inTypeDef) {
+                    if (knownInType(&ts.curEnum, curIdent)) {
+                        ts.curType  =  ts.curEnum->typ;
+                    } else {
+                        definePtrType(intType);
+                    }
+                } else {
+L12366:             error(errNotAType);
+                    ts.curType  =  voidPtr;
+                }
+            } else {
+                goto L12366;
+            }
+            inSymbol();
+        }
+    } else if (has([IDENT,TYPESY], SY)) {
+        if (SY == TYPESY) {
+            ts.curType  =  symType;
+        } else if ((hashTravPtr == NULL) && inTypeDef) {
+            /* C-style forward-referenced typedef pointer, e.g.
+               'typedef expr *eptr;' parsed before 'expr' itself is
+               defined (common for mutually-recursive record types).
+               Mirrors the '^expr' handling in the MUL branch above,
+               just entered from a bare (not '*'-prefixed) name because
+               here the '*' is the caller's declarator, not ours. */
+            if (knownInType(&ts.curEnum, curIdent)) {
+                ts.curType  =  ts.curEnum->typ;
+            } else {
+                definePtrType(intType);
+            }
+            isForwardRef  =  true;
+        } else
+            goto L12366;
+        inSymbol();
+        /* A run of type specifiers is one type: this machine has one integer,
+           so 'unsigned', 'long long', 'short int' and the rest all name it.
+           A later specifier that is not int wins, making 'unsigned char' a
+           char.  Only a built-in type keyword is taken -- a typedef name is
+           raised to TYPESY by markTypeSym, which does not run here. */
+        while (isIntTyp(ts.curType) && (SY == TYPESY)) {
+            ts.curType  =  symType;
+            inSymbol();
+        }
+        if (isIntTyp(ts.curType) && (SY == COLON)) {
+            inSymbol();
+            if (SY != INTCONST)
+                error(errNumberTooLarge);
+            else {
+                bitWidth = curToken.i;
+                inSymbol();
+                ts.curType = mkIntScl(bitWidth);
+            }
+        }
+    } else {
+        if (SY == LSBSY) {
+            /* '__lsb' packs the bit fields of a struct from the low end of
+               the word, the first at bit 0, instead of from the high end. */
+            lsbOrder  =  true;
+            inSymbol();
+            goto L12247;
+        }
+        if (has([STRUCTSY, UNIONSY], SY)) {
+            // A union is a kindStruct whose members overlap (same base offset,
+            // size = max member); the only difference from a struct is the
+            // layout mode passed to parseRecordDecl.
+            typeIsUnion  =  SY == UNIONSY;
+            if (readTag())
+                goto L12460;
+            ts.curType.rep = malloc(offsetof(types, szStruct));
+            { register types *ty = (ts.curType.rep);
+                ty->variants.rep  =  NULL;
+                ty->fields  =  NULL;
+                ty->flag  =  false;
+                ty->lsbord  =  lsbOrder;
+            }
+            ts.curType.p.psize  =  0;
+            ts.curType.p.bits  =  48;
+            ts.curType.p.pk  =  kindStruct;
+            /* Captured after curType's word is fully set (psize/bits/pk),
+               not right after malloc: fieldOwner is compared word-for-word
+               against each field's uptype in the lookField lexer case, so
+               a premature snapshot here would silently defeat every
+               "already a field of this record" duplicate check. */
+            outerOwner  =  fieldOwner;   /* a record defined inside another's body */
+            fieldOwner  =  ts.curType;
+            ts.cases.size  =  0;
+            ts.cases.count  =  0;
+            ts.cases.runFree  =  0;
+            parseRecordDecl(&ts.curType, true, typeIsUnion, skipTarget);
+            fieldOwner  =  outerOwner;
+        } else {
+            error(errNotAType);
+        }
+    }
+    if (ts.tag != NULL) {
+        ts.tag->typ.rep->base  =  ts.curType;
+        ts.tag->typ  =  ts.curType;
+    }
+L12460:
+    tempType  =  ts.curType;
+    rangeCnt  =  0;
+    while (SY == LBRACK) {
+        parseArrSz(&curRange.asize);
+        if (rangeCnt == 20) {
+            error(errVarTooComplex);
+        } else {
+            ranges[rangeCnt]  =  curRange;
+            ++rangeCnt;
+        }
+        checkSymAndRead(RBRACK);
+    }
+    ts.curType  =  tempType;
+    for (curDim = rangeCnt - 1; curDim >= 0; --curDim) {
+        ts.curType  =  makeArrayType(ranges[curDim].asize, ts.curType);
+    }
+L13020:
+    if (errors)
+        skip(skipToSet | [RPAREN, RBRACK, SEMICOLON]);
+    tempType  =  ts.curType;
+    ts  =  savedTs;
+    return tempType;
+} /* parseTypeRef */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+static void initInsnTemplates() {
+int idx;
     for (idx = 1; idx < 16; ++idx)
         indexreg[idx]  =  idx << 20;
     jumpType  =  KUJ;
 } /* initInsnTemplates */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-void regKeywords() { /* regKeywords */
+static void regKeywords() { /* regKeywords */
+int idx;
 static int resWordName[20] = {
         t'const',
         t'typedef',
@@ -2314,6 +2317,7 @@ static int resWordName[20] = {
 } /* regKeywords */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+extern void initTables() { /* initTables */
     clearLits();
     initInsnTemplates();
     skipToSet  =  blockBegSys | statBegSys & (~[SWITCHSY]);

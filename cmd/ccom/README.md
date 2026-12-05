@@ -113,7 +113,7 @@ reaches it off r1; the others pay a `utc`, in some 400 places.
 | `gen` | 2,534 | 4,822 |
 | `parse` | 1,078 | 4,676 |
 | `stmt` | 1,319 | 4,745 |
-| `work` | 2,784 | 5,483 |
+| `work` | 2,789 | 5,504 |
 
 `gen`, the code generator, left `work` once its two routines nested in `programme`, `genFullExpr` and
 `formOperator`, could stand at file scope. They took the three of `programme`'s locals only they used;
@@ -333,8 +333,8 @@ of image.
 
 ## Does the compiler fit?
 
-`/usr/bin/ccom` is 21,213 words of 28,672, and its arena takes what is left: 6,400 words, of which
-compiling `work` needs 5,483, and that is the tightest thing about it. The two big files use the buffers
+`/usr/bin/ccom` is 21,243 words of 28,672, and its arena takes what is left: 6,336 words, of which
+compiling `work` needs 5,504, and that is the tightest thing about it. The two big files use the buffers
 stdio keeps for stdin and stdout (`lib/iobufs.c`), since nothing is left for malloc; a first version let
 it fail, and made a system call per character. A program of one's own starts with 6,733 of them free.
 Before the port I had estimated 28,297 in all, arena included.
@@ -391,6 +391,15 @@ of the `statement` that called it, each having its own; `setStrLab`'s pointer wa
 `caseStatement` had a `startLine` of its own, set and never read, while the `reportStmtType` it calls
 printed `statement`'s: it takes that one now, and the dead one went. 15 words of image; the stack
 goes 19 words less deep compiling `work`.
+`work`'s last seven followed. `initTables`' two shared only a loop index, now each one's own;
+`regSysProc`'s type and counter became statics beside it. `parseTypeRef` recurses through
+`parseRecordDecl`, which recurses itself for an anonymous member and shares the layout and the field
+chain with its caller: what the four routines share is one static, `ts`, which `parseTypeRef` copies
+aside on entry and back before its one return, the routines taking it as they find it. Pointed to and
+pinned instead, it cost 86 words of image against 30. Declared ahead of `programme`, the four and their
+types cost 165 words of arena at `work`'s peak, in `programme`'s body, where every record declared
+before lives; they come after it now, and `work` needs 21 more than before. With that, no unit has a
+nested routine left.
 `ccom.cc` follows. It modelled a nested routine as a struct whose constructor is the body, its members
 the frame, and a stack of them, `X::super`, through which the routines inside reached it. For these
 five parents the structs became functions and their routines take the same arguments as in the units.
