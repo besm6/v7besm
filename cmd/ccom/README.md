@@ -111,7 +111,7 @@ reaches it off r1; the others pay a `utc`, in some 400 places.
 | `out` | 1,128 | 4,130 |
 | `expr` | 1,598 | 5,151 |
 | `gen` | 2,516 | 4,775 |
-| `parse` | 1,075 | 4,665 |
+| `parse` | 1,078 | 4,676 |
 | `stmt` | 1,304 | 4,733 |
 | `work` | 2,784 | 5,483 |
 
@@ -333,7 +333,7 @@ of image.
 
 ## Does the compiler fit?
 
-`/usr/bin/ccom` is 21,127 words of 28,672, and its arena takes what is left: 6,464 words, of which
+`/usr/bin/ccom` is 21,130 words of 28,672, and its arena takes what is left: 6,464 words, of which
 compiling `work` needs 5,483, and that is the tightest thing about it. The two big files use the buffers
 stdio keeps for stdin and stdout (`lib/iobufs.c`), since nothing is left for malloc; a first version let
 it fail, and made a system call per character. A program of one's own starts with 6,733 of them free.
@@ -361,7 +361,12 @@ one struct, `curRout`, its frame and parameters among it, saved and put back by 
 is always back at its start value when a routine is declared, `freshState()` sets again. The struct
 costs a tree node at each use and saves a local's record for each member, a gain of 23 words of arena
 over saving ten variables one by one. `work` has 300 words to spare; nested in it still are `statement`'s
-15 routines, `parseTypeRef`'s 4 and five more.
+15 routines, `parseTypeRef`'s 4 and five more. In `parse`, split off since, the last two went by
+passing what they read of their parent's frame as arguments: `stdCall` takes `factor`'s `routine`,
+`bldByPrc` the operator and operands of `parsePrc`, which recurses; 3 words of image, 11 of `parse`'s
+arena. Still nested: `statement`'s 15 in `stmt`, `genFullExpr`'s 11 and `setAddrTo`'s 1 in `gen`,
+`genOneOp`'s 5 in `out`, `parseTypeRef`'s 4, `initTables`' 2 and `mainProgram`'s 1 in `work`,
+`inSymbol`'s 2 in `lex`.
 
 **What a header costs** (`test/hdrcost.sh`). A routine declared takes 8 words of arena and each parameter
 3 more, `...` included, whatever its type: the parameter names stay in the signature. `<stdio.h>`, 58

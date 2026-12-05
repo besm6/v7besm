@@ -246,16 +246,7 @@ tptr routTyp, formType;
     curExpr  =  callExpr;
 } /* parseCallArgs */
 //
-//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-static void factor() { /* factor */
-int setBits, hiBit, loBit;
-eptr lowExpr, newExpr, setExpr;
-irptr routine;
-tptr eltTyp;
-int firstElt;
-//
-//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-void stdCall() {
+static void stdCall(irptr routine) {
 tptr argTyp;
 int asBitset;
 int stProcNo, checkMode, resultValue;
@@ -361,6 +352,15 @@ int hasFields;
 } /* stdCall */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+static void factor() { /* factor */
+int setBits, hiBit, loBit;
+eptr lowExpr, newExpr, setExpr;
+irptr routine;
+tptr eltTyp;
+int firstElt;
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
     switch (SY) {
     case IDENT:
         if (hashTravPtr == NULL) {
@@ -385,7 +385,7 @@ int hasFields;
                 if (routine->pck.p.offset == 0) {
                     if ((routine->typ != voidType) &&
                        (SY == LPAREN)) {
-                        stdCall();
+                        stdCall(routine);
                     } else {
                         error(44); /* errIncorrectUsageOfStandProcOrFunc */
                         curExpr  =  uVarPtr;
@@ -654,30 +654,7 @@ int bit;
     }
 } /* parseUnaryExpression */
 //
-//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-static void parsePrc(int minPrec) {
-/* Read here and by bldByPrc just below, and nowhere else.  Declared before it
-   so the nested routine can see it. */
-static int opPrec[ALTERN+1] = {
-    precNone:24,
-    [CONDOP]=precCond,
-    [OROP]=precOr,
-    [ANDOP]=precAnd,
-    [SETOR]=precBitOr,
-    [SETXOR]=precBitXor,
-    [SETAND]=precBitAnd,
-    [NEOP]=precEq, [EQOP]=precEq,
-    [LTOP]=precRel, [GEOP]=precRel, [GTOP]=precRel, [LEOP]=precRel,
-    [SHLEFT]=precShift, [SHRIGHT]=precShift,
-    [PLUSOP]=precAdd, [MINUSOP]=precAdd,
-    [MUL]=precMul, [RDIVOP]=precMul, [IDIVOP]=precMul, [IMODOP]=precMul };
-operator oper;
-eptr leftExpr, thenExpr;
-int curPrec;
-int match;
-//
-//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-void bldByPrc(int prec) {
+static void bldByPrc(int prec, operator oper, eptr leftExpr, int match) {
     switch (prec) {
     case precMul:
     case precAdd:
@@ -707,6 +684,28 @@ void bldByPrc(int prec) {
         break;
     }
 } /* bldByPrc */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+static void parsePrc(int minPrec) {
+/* Each binary operator's precedence. */
+static int opPrec[ALTERN+1] = {
+    precNone:24,
+    [CONDOP]=precCond,
+    [OROP]=precOr,
+    [ANDOP]=precAnd,
+    [SETOR]=precBitOr,
+    [SETXOR]=precBitXor,
+    [SETAND]=precBitAnd,
+    [NEOP]=precEq, [EQOP]=precEq,
+    [LTOP]=precRel, [GEOP]=precRel, [GTOP]=precRel, [LEOP]=precRel,
+    [SHLEFT]=precShift, [SHRIGHT]=precShift,
+    [PLUSOP]=precAdd, [MINUSOP]=precAdd,
+    [MUL]=precMul, [RDIVOP]=precMul, [IDIVOP]=precMul, [IMODOP]=precMul };
+operator oper;
+eptr leftExpr, thenExpr;
+int curPrec;
+int match;
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
     /* Parse left operand with unary operators */
@@ -778,7 +777,7 @@ void bldByPrc(int prec) {
                    ready for RMWASSIGN.expr2.  RMWASSIGN.expr1 carries the
                    original lvalue subtree, evaluated once at codegen time. */
                 match = typeCheck(arg1Type, arg2Type);
-                bldByPrc(opPrec[oper]);
+                bldByPrc(opPrec[oper], oper, leftExpr, match);
                 curExpr->expr1 = curExpr->expr2;
                 curExpr->expr2 = NULL;
                 arg2Type = curExpr->typ;
@@ -818,7 +817,7 @@ void bldByPrc(int prec) {
             arg2Type = curExpr->typ;
             match = typeCheck(arg1Type, arg2Type);
 
-            bldByPrc(curPrec);
+            bldByPrc(curPrec, oper, leftExpr, match);
         }
     }
 } /* parsePrc */
