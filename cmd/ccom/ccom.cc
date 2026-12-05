@@ -2450,23 +2450,7 @@ void readToPos80()
     }
 }
 
-struct inSymbol {
-    /* Six characters more than doCharConst's 125 and its six-word lead-in:
-       the padding word is unpacked past the last character, and a string
-       filling its last word exactly is packed one word beyond that for the
-       terminator. */
-    unsigned char localBuf[137];
-    int64_t tokenLen, tokenIdx;
-    bool expSign;
-    Real expMultiple, expValue;
-    char curChar;
-    int64_t numstr[18];   // indexed 1..17
-    int64_t expLiteral;
-    int64_t expMagnitude;
-    int64_t charBits, charMask, charsPerWord, fillByte;
-    int64_t chord;
-    inSymbol();
-};
+void inSymbol();
 
 void nextCH()
 {
@@ -2543,469 +2527,497 @@ bool skipSp()
         return false;
 }
 
-inSymbol::inSymbol()
+/* The characters of a literal up to lim, into localBuf from index 6; returns
+   the index past the last. */
+static int64_t doCharConst(unsigned char lim, bool textLit,
+                           unsigned char *localBuf)
 {
+    int64_t tokenIdx, tokenLen, expLiteral;
+
+    for (tokenIdx = 6; tokenIdx <= 130; ++tokenIdx) {
+        nextCH();
+        if (CH == lim) {
+            nextCH();
+            return tokenIdx;
+        }
+        if (atEOL) {
+L2175:                      error(59); /* errEOLNInStringLiteral */
+            return tokenIdx;
+        } else if (CH == BACKSLASH) {
+            // '\NNN' octal (1..3 digits) or a named escape
+            // '\<letter>'.
+            nextCH();
+            /* A backslash immediately before the physical
+               newline splices the next source line into this
+               literal.  It occupies no slot; the next
+               iteration reads the first character of the new
+               line. */
+            if (CH == '\n') {
+                endOfLine();
+                --tokenIdx;
+                continue;
+            }
+            if ('0' <= CH and CH <= '7') {
+                expLiteral = 0;
+                for (tokenLen = 0; ; ) {
+                    expLiteral = 8*expLiteral + CH - '0';
+                    tokenLen = tokenLen + 1;
+                    if (tokenLen < 3 and
+                        '0' <= PASINPUT and PASINPUT <= '7')
+                        nextCH();
+                    else
+                        break;
+                }
+                if (255 < expLiteral)
+                    error(
+                        errFirstDigitInCharLiteralGreaterThan3);
+                localBuf[tokenIdx] = (unsigned char)expLiteral;
+            } else {
+                unsigned char e = (CH >= 'A' and CH <= 'Z')
+                                  ? CH + 040 : CH;
+                int64_t val;
+                switch (e) {
+                case 'a': val = 7;  break; /* BEL */
+                case 'b': val = 8;  break; /* BS  */
+                case 'f': val = 12; break; /* FF  */
+                case 'n': val = 10; break; /* LF  */
+                case 'r': val = 13; break; /* CR  */
+                case 't': val = 9;  break; /* HT  */
+                case 'v': val = 11; break; /* VT  */
+                default:  goto L2233;   // not a known escape
+                }
+                localBuf[tokenIdx] = (unsigned char)val;
+            }
+        } else {
+L2233:                      if (not textLit)
+                localBuf[tokenIdx] = CH;
+            else if (textCode(CH) >= 0)
+                localBuf[tokenIdx] = textCode(CH);
+            else {
+                error(errBadSymbol);
+                localBuf[tokenIdx] = 0;
+            }
+        }
+    }
+    goto L2175;
+} /* doCharConst */
+
+/* One token, from the character class inSymbol found; true when what was
+   read is to be skipped, a comment or a dropped specifier, and the scan begun
+   again. */
+static bool lexer(Symbol prevSY)
+{
+    /* Six characters more than doCharConst's 125 and its six-word lead-in:
+       the padding word is unpacked past the last character, and a string
+       filling its last word exactly is packed one word beyond that for the
+       terminator. */
+    unsigned char localBuf[137];
+    int64_t tokenLen, tokenIdx;
+    bool expSign;
+    Real expMultiple, expValue;
+    int64_t numstr[18];   // indexed 1..17
+    int64_t expLiteral;
+    int64_t expMagnitude;
+    int64_t charBits, charMask, charsPerWord, fillByte;
     KeyWord * keyWordHashPtr;
     unsigned char prevCH;
     unsigned char litQuote = 0;
     bool textLit = false;
-    Symbol prevSY = SY;     // a struct, union or enum keyword: a tag follows
-{
-L1473:
-        while (skipSp()) ;
-        if (CH == '#' and linePos == 1) {
-            lineMark();
-            goto L1473;
-        }
-        hashTravPtr = NULL;
-        SY = charSymTabBase[CH];
-        charClass = chrClassTabBase[CH];
-//      lexer:
-        switch (SY) {
-            case IDENT: {
-                curToken.ii = 0;
-                tokenLen = 1;
-                do {
-                    curVal.ii = textCode(CH);
-                    nextCH();
-                    if (8 >= tokenLen) {
-                        tokenLen = tokenLen + 1;
-                        curToken.ii = shl48(curToken.ii, 6);
-                        curToken.ii = curToken.ii | curVal.ii;
-                    }
-                } while (chrClassTabBase[CH] == ALNUM);
-                if (tokenLen == 2 and (curToken.ii == textCode('t') or
-                                       curToken.ii == textCode('T')) and
-                    (CH == '\'' or CH == '"')) {
-                    textLit = true;
-                    goto L2290;
+
+    switch (SY) {
+        case IDENT: {
+            curToken.ii = 0;
+            tokenLen = 1;
+            do {
+                curVal.ii = textCode(CH);
+                nextCH();
+                if (8 >= tokenLen) {
+                    tokenLen = tokenLen + 1;
+                    curToken.ii = shl48(curToken.ii, 6);
+                    curToken.ii = curToken.ii | curVal.ii;
                 }
-                bucket = bucketOf(curToken.ii);
-                curIdent = curToken.ii;
-                keyWordHashPtr = KeyWordHashTabBase[bucket];
-                while (keyWordHashPtr) {
-                    if (keyWordHashPtr->w.ii == curToken.ii) {
-                        SY = keyWordHashPtr->sym;
-                        if (SY == NOSY)     // _Noreturn: a specifier, dropped
-                            goto L1473;
-                        if (SY == TYPESY)
-                            symType = keyWordHashPtr->typ;
-                        else
-                            charClass = keyWordHashPtr->op;
-                        goto exitLexer;
-                    }
-                    keyWordHashPtr = keyWordHashPtr->next;
+            } while (chrClassTabBase[CH] == ALNUM);
+            if (tokenLen == 2 and (curToken.ii == textCode('t') or
+                                   curToken.ii == textCode('T')) and
+                (CH == '\'' or CH == '"')) {
+                textLit = true;
+                goto L2290;
+            }
+            bucket = bucketOf(curToken.ii);
+            curIdent = curToken.ii;
+            keyWordHashPtr = KeyWordHashTabBase[bucket];
+            while (keyWordHashPtr) {
+                if (keyWordHashPtr->w.ii == curToken.ii) {
+                    SY = keyWordHashPtr->sym;
+                    if (SY == NOSY)     // _Noreturn: a specifier, dropped
+                        return true;
+                    if (SY == TYPESY)
+                        symType = keyWordHashPtr->typ;
+                    else
+                        charClass = keyWordHashPtr->op;
+                    return false;
                 }
-                isDefined = false;
-                SY = IDENT;
-                /* A tag lives in the mirror bucket: no ordinary name can
-                   meet it there, nor it one. */
-                if (has(Bits(STRUCTSY, UNIONSY, ENUMSY), prevSY)) {
-                    bucket = bucket ^ 0100;
-                    lookupMode = lookUse;
-                }
-                switch (lookupMode) {
-                case lookDef: {
-                    hashTravPtr = symHash[bucket];
-                    while (hashTravPtr) {
-                        if (hashTravPtr->pck.offset == curFrameRegTemplate)
-                        {
-                            if (hashTravPtr->id != curIdent)
-                                hashTravPtr = hashTravPtr->next();
-                            else {
-                                isDefined = true;
-                                goto exitLexer;
-                            }
-                        } else
-                            goto exitLexer;
-                    }
-                } break;
-                case lookUse: {
-L2:                 hashTravPtr = symHash[bucket];
-                    while (hashTravPtr) {
+                keyWordHashPtr = keyWordHashPtr->next;
+            }
+            isDefined = false;
+            SY = IDENT;
+            /* A tag lives in the mirror bucket: no ordinary name can
+               meet it there, nor it one. */
+            if (has(Bits(STRUCTSY, UNIONSY, ENUMSY), prevSY)) {
+                bucket = bucket ^ 0100;
+                lookupMode = lookUse;
+            }
+            switch (lookupMode) {
+            case lookDef: {
+                hashTravPtr = symHash[bucket];
+                while (hashTravPtr) {
+                    if (hashTravPtr->pck.offset == curFrameRegTemplate)
+                    {
                         if (hashTravPtr->id != curIdent)
                             hashTravPtr = hashTravPtr->next();
                         else {
-                            if (hashTravPtr->pck.cl == TYPEID) {
-                                SY = TYPESY;
-                                symType = hashTravPtr->typ;
-                            }
-                            goto exitLexer;
+                            isDefined = true;
+                            return false;
                         }
-                    }
-                } break;
-                case 2:          // unassigned; work.p2c has no arm for it
-                    goto L2;
-                case lookField:
-                    hashTravPtr = fieldHash[bucket];
-                    while (hashTravPtr) {
-                        if ((hashTravPtr->id == curIdent) and
-                            (fieldOwner == hashTravPtr->uptype()))
-                            goto exitLexer;
-                        hashTravPtr = hashTravPtr->next();
-                    }
-                    break;
+                    } else
+                        return false;
                 }
-                goto exitLexer;
-            } break; /* IDENT */
-            case INTCONST: {
-                SY = INTCONST;
-                tokenLen = 0;
-                do {
-                    tokenLen = tokenLen + 1;
-                    if (tokenLen <= 17)
-                        numstr[tokenLen] = CH - '0';
+            } break;
+            case lookUse: {
+L2:                 hashTravPtr = symHash[bucket];
+                while (hashTravPtr) {
+                    if (hashTravPtr->id != curIdent)
+                        hashTravPtr = hashTravPtr->next();
                     else {
-                        error(55); /* errMoreThan16DigitsInNumber */
-                        tokenLen = 1;
-                    }
-                    nextCH();
-                } while (charSymTabBase[CH] == INTCONST);
-                { /* octdec */
-                    if ((numstr[1] == 0) and (CH != '.')) {
-                        if ((tokenLen == 1) and (CH == 'X' || CH == 'x')) {
-                            // Hex literal: 0Xhhh[U]
-                            numFormat = hex;
-                            nextCH();
-                            curToken.ii = 0;
-                            while ((charSymTabBase[CH] == INTCONST)
-                                   or (('A' <= CH) and (CH <= 'F'))
-                                   or (('a' <= CH) and (CH <= 'f'))) {
-                                curToken.ii = shl48(curToken.ii, 4);
-                                if (charSymTabBase[CH] == INTCONST)
-                                    curVal.ii = CH - '0';
-                                else if ('A' <= CH and CH <= 'F')
-                                    curVal.ii = CH - 55;
-                                else
-                                    curVal.ii = CH - 87;
-                                curToken.ii = curToken.ii | (curVal.ii & BitRange(44, 47));
-                                nextCH();
-                            }
-                            goto Lsuffix;
+                        if (hashTravPtr->pck.cl == TYPEID) {
+                            SY = TYPESY;
+                            symType = hashTravPtr->typ;
                         }
-                        numFormat = octal;
+                        return false;
+                    }
+                }
+            } break;
+            case 2:          // unassigned; work.p2c has no arm for it
+                goto L2;
+            case lookField:
+                hashTravPtr = fieldHash[bucket];
+                while (hashTravPtr) {
+                    if ((hashTravPtr->id == curIdent) and
+                        (fieldOwner == hashTravPtr->uptype()))
+                        return false;
+                    hashTravPtr = hashTravPtr->next();
+                }
+                break;
+            }
+            return false;
+        } break; /* IDENT */
+        case INTCONST: {
+            SY = INTCONST;
+            tokenLen = 0;
+            do {
+                tokenLen = tokenLen + 1;
+                if (tokenLen <= 17)
+                    numstr[tokenLen] = CH - '0';
+                else {
+                    error(55); /* errMoreThan16DigitsInNumber */
+                    tokenLen = 1;
+                }
+                nextCH();
+            } while (charSymTabBase[CH] == INTCONST);
+            { /* octdec */
+                if ((numstr[1] == 0) and (CH != '.')) {
+                    if ((tokenLen == 1) and (CH == 'X' || CH == 'x')) {
+                        // Hex literal: 0Xhhh[U]
+                        numFormat = hex;
+                        nextCH();
                         curToken.ii = 0;
-                        for (tokenIdx = 1; tokenIdx <= tokenLen; ++tokenIdx) {
-                            if (7 < numstr[tokenIdx])
-                                error(20); /* errDigitGreaterThan7 */
-                            curToken.ii = shl48(curToken.ii, 3);
-                            curToken.ii = (numstr[tokenIdx] & 7) | curToken.ii;
+                        while ((charSymTabBase[CH] == INTCONST)
+                               or (('A' <= CH) and (CH <= 'F'))
+                               or (('a' <= CH) and (CH <= 'f'))) {
+                            curToken.ii = shl48(curToken.ii, 4);
+                            if (charSymTabBase[CH] == INTCONST)
+                                curVal.ii = CH - '0';
+                            else if ('A' <= CH and CH <= 'F')
+                                curVal.ii = CH - 55;
+                            else
+                                curVal.ii = CH - 87;
+                            curToken.ii = curToken.ii | (curVal.ii & BitRange(44, 47));
+                            nextCH();
                         }
                         goto Lsuffix;
-                    } else {
-                        numFormat = decimal;
-                        goto exitOctdec;
                     }
-                } exitOctdec:
-                curToken.ii = 0;
-                for (tokenIdx = 1; tokenIdx <= tokenLen; ++tokenIdx) {
-                    if (109951162777L >= curToken.ii)
-                        curToken.ii = 10 * curToken.ii +
-                            numstr[tokenIdx];
-                    else {
-                        error(errNumberTooLarge);
-                        curToken.ii = 1;
+                    numFormat = octal;
+                    curToken.ii = 0;
+                    for (tokenIdx = 1; tokenIdx <= tokenLen; ++tokenIdx) {
+                        if (7 < numstr[tokenIdx])
+                            error(20); /* errDigitGreaterThan7 */
+                        curToken.ii = shl48(curToken.ii, 3);
+                        curToken.ii = (numstr[tokenIdx] & 7) | curToken.ii;
                     }
-                }
-                if (CH == 'U' or CH == 'u') {
-                    curToken.ii = curToken.ii & ~ Bits(0, 1, 3);
                     goto Lsuffix;
+                } else {
+                    numFormat = decimal;
+                    goto exitOctdec;
                 }
-                expMagnitude = 0;
+            } exitOctdec:
+            curToken.ii = 0;
+            for (tokenIdx = 1; tokenIdx <= tokenLen; ++tokenIdx) {
+                if (109951162777L >= curToken.ii)
+                    curToken.ii = 10 * curToken.ii +
+                        numstr[tokenIdx];
+                else {
+                    error(errNumberTooLarge);
+                    curToken.ii = 1;
+                }
+            }
+            if (CH == 'U' or CH == 'u') {
+                curToken.ii = curToken.ii & ~ Bits(0, 1, 3);
+                goto Lsuffix;
+            }
+            expMagnitude = 0;
+            if (CH == '.') {
+                nextCH();
                 if (CH == '.') {
-                    nextCH();
-                    if (CH == '.') {
-                        CH = ':';
-                        goto exitLexer;
-                    }
+                    CH = ':';
+                    return false;
+                }
+                curToken.r = curToken.ii;
+                SY = REALCONST;
+                if (charSymTabBase[CH] != INTCONST)
+                    error(56); /* errNeedMantissaAfterDecimal */
+                else
+                    do {
+                        curToken.r = mkReal(10) * curToken.r + mkReal(CH) - mkReal(48);
+                        expMagnitude = expMagnitude-1;
+                        nextCH();
+                    } while (charSymTabBase[CH] == INTCONST);
+            } /*2062*/
+            if (CH == 'E' or CH == 'e') {
+                if (expMagnitude == 0) {
                     curToken.r = curToken.ii;
                     SY = REALCONST;
-                    if (charSymTabBase[CH] != INTCONST)
-                        error(56); /* errNeedMantissaAfterDecimal */
-                    else
-                        do {
-                            curToken.r = mkReal(10) * curToken.r + mkReal(CH) - mkReal(48);
-                            expMagnitude = expMagnitude-1;
-                            nextCH();
-                        } while (charSymTabBase[CH] == INTCONST);
-                } /*2062*/
-                if (CH == 'E' or CH == 'e') {
-                    if (expMagnitude == 0) {
-                        curToken.r = curToken.ii;
-                        SY = REALCONST;
-                    }
-                    expSign = false;
+                }
+                expSign = false;
+                nextCH();
+                if (CH == '+')
                     nextCH();
-                    if (CH == '+')
-                        nextCH();
-                    else if (CH == '-') {
-                        expSign = true;
-                        nextCH();
-                    }
-                    expLiteral = 0;
-                    if (charSymTabBase[CH] != INTCONST)
-                        error(57); /* errNeedExponentAfterE */
-                    else
-                        do {
-                            expLiteral = 10 * expLiteral + CH - 48;
-                            nextCH();
-                        } while (charSymTabBase[CH] == INTCONST);
-                    if (expSign)
-                        expMagnitude = expMagnitude - expLiteral;
-                    else
-                        expMagnitude = expMagnitude + expLiteral;
-                }; /* 2122 */
-                if (expMagnitude) {
-                    expValue = 1.0;
-                    expSign = expMagnitude < 0;
-                    expMagnitude = std::abs(expMagnitude);
-                    expMultiple = 10.0;
-                    if (18 < expMagnitude) {
-                        expMagnitude = 1;
-                        error(58); /* errExponentGreaterThan18 */
-                    }
+                else if (CH == '-') {
+                    expSign = true;
+                    nextCH();
+                }
+                expLiteral = 0;
+                if (charSymTabBase[CH] != INTCONST)
+                    error(57); /* errNeedExponentAfterE */
+                else
                     do {
-                        if (expMagnitude & 1)
-                            expValue = expValue * expMultiple;
-                        expMagnitude = expMagnitude / 2;
-                        if (expMagnitude)
-                            expMultiple = expMultiple*expMultiple;
-                    } while (expMagnitude);
-                    if (expSign)
-                        curToken.r = curToken.r / expValue;
-                    else
-                        curToken.r = curToken.r * expValue;
-                }
-                goto exitLexer;
-              Lsuffix:
-                /* A 'U' suffix says the digits are a bit pattern filling the
-                   word, which is what fullword records: the literal is
-                   unsigned, so a product of it takes the unsigned multiply.
-                   All three bases end here; only the decimal one has to mask
-                   before it does. */
-                if (CH == 'U' or CH == 'u') {
-                    numFormat = fullword;
-                    nextCH();
-                }
-                goto exitLexer;
-            } break; /* INTCONST */
-            case CHARCONST: {
-                textLit = false;
-L2290:
-                {
-                    /* The delimiter tells a character constant from a string:
-                       single quotes give the packed word as an integer wherever
-                       it fits one, double quotes give a packed character array
-                       of the length written. An adjacent t or T prefix selects
-                       TEXT encoding for that literal. */
-                    litQuote = CH;
-                    for (tokenIdx = 6; tokenIdx <= 130; ++tokenIdx) {
+                        expLiteral = 10 * expLiteral + CH - 48;
                         nextCH();
-                        if (CH == litQuote) {
-                            nextCH();
-                            goto exitLoop;
-                        }
-                        if (atEOL) {
-L2175:                      error(59); /* errEOLNInStringLiteral */
-                            goto exitLoop;
-                        } else if (CH == BACKSLASH) {
-                            // '\NNN' octal (1..3 digits) or a named escape
-                            // '\<letter>'.
-                            nextCH();
-                            /* A backslash immediately before the physical
-                               newline splices the next source line into this
-                               literal.  It occupies no slot; the next
-                               iteration reads the first character of the new
-                               line. */
-                            if (CH == '\n') {
-                                endOfLine();
-                                --tokenIdx;
-                                continue;
-                            }
-                            if ('0' <= CH and CH <= '7') {
-                                expLiteral = 0;
-                                for (tokenLen = 0; ; ) {
-                                    expLiteral = 8*expLiteral + CH - '0';
-                                    tokenLen = tokenLen + 1;
-                                    if (tokenLen < 3 and
-                                        '0' <= PASINPUT and PASINPUT <= '7')
-                                        nextCH();
-                                    else
-                                        break;
-                                }
-                                if (255 < expLiteral)
-                                    error(
-                                        errFirstDigitInCharLiteralGreaterThan3);
-                                localBuf[tokenIdx] = (unsigned char)expLiteral;
-                            } else {
-                                unsigned char e = (CH >= 'A' and CH <= 'Z')
-                                                  ? CH + 040 : CH;
-                                int64_t val;
-                                switch (e) {
-                                case 'a': val = 7;  break; /* BEL */
-                                case 'b': val = 8;  break; /* BS  */
-                                case 'f': val = 12; break; /* FF  */
-                                case 'n': val = 10; break; /* LF  */
-                                case 'r': val = 13; break; /* CR  */
-                                case 't': val = 9;  break; /* HT  */
-                                case 'v': val = 11; break; /* VT  */
-                                default:  goto L2233;   // not a known escape
-                                }
-                                localBuf[tokenIdx] = (unsigned char)val;
-                            }
-                        } else {
-L2233:                      if (not textLit)
-                                localBuf[tokenIdx] = CH;
-                            else if (textCode(CH) >= 0)
-                                localBuf[tokenIdx] = textCode(CH);
-                            else {
-                                error(errBadSymbol);
-                                localBuf[tokenIdx] = 0;
-                            }
-                        }
-                    }
-                    goto L2175;
+                    } while (charSymTabBase[CH] == INTCONST);
+                if (expSign)
+                    expMagnitude = expMagnitude - expLiteral;
+                else
+                    expMagnitude = expMagnitude + expLiteral;
+            }; /* 2122 */
+            if (expMagnitude) {
+                expValue = 1.0;
+                expSign = expMagnitude < 0;
+                expMagnitude = std::abs(expMagnitude);
+                expMultiple = 10.0;
+                if (18 < expMagnitude) {
+                    expMagnitude = 1;
+                    error(58); /* errExponentGreaterThan18 */
                 }
-exitLoop:
-                strLen = tokenIdx - 6;
-                if (strLen == 0) {
-                   error(61); /* errEmptyString */
-                    strLen = 1;
-                }
-                /* A character is eight bits in ISO and six in TEXT, so a word
-                   holds six of them or eight. */
-                charBits = textLit ? 6 : 8;
-                charMask = textLit ? 077 : 0377;
-                strIsText = textLit;
-                if (litQuote == '\'' and strLen * charBits <= 48) {
-                    /* A single-quoted literal is one word, right-aligned from
-                       one character up: the characters land in the low end, so
-                       'AB' is 'A' * 256 + 'B' and t'AB' is 'A' * 64 + 'B'.
-                       One character is a char, more are that word as an int. */
-                    curToken.ii = 0;
-                    for (tokenLen = 6; tokenLen < tokenIdx; ++tokenLen)
-                        curToken.ii = (curToken.ii << charBits)
-                                    | (localBuf[tokenLen] & charMask);
-                    curVal = curToken;
-                    SY = strLen == 1 ? CHARCONST : INTCONST;
-                    goto exitLexer;
-                }
-                {
-                    /* Double quotes give a packed character array of the
-                       length written, left-aligned and padded with a
-                       terminator: six characters to the word in ISO, eight
-                       in TEXT (charBits/charMask already say which).  The
-                       words go to strBuf and no further -- where they end up
-                       is for the consumer to say.  As many of them as the
-                       type has, so a length that is an exact multiple of
-                       charsPerWord takes no word of padding along.  The
-                       terminator is one of the padding characters -- 0 in
-                       ISO, '$' in TEXT -- and one of them belongs
-                       to the string: the type counts strLen + 1 characters,
-                       so every literal carries a terminator and strlen puts
-                       stop on it.  The word count follows that length, which
-                       is why a string filling its last word exactly takes
-                       another one -- there is nowhere else for the
-                       terminator to go.  It costs nothing anywhere else: the
-                       terminator lands in padding that was there already. */
-                    SY = STRINGSY;
-                    charsPerWord = 48 / charBits;
-                    strWords = (strLen + charsPerWord) / charsPerWord;
-                    fillByte = strIsText ? 077 : 0;
-                    for (tokenLen = tokenIdx;
-                         tokenLen < 6 + charsPerWord * strWords; ++tokenLen)
-                        localBuf[tokenLen] = fillByte;
-                    // pck packs six eight-bit characters at a time, one word
-                    // per call; packt packs a counted run of six-bit ones,
-                    // eight to a word, so the padded length -- already a
-                    // multiple of charsPerWord -- packs in one call.
-                    if (strIsText)
-                        packt(&localBuf[6], strBuf, charsPerWord * strWords);
-                    else
-                        for (tokenLen = 0; tokenLen < strWords; ++tokenLen)
-                            strBuf[tokenLen] = pck(&localBuf[6 + 6*tokenLen]);
-                    /* A one-word string's token is its value, as an
-                       integer's is. */
-                    curToken.ii = strBuf[0];
-                    curVal = curToken;
-                    /* Single quotes give one word, so they hold what a word
-                       holds: six ISO characters, or eight in TEXT.  A longer
-                       string is written in double quotes -- and only a longer
-                       one gets this far, one that fits having been taken by
-                       the branch above. */
-                    if (litQuote == '\'')
-                        error(errNumberTooLarge);
-                    goto exitLexer;
-                };
-                } break; /* CHARCONST */
-            default: break;
-            } /* switch */
-        /* two-char operator lexer.  curToken.a is
-           conceptually '      ' with [1]=prevCH, [2]=CH; only the pair
-           is significant, so we match (prevCH, CH) directly. */
-        prevCH = CH;
-        nextCH();
-        switch (prevCH) {
-        case '+': case '-': case '*': case '/':
-        case '%': case '&': case '|': case '^':
-            if (CH == '=') { SY = BECOMES; nextCH(); goto exitLexer; }
-            break;
-        }
-        switch (prevCH) {
-        case '<':
-            if (CH == '=') { charClass = LEOP; nextCH(); goto exitLexer; }
-            if (CH == '<') { charClass = SHLEFT; nextCH();
-                             if (CH == '=') { SY = BECOMES; nextCH(); }
-                             goto exitLexer; }
-            if (CH == ':') { SY = BEGINSY; nextCH(); goto exitLexer; }
-            break;
-        case '>':
-            if (CH == '>') { charClass = SHRIGHT; nextCH();
-                             if (CH == '=') { SY = BECOMES; nextCH(); }
-                             goto exitLexer; }
-            if (CH == '=') { charClass = GEOP; nextCH(); goto exitLexer; }
-            break;
-        case ':':
-            if (CH == '>') { SY = ENDSY; nextCH(); goto exitLexer; }
-            break;
-        case '=':
-            if (CH == '=') { SY = EXPROP; charClass = EQOP; nextCH();
-                             goto exitLexer; }
-            break;
-        case '!':
-            if (CH == '=') { charClass = NEOP; nextCH(); goto exitLexer; }
-            break;
-        case '-':
-            if (CH == '>') { SY = ARROW; nextCH(); goto exitLexer; }
-            if (CH == '-') { charClass = DECROP; nextCH(); goto exitLexer; }
-            break;
-        case '+':
-            if (CH == '+') { charClass = INCROP; nextCH(); goto exitLexer; }
-            break;
-        case '|':
-            if (CH == '|') { charClass = OROP; nextCH(); goto exitLexer; }
-            break;
-        case '&':
-            if (CH == '&') { charClass = ANDOP; nextCH(); goto exitLexer; }
-            break;
-        case '/':
-            if (CH == '*') { parseComment(); goto L1473; }
-            if (CH == '/') { while (not atEOL) nextCH(); goto L1473; }
-            break;
-        case '.':
-            /* Two dots are the range colon; a third makes the parameter
-               list's ellipsis, the way a third character turns '<<' into
-               '<<='. */
-            if (CH == '.') {
-                SY = COLON; nextCH();
-                if (CH == '.') { SY = ELLIPSIS; nextCH(); }
-                goto exitLexer;
+                do {
+                    if (expMagnitude & 1)
+                        expValue = expValue * expMultiple;
+                    expMagnitude = expMagnitude / 2;
+                    if (expMagnitude)
+                        expMultiple = expMultiple*expMultiple;
+                } while (expMagnitude);
+                if (expSign)
+                    curToken.r = curToken.r / expValue;
+                else
+                    curToken.r = curToken.r * expValue;
             }
-            break;
-        }
-      exitLexer:
-        lookupMode = lookup2;
+            return false;
+          Lsuffix:
+            /* A 'U' suffix says the digits are a bit pattern filling the
+               word, which is what fullword records: the literal is
+               unsigned, so a product of it takes the unsigned multiply.
+               All three bases end here; only the decimal one has to mask
+               before it does. */
+            if (CH == 'U' or CH == 'u') {
+                numFormat = fullword;
+                nextCH();
+            }
+            return false;
+        } break; /* INTCONST */
+        case CHARCONST: {
+            textLit = false;
+L2290:
+            {
+                /* The delimiter tells a character constant from a string:
+                   single quotes give the packed word as an integer wherever
+                   it fits one, double quotes give a packed character array
+                   of the length written. An adjacent t or T prefix selects
+                   TEXT encoding for that literal. */
+                litQuote = CH;
+                tokenIdx = doCharConst(litQuote, textLit, localBuf);
+            }
+            strLen = tokenIdx - 6;
+            if (strLen == 0) {
+               error(61); /* errEmptyString */
+                strLen = 1;
+            }
+            /* A character is eight bits in ISO and six in TEXT, so a word
+               holds six of them or eight. */
+            charBits = textLit ? 6 : 8;
+            charMask = textLit ? 077 : 0377;
+            strIsText = textLit;
+            if (litQuote == '\'' and strLen * charBits <= 48) {
+                /* A single-quoted literal is one word, right-aligned from
+                   one character up: the characters land in the low end, so
+                   'AB' is 'A' * 256 + 'B' and t'AB' is 'A' * 64 + 'B'.
+                   One character is a char, more are that word as an int. */
+                curToken.ii = 0;
+                for (tokenLen = 6; tokenLen < tokenIdx; ++tokenLen)
+                    curToken.ii = (curToken.ii << charBits)
+                                | (localBuf[tokenLen] & charMask);
+                curVal = curToken;
+                SY = strLen == 1 ? CHARCONST : INTCONST;
+                return false;
+            }
+            {
+                /* Double quotes give a packed character array of the
+                   length written, left-aligned and padded with a
+                   terminator: six characters to the word in ISO, eight
+                   in TEXT (charBits/charMask already say which).  The
+                   words go to strBuf and no further -- where they end up
+                   is for the consumer to say.  As many of them as the
+                   type has, so a length that is an exact multiple of
+                   charsPerWord takes no word of padding along.  The
+                   terminator is one of the padding characters -- 0 in
+                   ISO, '$' in TEXT -- and one of them belongs
+                   to the string: the type counts strLen + 1 characters,
+                   so every literal carries a terminator and strlen puts
+                   stop on it.  The word count follows that length, which
+                   is why a string filling its last word exactly takes
+                   another one -- there is nowhere else for the
+                   terminator to go.  It costs nothing anywhere else: the
+                   terminator lands in padding that was there already. */
+                SY = STRINGSY;
+                charsPerWord = 48 / charBits;
+                strWords = (strLen + charsPerWord) / charsPerWord;
+                fillByte = strIsText ? 077 : 0;
+                for (tokenLen = tokenIdx;
+                     tokenLen < 6 + charsPerWord * strWords; ++tokenLen)
+                    localBuf[tokenLen] = fillByte;
+                // pck packs six eight-bit characters at a time, one word
+                // per call; packt packs a counted run of six-bit ones,
+                // eight to a word, so the padded length -- already a
+                // multiple of charsPerWord -- packs in one call.
+                if (strIsText)
+                    packt(&localBuf[6], strBuf, charsPerWord * strWords);
+                else
+                    for (tokenLen = 0; tokenLen < strWords; ++tokenLen)
+                        strBuf[tokenLen] = pck(&localBuf[6 + 6*tokenLen]);
+                /* A one-word string's token is its value, as an
+                   integer's is. */
+                curToken.ii = strBuf[0];
+                curVal = curToken;
+                /* Single quotes give one word, so they hold what a word
+                   holds: six ISO characters, or eight in TEXT.  A longer
+                   string is written in double quotes -- and only a longer
+                   one gets this far, one that fits having been taken by
+                   the branch above. */
+                if (litQuote == '\'')
+                    error(errNumberTooLarge);
+                return false;
+            };
+            } break; /* CHARCONST */
+        default: break;
+        } /* switch */
+    /* two-char operator lexer.  curToken.a is
+       conceptually '      ' with [1]=prevCH, [2]=CH; only the pair
+       is significant, so we match (prevCH, CH) directly. */
+    prevCH = CH;
+    nextCH();
+    switch (prevCH) {
+    case '+': case '-': case '*': case '/':
+    case '%': case '&': case '|': case '^':
+        if (CH == '=') { SY = BECOMES; nextCH(); return false; }
+        break;
     }
+    switch (prevCH) {
+    case '<':
+        if (CH == '=') { charClass = LEOP; nextCH(); return false; }
+        if (CH == '<') { charClass = SHLEFT; nextCH();
+                         if (CH == '=') { SY = BECOMES; nextCH(); }
+                         return false; }
+        if (CH == ':') { SY = BEGINSY; nextCH(); return false; }
+        break;
+    case '>':
+        if (CH == '>') { charClass = SHRIGHT; nextCH();
+                         if (CH == '=') { SY = BECOMES; nextCH(); }
+                         return false; }
+        if (CH == '=') { charClass = GEOP; nextCH(); return false; }
+        break;
+    case ':':
+        if (CH == '>') { SY = ENDSY; nextCH(); return false; }
+        break;
+    case '=':
+        if (CH == '=') { SY = EXPROP; charClass = EQOP; nextCH();
+                         return false; }
+        break;
+    case '!':
+        if (CH == '=') { charClass = NEOP; nextCH(); return false; }
+        break;
+    case '-':
+        if (CH == '>') { SY = ARROW; nextCH(); return false; }
+        if (CH == '-') { charClass = DECROP; nextCH(); return false; }
+        break;
+    case '+':
+        if (CH == '+') { charClass = INCROP; nextCH(); return false; }
+        break;
+    case '|':
+        if (CH == '|') { charClass = OROP; nextCH(); return false; }
+        break;
+    case '&':
+        if (CH == '&') { charClass = ANDOP; nextCH(); return false; }
+        break;
+    case '/':
+        if (CH == '*') { parseComment(); return true; }
+        if (CH == '/') { while (not atEOL) nextCH(); return true; }
+        break;
+    case '.':
+        /* Two dots are the range colon; a third makes the parameter
+           list's ellipsis, the way a third character turns '<<' into
+           '<<='. */
+        if (CH == '.') {
+            SY = COLON; nextCH();
+            if (CH == '.') { SY = ELLIPSIS; nextCH(); }
+            return false;
+        }
+        break;
+    }
+    return false;
+} /* lexer */
+
+void inSymbol()
+{
+    Symbol prevSY = SY;     // a struct, union or enum keyword: a tag follows
+L1473:
+    while (skipSp()) ;
+    if (CH == '#' and linePos == 1) {
+        lineMark();
+        goto L1473;
+    }
+    hashTravPtr = NULL;
+    SY = charSymTabBase[CH];
+    charClass = chrClassTabBase[CH];
+    if (lexer(prevSY))
+        goto L1473;
+    lookupMode = lookup2;
 } /* inSymbol */
 
 void skipToEnd()

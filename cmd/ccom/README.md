@@ -391,6 +391,14 @@ of the `statement` that called it, each having its own; `setStrLab`'s pointer wa
 `caseStatement` had a `startLine` of its own, set and never read, while the `reportStmtType` it calls
 printed `statement`'s: it takes that one now, and the dead one went. 15 words of image; the stack
 goes 19 words less deep compiling `work`.
+`ccom.cc` follows. It modelled a nested routine as a struct whose constructor is the body, its members
+the frame, and a stack of them, `X::super`, through which the routines inside reached it. For these
+five parents the structs became functions and their routines take the same arguments as in the units.
+The host's own shapes stay where they differ: `structBranch` throws rather than jumping through a
+buffer, `processInsn` is the body of the loop it had been inline in, `genOneOp`'s buffer is static,
+there being no image to keep it out of, and `lexer` answers whether to scan again where the native one
+jumps back. `b6ccom` writes the same text for every test and unit as before. `programme`'s frame is
+still `programme::super` there, as are `parseTypeRef`'s and the rest still nested in `work`.
 
 **What a header costs** (`test/hdrcost.sh`). A routine declared takes 8 words of arena and each parameter
 3 more, `...` included, whatever its type: the parameter names stay in the signature. `<stdio.h>`, 58
