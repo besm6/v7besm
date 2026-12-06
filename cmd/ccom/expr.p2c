@@ -608,6 +608,13 @@ extern int isFatPtr(tptr t) {
     return t.p.pk == kindPtr && (t == voidPtr || isCharPtr(t));
 } /* isFatPtr */
 //
+/* What a register pointer may be: one that an index register holds whole,
+   to anything but a routine. */
+extern int isWordPtr(tptr t) {
+    return t.p.pk == kindPtr && ! isFatPtr(t) &&
+           ptrBase(t).p.pk != kindRoutine;
+} /* isWordPtr */
+//
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 /* The fat pointer to a word's first byte, or to its last one, made of the
    word's address. */

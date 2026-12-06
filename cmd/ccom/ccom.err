@@ -55,7 +55,7 @@
 64 Error in range type definition
 68 Using a procedure in an expression
 69 Minus applies to neither real nor integer
-71 Register pointer is not a pointer to a struct
+71 Register pointer is not a word pointer
 73 Two equal case labels
 74 Different types of case labels and expression
 77 Missing OUTPUT file in program header

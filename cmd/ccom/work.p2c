@@ -587,9 +587,8 @@ int noComma, matching, ii, sawEllips, isReg;
                structs by value, and here that is literal. */
             if (curDeclarator.typ.p.pk == kindArray)
                 curDeclarator.typ  =  getPtrType(curDeclarator.typ.rep->base);
-            if (isReg && (curDeclarator.typ.p.pk != kindPtr ||
-                          ptrBase(curDeclarator.typ).p.pk != kindStruct)) {
-                error(71); /* errRegPtrNotToStruct */
+            if (isReg && ! isWordPtr(curDeclarator.typ)) {
+                error(71); /* errRegPtrNotWord */
                 isReg  =  false;
             }
             if (matching) {

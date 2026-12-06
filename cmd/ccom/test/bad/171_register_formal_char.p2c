@@ -1,0 +1,5 @@
+// A register formal, as a register declaration, is a word pointer: a char
+// pointer carries its byte beside the address, which no index register holds.
+int f(register char *p) {
+    return *p;
+}

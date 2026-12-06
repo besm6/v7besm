@@ -84,7 +84,15 @@ that compares it with a word pointer is folded now, where it was an `xta #0` and
 time; and a branch on `x != 0` is a branch on `x`, and on `x == 0` one on `!x`, when `x` is an
 integer or a pointer (`zeroTest`; not a float, whose zero need not be the zero word). `q == NULL`
 on a plain pointer went from four instructions to `xta q; u1a`. The compiler's image fell 49
-words. **A formal may be one too**, `f(register T *p)` (`test/run/170_register_formal.p2c`): it
+words. **It may point to anything but a `char`, `void` or a routine** (`isWordPtr`; error 71
+otherwise, `test/run/172_register_word.p2c`): a `char *` and a `void *` carry a byte beside the
+address, which no index register holds, and a pointer to a routine is called through, not
+dereferenced. `p->f` is the register and the member's offset, `*p` the register, and `p[c]` or
+`*(p + c)`, for a constant `c`, the register and `c` (in `genFullExpr`'s `DEREF` arm), so
+`p[2] = p[1] + p[-1]` is three instructions; a variable index goes the general way, through the
+pointer's value. An array initializer decays, as in an assignment. Indexing a register pointer
+used to build the subscript on the name's own record, which generates nothing: a struct register
+pointer indexed was miscompiled all along. **A formal may be one too**, `f(register T *p)` (`test/run/170_register_formal.p2c`): it
 stays where it was passed, and its name is a register pointer pinned from it right after the entry
 (`pinFormals`), which costs a `wtc` and a `vtm`. `makeFormals` hashes the pointer's record in the
 formal's place, its value the formal until it is pinned, and chains them for `programme` as it does
@@ -389,8 +397,8 @@ of image.
 
 ## Does the compiler fit?
 
-`/usr/bin/ccom` is 21,397 words of 28,672, and its arena takes what is left: 6,208 words, of which
-compiling `work` needs 4,409, and that is the tightest thing about it. The two big files use the buffers
+`/usr/bin/ccom` is 21,434 words of 28,672, and its arena takes what is left: 6,144 words, of which
+compiling `work` needs 4,420, and that is the tightest thing about it. The two big files use the buffers
 stdio keeps for stdin and stdout (`lib/iobufs.c`), since nothing is left for malloc; a first version let
 it fail, and made a system call per character. A program of one's own starts with 6,733 of them free.
 Before the port I had estimated 28,297 in all, arena included.

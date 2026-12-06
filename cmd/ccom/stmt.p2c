@@ -238,13 +238,11 @@ int claimed, regOk;
         parseOneDeclarator(&regDecl, regType, isForwardRef);
         /* The pointee goes through regBase because it is needed again
            below, for the DEREF node. */
-        regOk  =  regDecl.typ.p.pk == kindPtr;
-        if (regOk) {
+        regOk  =  isWordPtr(regDecl.typ);
+        if (regOk)
             regBase  =  ptrBase(regDecl.typ);
-            regOk  =  regBase.p.pk == kindStruct;
-        }
         if (! regOk) {
-            error(71); /* errRegPtrNotToStruct */
+            error(71); /* errRegPtrNotWord */
             regDecl.typ  =  voidPtr;
             regBase  =  voidType;
         }
@@ -252,6 +250,7 @@ int claimed, regOk;
         /* SY already sits on the initializer's first token. */
         readNext = false;
         expression();
+        curExpr  =  decayArray(curExpr);
         if (! typeCheck(regDecl.typ, curExpr->typ))
             error(33); /* errIllegalTypesForAssignment */
         /* Exactly what `with *e do` builds, so the register allocation,

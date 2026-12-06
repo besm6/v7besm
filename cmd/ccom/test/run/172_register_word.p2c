@@ -1,0 +1,58 @@
+//
+// A register pointer may point to anything a word pointer reaches: an int, a
+// float, another pointer.  *p is its register, p[c] the register and c, and
+// it steps by its pointee.
+//
+int printf(char *, ...);
+const void *NULL = (void *)0;
+typedef struct { int a; } rec;
+int ia[6];
+float fa[3];
+rec r1, r2;
+rec *ptrs[2];
+//
+// A formal: summing through it.
+int sum(register int *a, int n) {
+    int s;
+    s = 0;
+    while (n > 0) { s = s + *a; a++; n--; }
+    return s;
+}
+//
+void main(int argc, char **argv) {
+    int i;
+    for (i = 0; i < 6; i++) ia[i] = i + 1;
+    fa[0] = 1.5; fa[1] = 2.5; fa[2] = 4.0;
+    r1.a = 10; r2.a = 20; ptrs[0] = &r1; ptrs[1] = &r2;
+    printf(" SUM=%d\n", sum(ia, 6));
+    { register int *p = &ia[1];
+      *p = *p + 100;
+      p[2] = p[1] + p[-1];
+      *(p + 3) = 7;
+      *p += 1;
+      i = 2;
+      p[i] = p[i] * 2;
+      printf(" IA=%d %d %d %d %d %d\n", ia[0], ia[1], ia[2], ia[3], ia[4], ia[5]);
+      p = ia;
+      while (*p != 7) p++;
+      printf(" AT=%d\n", p - ia);
+    }
+    { register float *f = fa;
+      register rec **pp = ptrs;
+      printf(" F=%d", (int)(f[0] + f[1] + *(f + 2)));
+      printf(" PP=%d %d\n", (*pp)->a, pp[1]->a);
+      pp++;
+      printf(" NEXT=%d\n", (*pp)->a);
+    }
+    // More than there are registers: the last ones live in frame slots.
+    { register int *p0 = &ia[0];
+      register int *p1 = &ia[1];
+      register int *p2 = &ia[2];
+      register int *p3 = &ia[3];
+      register int *p4 = &ia[4];
+      *p4 = *p3 + p4[1];
+      p3++;
+      printf(" SLOTS=%d %d %d %d %d\n", *p0, *p1, *p2, *p3, p4[-1]);
+      if (p4 != NULL && p3 == p4) printf(" SAME\n");
+    }
+}

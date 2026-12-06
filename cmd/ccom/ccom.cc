@@ -1826,6 +1826,14 @@ bool isFatPtr(TPtr t)
     return t.p.pk == kindPtr and (t == voidPtr or isCharPtr(t));
 } /* isFatPtr */
 
+/* What a register pointer may be: one that an index register holds whole,
+   to anything but a routine. */
+bool isWordPtr(TPtr t)
+{
+    return t.p.pk == kindPtr and not isFatPtr(t) and
+           ptrBase(t).p.pk != kindRoutine;
+} /* isWordPtr */
+
 /* The fat pointer to a word's first byte, or to its last one, made of the
    word's address. */
 ExprPtr mkFat(ExprPtr addr, TPtr typ, bool lastByte)
@@ -4215,7 +4223,7 @@ bool isCheapLval(ExprPtr e)
     int64_t idxOffset;
     switch (e->op) {
     case GETVAR:   return true;
-    case DEREF:    return e->expr1->op == GETVAR;
+    case DEREF:    return e->expr1->op == GETVAR or isRegPtr(e->expr1);
     case GETFIELD: return isCheapLval(e->expr1);
     case GETELT:   return stripIdx(e->expr2, idxOffset)->op == GETVAR;
     case NOOP:     return e->vt.typ.p.psize != 0
@@ -5614,8 +5622,22 @@ L10122:
             if (curOP == GETELT)
                 genGetElt(exprToGen);
             else if (curOP == DEREF) {
-                genFullExpr(exprToGen->expr1);
-                genDeref();
+                /* Through a register pointer, plus a constant: its register
+                   and that displacement. */
+                ExprPtr ptr = exprToGen->expr1;
+                int64_t off = 0;
+                if (ptr->op == INTPLUS and ptr->expr2->op == GETENUM and
+                    isRegPtr(ptr->expr1)) {
+                    off = ptr->expr2->num1;
+                    ptr = ptr->expr1;
+                }
+                if (isRegPtr(ptr)) {
+                    genFullExpr(ptr->expr1);
+                    insnList->disp = insnList->disp + off;
+                } else {
+                    genFullExpr(ptr);
+                    genDeref();
+                }
             } else if (curOP == GETENUM)
                 startInsnList(exprToGen);
         } else if (curOP == STKLVAL) {
@@ -7263,6 +7285,10 @@ L55:        lookupMode = lookField;
     } else if (SY == LBRACK) {
         stmtName = "  [   ";
         postNode = curExpr;
+        // A register pointer indexed stands for its value, as parseLval has it.
+        if (postNode->op == GETVAR and postNode->id1->pck.cl == REGID)
+            postNode = mkRef(reinterpret_cast<ExprPtr>(postNode->id1->value()),
+                             postNode->vt.typ);
         expression();
         opTyp = postNode->vt.typ;
         idxStep = eltStep(opTyp);
@@ -8378,13 +8404,11 @@ int64_t registerDecls(IdentRecPtr & decls)
         // The pointee goes through regBase because it is needed again
         // below, for the DEREF node.
         TPtr regBase{};
-        bool regOk = d.type.p.pk == kindPtr;
-        if (regOk) {
+        bool regOk = isWordPtr(d.type);
+        if (regOk)
             regBase = ptrBase(d.type);
-            regOk = regBase.p.pk == kindStruct;
-        }
         if (not regOk) {
-            error(71); /* errRegPtrNotToStruct */
+            error(71); /* errRegPtrNotWord */
             d.type = voidPtr;
             regBase = voidType;
         }
@@ -8392,6 +8416,7 @@ int64_t registerDecls(IdentRecPtr & decls)
         // SY already sits on the initializer's first token.
         readNext = false;
         expression();
+        curExpr = decayArray(curExpr);
         if (not typeCheck(d.type, curExpr->vt.typ))
             error(33); /* errIllegalTypesForAssignment */
         // Exactly what `with *e do` builds, so the register allocation,
@@ -9775,9 +9800,8 @@ void parseParameters(SigPtr matchTo)
            structs by value, and here that is literal. */
         if (d.type.p.pk == kindArray)
             d.type = getPtrType(d.type.rep()->base);
-        if (isReg and (d.type.p.pk != kindPtr or
-                       ptrBase(d.type).p.pk != kindStruct)) {
-            error(71); /* errRegPtrNotToStruct */
+        if (isReg and not isWordPtr(d.type)) {
+            error(71); /* errRegPtrNotWord */
             isReg = false;
         }
         if (matching) {

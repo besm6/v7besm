@@ -477,7 +477,7 @@ static int isCheapLval(register eptr e) {
 int idxOffset;
     switch (e->op) {
     case GETVAR:   return true;
-    case DEREF:    return e->expr1->op == GETVAR;
+    case DEREF:    return e->expr1->op == GETVAR || isRegPtr(e->expr1);
     case GETFIELD: return isCheapLval(e->expr1);
     case GETELT:   return stripIdx(e->expr2, &idxOffset)->op == GETVAR;
     case NOOP:     return (e->typ.p.psize != 0) | has(liveRegs, e->typ.p.pad);
@@ -1852,8 +1852,23 @@ L10122:         insnList->tail->mode  =  insnMode;
         } else if (curOP == GETELT)
             genGetElt(exprToGen);
         else if (curOP == DEREF) {
-            genFullExpr(exprToGen->expr1);
-            genDeref();
+            /* Through a register pointer, plus a constant: its register and
+               that displacement. */
+            { register expr *ptr = exprToGen->expr1;
+                work  =  0;
+                if (ptr->op == INTPLUS && ptr->expr2->op == GETENUM &&
+                    isRegPtr(ptr->expr1)) {
+                    work  =  ptr->expr2->num1;
+                    ptr  =  ptr->expr1;
+                }
+                if (isRegPtr(ptr)) {
+                    genFullExpr(ptr->expr1);
+                    insnList->disp += work;
+                } else {
+                    genFullExpr(ptr);
+                    genDeref();
+                }
+            }
         } else if (curOP == GETENUM)
             startInsnList(exprToGen);
     } else if (curOP == STKLVAL) {

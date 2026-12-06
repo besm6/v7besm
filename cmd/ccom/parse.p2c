@@ -77,6 +77,10 @@ L55:
     } else if (SY == LBRACK) {
         stmtName  =  '  [   ';
         postNode  =  curExpr;
+        /* A register pointer indexed stands for its value, as parseLval has
+           it. */
+        if (postNode->op == GETVAR && postNode->id1->pck.p.cl == REGID)
+            postNode  =  mkRef((eptr)postNode->id1->value, postNode->typ);
         expression();
         opTyp  =  postNode->typ;
         idxStep  =  eltStep(opTyp);

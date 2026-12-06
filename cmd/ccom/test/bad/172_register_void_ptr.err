@@ -1,0 +1,4 @@
+Error 71: Register pointer is not a word pointer 
+    4      { register void *p = &k;
+^^^^^                         0
+ IN 7 LINES 1 ERRORS

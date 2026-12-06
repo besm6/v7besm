@@ -36,6 +36,7 @@ extern eptr mkIntLit(int val);
 extern eptr mkUnaryFold(operator op, tptr resTyp, eptr e);
 extern eptr flatMemAt(eptr idx);
 extern int isFatPtr(tptr t);
+extern int isWordPtr(tptr t);
 extern eptr mkFat(eptr addr, tptr typ, int lastByte);
 extern eptr mkByteAdd(eptr ptr, eptr cnt);
 extern void convPtr(tptr dest, eptr *value);

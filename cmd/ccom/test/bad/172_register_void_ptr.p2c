@@ -1,0 +1,7 @@
+// A void pointer may carry a byte too: not a register pointer.
+int k;
+void f() {
+    { register void *p = &k;
+      k = 1;
+    }
+}
