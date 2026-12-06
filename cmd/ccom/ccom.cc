@@ -524,11 +524,8 @@ std::string Real::print() const
 }
 
 int64_t heap[32768];
-// The IR (see "The intermediate representation"): which pass this is, and the
-// records set-up makes, which both passes number alike.
+// The IR (see "The intermediate representation"): which pass this is.
 static int irPass;                  // 0: one pass; 1: writes the IR; 2: reads it
-static bool irRecording;
-static std::vector<int64_t> irBuiltin;
 static void irForget(int64_t idx);
 /* The parser's arena rolled back to idx: the IR's writer forgets what lay
    above. */
@@ -554,8 +551,6 @@ void * besm6_alloc_words(size_t words)
         throw std::bad_alloc();
     }
     int64_t * result = heap + avail;
-    if (irRecording)
-        irBuiltin.push_back(avail);
     avail += words;
     return result;
 }
@@ -8481,12 +8476,25 @@ static int64_t irNumber(void * p)
 }
 
 // Set-up is over: what it made is numbered.
+// The objects the code generator knows by identity, which both passes make
+// for themselves: numbers 1 to 7, in this order.
+static std::vector<int64_t> irBuiltinList()
+{
+    void * objs[] = { BooleanType.rep(), IntegerType.rep(), UnsignedType.rep(),
+                      CharType.rep(), voidPtr.rep(), flatMemType.rep(),
+                      flatMemVar };
+    std::vector<int64_t> v;
+    for (void * o : objs)
+        v.push_back(reinterpret_cast<int64_t *>(o) - heap);
+    return v;
+}
+
 static void irBuiltinsDone()
 {
-    irRecording = false;
-    for (size_t i = 0; i < irBuiltin.size(); ++i)
-        irNum[irBuiltin[i]] = int64_t(i) + 1;
-    irNext = int64_t(irBuiltin.size());
+    std::vector<int64_t> v = irBuiltinList();
+    for (size_t i = 0; i < v.size(); ++i)
+        irNum[v[i]] = int64_t(i) + 1;
+    irNext = int64_t(v.size());
 }
 
 // The arena rolled back to idx: what lay above is gone, and a record made
@@ -11073,11 +11081,9 @@ static void regSysProc(int64_t procId)
     sysProcNum = sysProcNum + 1;
 } /* registerSysProc */
 
-// The types and routines every source starts with.  Under -1 and -2 both
-// passes make them alike, and number them in the order they are made.
+// The types and routines every source starts with.
 static void initBuiltins()
 {
-    irRecording = irPass != 0;
     BooleanType.setRep(
         besm6_alloc_record<Types>(offsetof(Types, szScalar)));
     BooleanType.rep()->numen = 2;
@@ -11205,7 +11211,6 @@ static void initBuiltins()
     temptype = IntegerType;
     regSysProc(toText("card"));
     regSysProc(toText("minel"));
-    irRecording = false;
 } /* initBuiltins */
 
 void initScalars()
@@ -12453,8 +12458,9 @@ int main(int argc, char **argv)
     if (irPass == 2) {
         irFile = stdin;
         initBuiltins();
-        for (size_t i = 0; i < irBuiltin.size(); ++i)
-            irObj[int64_t(i) + 1] = irBuiltin[i];
+        std::vector<int64_t> v = irBuiltinList();
+        for (size_t i = 0; i < v.size(); ++i)
+            irObj[int64_t(i) + 1] = v[i];
         irPool = reinterpret_cast<int64_t *>(besm6_alloc_words(irPoolWords));
         irReadAll();
     } else {

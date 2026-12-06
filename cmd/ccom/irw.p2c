@@ -32,10 +32,6 @@ static int irFree, irUsed, irMaxKey;
 /* A record's nodes, for the ones met again. */
 static int irSeen[1024];
 static int irNodes;
-/* The blocks set-up makes, which lib/arena.c logs while cclog is set. */
-extern int *cclog;
-extern int cclogn;
-static int irLog[400];
 void exit(int);
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -168,19 +164,18 @@ int b, e, prev, next;
 } /* cgRollup */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-/* Set-up begins, or is over: what it made is numbered in the order made. */
+/* Set-up is over (on false): the objects the code generator knows by
+   identity, which both passes make for themselves, are numbers 1 to 7. */
 extern void cgBuiltins(int on) {
-int i;
-    if (on) {
-        cclog  =  irLog;
-        cclogn  =  0;
+    if (on)
         return;
-    }
-    cclog  =  NULL;
-    if (cclogn > 400)
-        irFail("too many objects at set-up");
-    for (i = 0; i < cclogn; ++i)
-        irEntry(irLog[i]);
+    irEntry((int)boolType.p.rep);
+    irEntry((int)intType.p.rep);
+    irEntry((int)uintType.p.rep);
+    irEntry((int)charType.p.rep);
+    irEntry((int)voidPtr.p.rep);
+    irEntry((int)flatMemType.p.rep);
+    irEntry((int)flatMemVar);
 } /* cgBuiltins */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%

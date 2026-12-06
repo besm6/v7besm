@@ -275,9 +275,10 @@ none of its own.
 with that line and without the text. `END` ends the file with the size of the module's data and the
 variables the file exports, in the order the parser's symbol table holds them.
 
-**Types and identifiers** are numbered objects (an enumeration's TYPE record lists its members). The ones made before the source is read (the
-predefined types and routines, `flatMemVar`) are numbered in the order they are made, which is the
-same in both passes, since both run the same set-up; the rest take numbers as they are first named.
+**Types and identifiers** are numbered objects (an enumeration's TYPE record lists its members). The
+seven the code generator knows by identity -- the records of `bool`, `int`, `unsigned`, `char`,
+`void *` and the flat memory array, and `flatMemVar` -- are 1 to 7, and each pass makes its own; the
+rest take numbers as they are first named.
 A `TYPE` or `ID` record defines a number from the fields the code generator reads, and is written
 again whenever they change, which is how a routine's flags set after its first call, or an array
 sized by its initializer, reach pass 2. Numbers are not reused: an object the parser's arena gives
@@ -305,8 +306,8 @@ the innermost.
 `out`: the same `cg*` entry points, each writing its record, and `main1.p2c` for a driver. It writes
 the bytes `b6ccom -1` writes, of every case and unit (`test/pass1.sh`, ctest `ccom_pass1`). Its
 objects are found by address in a table of 800 entries chained from 256 buckets, with a checksum of
-what was last sent where the host keeps the words; the objects set-up makes are numbered from the
-blocks `lib/arena.c` logs while `cgBuiltins` has it log them. Getting the two to agree byte for byte
+what was last sent where the host keeps the words; `cgBuiltins` numbers the seven at the end of
+set-up. Getting the two to agree byte for byte
 found what the text never showed: two places in the host that kept a stale descriptor when making a
 new type (`mkIntScl`, `getPtrType`'s fallback), `void *` given 15 bits in the host and 48 in the
 native, words the native left as the arena had them (a routine type's parameter offsets, the name of

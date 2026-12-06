@@ -15,7 +15,10 @@ tmp=$(mktemp -d) || exit 2
 [ -n "$KEEP" ] && echo "$tmp" || trap 'rm -rf "$tmp"' EXIT
 mkdir "$tmp/src" "$tmp/ref" "$tmp/in" "$tmp/a" "$tmp/b"
 git -C "$root" archive "$rev" cmd/ccom | tar -x -C "$tmp/src" || exit 2
-sh "$tmp/src/cmd/ccom/native.sh" "$root/build" "$tmp/ref" >/dev/null || exit 2
+# Only ccom is wanted of it: the revision's other programs may not link with
+# today's library.
+sh "$tmp/src/cmd/ccom/native.sh" "$root/build" "$tmp/ref" >/dev/null 2>&1
+[ -x "$tmp/ref/ccom" ] || exit 2
 for f in "$root"/cmd/ccom/test/run/*.p2c "$root"/cmd/ccom/test/bad/*.p2c; do
     n=$(basename "$f" .p2c)
     if grep -q '^#include' "$f"; then

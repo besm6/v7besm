@@ -11,10 +11,6 @@ extern int ccarena;             /* its size in words, or, negative, how many
 
 static int *base, *low, *high;
 
-/* The blocks handed out while cclog is set, in order: ccom's IR numbers what
-   its set-up makes by them. */
-int *cclog, cclogn;
-
 static void nomem(void)
 {
     write(2, "no memory\n", 10);
@@ -54,8 +50,6 @@ int *ccnew(int words)
         nomem();
     p = low;
     low += words;
-    if (cclog)
-        cclog[cclogn++] = (int)p;
     return p;
 }
 
