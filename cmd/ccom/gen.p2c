@@ -1109,6 +1109,43 @@ sigptr curSig;
 } /* genEntry */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* Set by formOperator(DOIT) when the ++ or -- it is about to generate is a
+   statement: its value is not wanted. */
+static int regPtrNoValue;
+//
+/* `p = e', `p++', `p--' on a register pointer pinned in r2..r6 (one in a
+   frame slot is an ordinary variable by then): the register itself is
+   written.  The value is left in the accumulator. */
+static void genRegPtrStore(eptr exprToGen) {
+int reg, noValue, step;
+    reg  =  exprToGen->expr1->expr1->typ.p.pad;
+    noValue  =  regPtrNoValue;
+    regPtrNoValue  =  false;
+    if (exprToGen->op == ASSIGNOP) {
+        genFullExpr(exprToGen->expr2);
+        prepLoad();
+        addToInsnList(KATI + reg);
+    } else {
+        step  =  exprToGen->expr2->expr1->num1;
+        if (exprToGen->expr2->op == INTMINUS)
+            step  =  -step;
+        insnList = malloc(sizeof(insnltyp));
+        insnList->tail  =  NULL;
+        insnList->head  =  NULL;
+        insnList->regsused  =  0U;
+        addToInsnList(KUTM + indexreg[reg] + getValueOrAllocSymtab(step));
+        if (! noValue)
+            addToInsnList(KITA + reg);
+    }
+    { register insnltyp *il = insnList;
+        il->typ  =  exprToGen->typ;
+        il->regsused |= E48;
+        il->ilm  =  ilRVAL;
+        il->st  =  stWORD;
+    }
+} /* genRegPtrStore */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 static void startInsnList(eptr exprToGen) {
     insnList = malloc(sizeof(insnltyp));
     insnList->tail  =  NULL;
@@ -1482,6 +1519,11 @@ L7567:
     curOP  =  exprToGen->op;
     if (curOP == CONDOP) {
         genCondOp(exprToGen);
+        return;
+    }
+    if ((curOP == ASSIGNOP || curOP == RMWASSIGN) &&
+        isRegPtr(exprToGen->expr1)) {
+        genRegPtrStore(exprToGen);
         return;
     }
     if (curOP == RMWASSIGN) {
@@ -2012,14 +2054,17 @@ eptr helpExpr;
 int direction;
 int noTarget;
 int spareRegs, pinBit;
+irptr slotRec;
 /* BRANCH's own target: it starts as the one the caller left in jumpTarget and
    is handed back through it, so the two are exchanged rather than shared. */
 int ownTarget;
     rhsMode  =  true;
     if (errors && what != SETREG || curExpr == NULL)
         return;
-    if (what == DOIT)
+    if (what == DOIT) {
         curExpr = dropValue(curExpr);
+        regPtrNoValue = curExpr->op == RMWASSIGN && isRegPtr(curExpr->expr1);
+    }
     if (what != FORMOP)
         genFullExpr(curExpr);
     switch (what) {
@@ -2027,6 +2072,7 @@ int ownTarget;
         genOneOp();
         break;
     case SETREG: {
+        slotRec  =  NULL;
         { register insnltyp *il = insnList;
             helpExpr = malloc(sizeof(expr));
             helpExpr->expr1  =  pinList;
@@ -2061,6 +2107,14 @@ int ownTarget;
                     addToInsnList(KITA + pinReg);
                     addInsnAndOffset(curFrameRegTemplate, curRout.localSize);
                     genOneOp();
+                    /* The slot is the pointer: assigned as a variable. */
+                    slotRec  =  malloc(offsetof(identrec, szIdent));
+                    { register identrec *ir = slotRec;
+                        ir->pck.p.offset  =  curFrameRegTemplate;
+                        ir->pck.p.cl  =  VARID;
+                        ir->typ  =  getPtrType(curExpr->typ);
+                        ir->value  =  curRout.localSize;
+                    }
                     helpExpr->typ.p.psize  =  curRout.localSize + 1;
                     ++curRout.localSize;
                     if (curRout.sizeCount < curRout.localSize)
@@ -2078,6 +2132,10 @@ int ownTarget;
             } /* switch */
         } /* register block */
         helpExpr->expr2  =  curExpr;
+        if (slotRec)
+            helpExpr->expr2  =  mkExpr(DEREF, curExpr->typ,
+                                       mkExpr(GETVAR, slotRec->typ,
+                                              (eptr)slotRec, NULL), NULL);
         break;
     } /* SETREG */
     case STORE:

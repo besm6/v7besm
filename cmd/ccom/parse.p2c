@@ -118,10 +118,8 @@ static void parseLval() {
     inSymbol();
     parsePostfix();
     /* A register pointer that no '->' consumed stands for its own value, the
-       address of the record pinned in the register.  Taking that address of
-       the `with` entry also re-derives it when the register was demoted.  The
-       result is not an lvalue, so assigning to such a pointer is refused by
-       the ordinary lvalue check. */
+       address of the record pinned in the register.  `=', `++' and `--' take
+       it as their target (regPtrLval); nothing else does. */
     if ((curExpr->op == GETVAR) &&
         (curExpr->id1->pck.p.cl == REGID)) {
         curExpr  =  mkRef((eptr)curExpr->id1->value, curExpr->typ);
@@ -520,7 +518,8 @@ L14567:         ;
        parsePostfix is a no-op when SY is not a postfix token. */
     parsePostfix();
     if (charClass == INCROP || charClass == DECROP) {
-        if (! has(lvalOpSet, curExpr->op))
+        curExpr = regPtrLval(curExpr);
+        if (! has(lvalOpSet, curExpr->op) && ! isRegPtr(curExpr))
             error(27);
         if (! typeCheck(curExpr->typ, intType) && eltStep(curExpr->typ) == 0)
             error(62);
@@ -640,7 +639,8 @@ int bit;
             break;
         case INCROP:
         case DECROP:
-            if (! has(lvalOpSet, curExpr->op)) {
+            curExpr = regPtrLval(curExpr);
+            if (! has(lvalOpSet, curExpr->op) && ! isRegPtr(curExpr)) {
                 error(27); /* errExpressionWhereVariableExpected */
                 return;
             }
@@ -764,7 +764,10 @@ int match;
                then synthesises the equivalent ASSIGNOP for emission. */
             /* An array is never an lvalue: its name in a value context is
                an address, so there is nothing to assign to. */
-            if (! has(lvalOpSet, leftExpr->op) ||
+            if (oper == ASSIGNOP)
+                leftExpr = regPtrLval(leftExpr);
+            if (! has(lvalOpSet, leftExpr->op) &&
+                ! (oper == ASSIGNOP && isRegPtr(leftExpr)) ||
                 leftExpr->typ.p.pk == kindArray)
                 error(27); /* errExpressionWhereVariableExpected */
             parsePrc(precAssign);

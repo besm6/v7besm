@@ -65,6 +65,11 @@ use. r2..r6 are saved by every callee's entry and taken out of the expression re
 stays live across calls, loop heads and labels (`pinRegs`). It used to be a `with` binding: a pin
 was dropped at every loop head and label, and the address was worked out from `e` again at each
 use after it, which would have been wrong once `p` could change. The compiler's image fell 11 words.
+`p` may be assigned and stepped with `++` and `--` (`test/run/169_register_assign.p2c`): a bare `p`
+is the address of its pin, which nothing else makes, so `=`, `++` and `--` know it for a target.
+In a register, `p = e` loads `e` and `ati`s it, and `p++;` is one `utm`, followed by an `ita` when
+its value is wanted; in a slot, `p` is an ordinary variable (`regPtrLval`). `p += n` and `&p` are
+error 27.
 
 ## The text printer
 

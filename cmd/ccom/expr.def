@@ -41,6 +41,8 @@ extern eptr mkByteAdd(eptr ptr, eptr cnt);
 extern void convPtr(tptr dest, eptr *value);
 extern eptr condVal(eptr e);
 extern eptr mkRef(eptr lval, tptr typ);
+extern int isRegPtr(eptr e);
+extern eptr regPtrLval(eptr e);
 extern eptr scaleIdx(eptr n, int step);
 extern tptr getPtrType(tptr toType);
 extern eptr decayArray(eptr e);

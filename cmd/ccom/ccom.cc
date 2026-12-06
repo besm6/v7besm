@@ -1801,6 +1801,22 @@ ExprPtr mkRef(ExprPtr lval, TPtr typ)
     return mkExpr(ADDROF, typ, lval, NULL);
 } /* mkRef */
 
+/* A bare register pointer: the address of its pinList entry, which nothing
+   else takes. */
+bool isRegPtr(ExprPtr e)
+{
+    return e->op == ADDROF and e->expr1->op == NOOP;
+} /* isRegPtr */
+
+/* A register pointer as the target of `=', `++' or `--': the register, or
+   the frame slot it lives in when it got none, an ordinary variable. */
+ExprPtr regPtrLval(ExprPtr e)
+{
+    if (isRegPtr(e) and e->expr1->vt.typ.p.psize)
+        return e->expr1->expr2->expr1;
+    return e;
+} /* regPtrLval */
+
 /* A fat pointer: the types that carry a byte offset, and the whole of void*,
    which may have to. */
 bool isFatPtr(TPtr t)
@@ -5016,6 +5032,42 @@ static void genEntry(ExprPtr exprToGen)
     /* 7237 */
 } /* genEntry */
 
+/* Set by formOperator(DOIT) when the ++ or -- it is about to generate is a
+   statement: its value is not wanted. */
+static bool regPtrNoValue;
+
+/* `p = e', `p++', `p--' on a register pointer pinned in r2..r6 (one in a
+   frame slot is an ordinary variable by then): the register itself is
+   written.  The value is left in the accumulator. */
+static void genRegPtrStore(ExprPtr exprToGen)
+{
+    int64_t reg = exprToGen->expr1->expr1->vt.typ.p.pad;
+    bool noValue = regPtrNoValue;
+    int64_t step;
+
+    regPtrNoValue = false;
+    if (exprToGen->op == ASSIGNOP) {
+        genFullExpr(exprToGen->expr2);
+        prepLoad();
+        addToInsnList(KATI + reg);
+    } else {
+        step = exprToGen->expr2->expr1->num1;
+        if (exprToGen->expr2->op == INTMINUS)
+            step = -step;
+        insnList = new InsnList;
+        insnList->tail = NULL;
+        insnList->head = NULL;
+        insnList->regsused = Bits();
+        addToInsnList(KUTM + indexreg[reg] + getValueOrAllocSymtab(step));
+        if (not noValue)
+            addToInsnList(KITA + reg);
+    }
+    insnList->typ = exprToGen->vt.typ;
+    insnList->regsused = insnList->regsused | Bits(0);
+    insnList->ilm = ilRVAL;
+    insnList->st = stWORD;
+} /* genRegPtrStore */
+
 static void startInsnList(ExprPtr exprToGen)
 {
     insnList = new InsnList;
@@ -5229,6 +5281,11 @@ L7567:
     curOP = exprToGen->op;
     if (curOP == CONDOP) {
         genCondOp(exprToGen);
+        return;
+    }
+    if ((curOP == ASSIGNOP or curOP == RMWASSIGN) and
+        isRegPtr(exprToGen->expr1)) {
+        genRegPtrStore(exprToGen);
         return;
     }
     if (curOP == RMWASSIGN) {
@@ -5764,6 +5821,7 @@ void formOperator(OpGen op)
     bool direction;
     bool noTarget;
     Word spareRegs, pinBit;
+    IdentRecPtr slotRec;
     int64_t & localSize = curRout.localSize;
     int64_t & sizeCount = curRout.sizeCount;
     /* BRANCH's own target: it starts as the one the caller left in jumpTarget
@@ -5774,8 +5832,10 @@ void formOperator(OpGen op)
     rhsMode = true;
     if ((errors and (op != SETREG)) or curExpr == NULL)
         return;
-    if (op == DOIT)
+    if (op == DOIT) {
         curExpr = dropValue(curExpr);
+        regPtrNoValue = curExpr->op == RMWASSIGN and isRegPtr(curExpr->expr1);
+    }
     if (op != FORMOP)
         (void) genFullExpr(curExpr);
     switch (op) {
@@ -5785,6 +5845,7 @@ void formOperator(OpGen op)
         genOneOp();
         break;
     case SETREG: {
+        slotRec = NULL;
         helpExpr = new Expr;
         helpExpr->expr1 = pinList;
         pinList = helpExpr;
@@ -5817,6 +5878,13 @@ void formOperator(OpGen op)
                 addToInsnList(KITA + pinReg);
                 addInsnAndOffset(curFrameRegTemplate, localSize);
                 genOneOp();
+                /* The slot is the pointer: assigned as a variable. */
+                slotRec = besm6_alloc_record<IdentRec>(
+                    offsetof(IdentRec, szIdent));
+                slotRec->pck.offset = curFrameRegTemplate;
+                slotRec->pck.cl = VARID;
+                slotRec->typ = getPtrType(curExpr->vt.typ);
+                slotRec->value() = localSize;
                 helpExpr->vt.typ.p.psize = localSize + 1;
                 localSize = localSize + 1;
                 if (sizeCount < localSize)
@@ -5834,6 +5902,10 @@ void formOperator(OpGen op)
             break;
         } /* case */
         helpExpr->expr2 = curExpr;
+        if (slotRec)
+            helpExpr->expr2 = mkExpr(DEREF, curExpr->vt.typ,
+                                     mkExpr(GETVAR, slotRec->typ,
+                                            (ExprPtr)slotRec, NULL), NULL);
     } break; /* SETREG */
     case STORE: {
         prepStore();
@@ -7197,10 +7269,8 @@ void parseLval()
     inSymbol();
     parsePostfix();
     // A register pointer that no '->' consumed stands for its own value, the
-    // address of the record pinned in the register.  Taking that address of
-    // the `with` entry also re-derives it when the register was demoted.  The
-    // result is not an lvalue, so assigning to such a pointer is refused by
-    // the ordinary lvalue check.
+    // address of the record pinned in the register.  `=', `++' and `--'
+    // take it as their target (regPtrLval); nothing else does.
     if (curExpr->op == GETVAR and curExpr->id1->pck.cl == REGID) {
         curExpr = mkRef(reinterpret_cast<ExprPtr>(curExpr->id1->value()),
                         curExpr->vt.typ);
@@ -7846,7 +7916,8 @@ L14567:             ;
        parsePostfix is a no-op when SY is not a postfix token. */
     parsePostfix();
     if (charClass == INCROP or charClass == DECROP) {
-        if (not has(lvalOpSet, curExpr->op))
+        curExpr = regPtrLval(curExpr);
+        if (not has(lvalOpSet, curExpr->op) and not isRegPtr(curExpr))
             error(27);
         if (not typeCheck(curExpr->vt.typ, IntegerType) and
             eltStep(curExpr->vt.typ) == 0)
@@ -7965,7 +8036,8 @@ void parseUnaryExpression()
             }
         } break;
         case INCROP: case DECROP: {
-            if (not has(lvalOpSet, curExpr->op)) {
+            curExpr = regPtrLval(curExpr);
+            if (not has(lvalOpSet, curExpr->op) and not isRegPtr(curExpr)) {
                 error(27);
                 return;
             }
@@ -8070,7 +8142,10 @@ void parsePrc(int64_t minPrec)
                synthesises the equivalent ASSIGNOP for emission. */
             /* An array is never an lvalue: its name in a value context is
                an address, so there is nothing to assign to. */
-            if (not has(lvalOpSet, leftExpr->op) or
+            if (oper == ASSIGNOP)
+                leftExpr = regPtrLval(leftExpr);
+            if ((not has(lvalOpSet, leftExpr->op) and
+                 not (oper == ASSIGNOP and isRegPtr(leftExpr))) or
                 leftExpr->vt.typ.p.pk == kindArray)
                 error(27); /* errExpressionWhereVariableExpected */
             parsePrc(precAssign);

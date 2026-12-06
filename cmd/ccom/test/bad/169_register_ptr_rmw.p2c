@@ -1,0 +1,8 @@
+// Of the assignments, a register pointer takes only `=', `++' and `--'.
+typedef struct { int a; } rec;
+rec arr[2];
+void f() {
+    { register rec *p = &arr[0];
+      p += 1;
+    }
+}

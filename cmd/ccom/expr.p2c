@@ -691,6 +691,20 @@ extern eptr mkRef(eptr lval, tptr typ) {
     return mkExpr(ADDROF, typ, lval, NULL);
 } /* mkRef */
 //
+/* A bare register pointer: the address of its pinList entry, which nothing
+   else takes. */
+extern int isRegPtr(eptr e) {
+    return e->op == ADDROF && e->expr1->op == NOOP;
+} /* isRegPtr */
+//
+/* A register pointer as the target of `=', `++' or `--': the register, or
+   the frame slot it lives in when it got none, an ordinary variable. */
+extern eptr regPtrLval(eptr e) {
+    if (isRegPtr(e) && e->expr1->typ.p.psize)
+        return e->expr1->expr2->expr1;
+    return e;
+} /* regPtrLval */
+//
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 /* An index or offset in pointee units, converted to words. */
 extern eptr scaleIdx(eptr n, int step) {

@@ -1,0 +1,82 @@
+//
+// A register pointer may be assigned and stepped with ++ and --.  It lives in
+// its register for its whole block, or in a frame slot when no register is
+// left, so a loop head, a label or a call between never takes it back to its
+// initializer.
+//
+int printf(char *, ...);
+const void *NULL = (void *)0;
+typedef struct { int a, b; } rec;
+typedef struct { int val; node *next; } node;
+rec arr[5];
+node n1, n2, n3;
+rec x;
+int k;
+//
+void touch() {
+    k = k + 1;
+}
+//
+void main(int argc, char **argv) {
+    rec *q;
+    int i, s;
+    for (i = 0; i < 5; i++) { arr[i].a = i * 10; arr[i].b = i; }
+    n1.val = 1; n1.next = &n2;
+    n2.val = 2; n2.next = &n3;
+    n3.val = 3; n3.next = NULL;
+    x.a = 77;
+    // A list walk.
+    { register node *p = &n1;
+      s = 0;
+      while (p) { s = s + p->val; p = p->next; }
+      printf(" LIST=%d\n", s);
+    }
+    // ++ and -- as statements, and their values used.
+    { register rec *p = &arr[0];
+      p++;
+      printf(" INC=%d\n", p->a);
+      ++p;
+      printf(" PRE=%d\n", p->a);
+      p--;
+      printf(" DEC=%d\n", p->a);
+      printf(" POST=%d", (p++)->a);
+      printf(" NOW=%d", p->a);
+      printf(" PREV=%d\n", (++p)->b);
+      q = p--;
+      printf(" Q=%d P=%d\n", q->b, p->b);
+    }
+    // Assigned in a loop with a call in it, read after the loop head.
+    { register rec *p = &arr[4];
+      s = 0;
+      for (i = 0; i < 3; i++) {
+          s = s + p->b;
+          touch();
+          p = &arr[i];
+      }
+      printf(" LOOP=%d LAST=%d\n", s, p->a);
+    }
+    // The assignment's value, and an assignment in a condition.
+    { register rec *p = &arr[1];
+      q = (p = &x);
+      printf(" VAL=%d %d\n", q->a, p->a);
+      if ((p = NULL))
+          printf(" WRONG\n");
+      else
+          printf(" NULL\n");
+    }
+    // More pointers than registers: the last ones live in frame slots.
+    { register rec *p0 = &arr[0];
+      register rec *p1 = &arr[1];
+      register rec *p2 = &arr[2];
+      register rec *p3 = &arr[3];
+      register rec *p4 = &arr[4];
+      p3 = &arr[0];
+      p4--;
+      ++p4;
+      p4--;
+      while (p3 != p4) { p3->b = p3->b + 100; p3++; touch(); }
+      printf(" SLOTS=%d %d %d %d %d\n", p0->b, p1->b, p2->b, p3->b, p4->b);
+      p4 = &x;
+      printf(" SLOT=%d\n", p4->a);
+    }
+}

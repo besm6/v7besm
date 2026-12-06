@@ -1,0 +1,4 @@
+Error 27: Variable needed before expression 
+    7        pp = &p;
+^^^^^               0
+ IN 9 LINES 1 ERRORS
