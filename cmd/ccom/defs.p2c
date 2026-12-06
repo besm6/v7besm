@@ -379,6 +379,12 @@ typedef struct {
     int target;
 } strLabel;
 //
+/* An open statement's pending code positions, kept by cgstmt.p2c for the
+   parser, which only passes it along. */
+typedef struct {
+    int a, b, c;
+} cgframe;
+//
 /* One label of a switch: the value it matches and the code offset it enters
    at.  The labels of one switch hang off allClauses in value order. */
 typedef struct {
@@ -398,10 +404,10 @@ typedef struct {
     int otherSeen, otherOffset, goodMode;
 } swstate;
 //
+/* A goto label, as the parser checks it; its code offset is cgstmt's. */
 typedef struct {
     int id;
     int line;
-    int offset;
     int defined;
 } numLabel;
 typedef __lsb struct {

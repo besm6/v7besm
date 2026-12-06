@@ -79,50 +79,40 @@ irptr f;
     return false;
 }//
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-static void labCheckAndDefine(int isDef) {
+/* A goto label mentioned, defined when isDef: its slot, or -1 for an error;
+   *isNew when this mention made it. */
+static int labCheckAndDefine(int isDef, int *isNew) {
 int labIdx;
+    *isNew  =  false;
     labIdx  =  numLabTop - 1;
     while ((labIdx >= curRout.labFence) && (numLabs[labIdx].id != curToken.i))
         --labIdx;
     if (labIdx < curRout.labFence) {
             if (numLabTop >= 20) {
                 error(50); /* errSymbolTableOverflow */
-                return;
+                return -1;
             }
             { register numLabel *nlp = &numLabs[numLabTop];
                 nlp->id  =  curToken.i;
-                nlp->offset  =  0;
                 nlp->line  =  lineCnt;
                 nlp->defined  =  false;
             }
             labIdx  =  numLabTop;
             ++numLabTop;
+            *isNew  =  true;
     }
-    { register numLabel *nlp = &numLabs[labIdx];
-        if (isDef) {
+    if (isDef) {
+        { register numLabel *nlp = &numLabs[labIdx];
             if (nlp->defined) {
                 errLine  =  nlp->line;
                 error(17); /* errLblAlreadyDefinedInLine */
-                return;
+                return -1;
             }
             nlp->line  =  lineCnt;
             nlp->defined  =  true;
-            if (nlp->offset == 0) {
-                /* empty */
-            } else if (nlp->offset >= 074000) {
-                curVal.i  =  moduleOffset - 040000;
-                symTab[nlp->offset - 074000]  =
-                    [24,29] | (curVal.i & 077777U);
-            } else
-                fixup(0, nlp->offset);
-            nlp->offset  =  moduleOffset;
-        } else {
-                if (nlp->offset >= 040000)
-                    form1Insn(KUJ + nlp->offset);
-                else
-                    formJump(&nlp->offset);
         }
     }
+    return labIdx;
 }//
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 static void parentExpression() {
@@ -138,79 +128,38 @@ static void parentExpression() {
 void statement();
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-static void setStrLab(int id) {
-strLabel *strLabPtr;
-    strLabPtr = malloc(sizeof(strLabel));
-    padToLeft();
-    disableNorm();
-    { register strLabel *slp = strLabPtr;
-        slp->next  =  strLabList;
-        slp->ident  =  id;
-        slp->target  =  0;
-    }
-    strLabList  =  strLabPtr;
-} /* setStrLab */
-//
-//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-static void setBrCont() {
-    setStrLab(t'break');
-    setStrLab(t'continue');
-}
-//
-//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-static void brContTarget() {
-    /* assigning target for break/continue if used */
-    { register strLabel *slp = strLabList;
-      if (slp->target) {
-          fixup(0, slp->target);
-      } }
-    strLabList  =  strLabList->next; /* removing break/continue */
-}
-//
-//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 static void forStatement() {
-int toLoop, leave;
-eptr loopExpr;
+cgframe f;
+eptr init, cond, step;
     inSymbol();
     checkSymAndRead(LPAREN);
+    init  =  NULL;
     if (SY != SEMICOLON) {
         readNext = false;
         fullExpression();
-        formOperator(DOIT);
+        init  =  curExpr;
     }
+    cgFor(&f, init);
     checkSymAndRead(SEMICOLON);
-    padToLeft();
-    toLoop = moduleOffset;
-    leave = 0;
+    cond  =  NULL;
     if (SY != SEMICOLON) {
         readNext = false;
         fullExpression();
-        curExpr = condVal(curExpr);
-        jumpTarget = 0;
-        formOperator(BRANCH);
-        leave = jumpTarget;
+        cond  =  condVal(curExpr);
     }
+    cgForCond(&f, cond);
     checkSymAndRead(SEMICOLON);
-    loopExpr = NULL;
+    step  =  NULL;
     if (SY != RPAREN) {
         readNext = false;
         fullExpression();
-        loopExpr = curExpr;
+        step  =  curExpr;
     }
     checkSymAndRead(RPAREN);
-    setBrCont();
+    ++loopDepth;
     statement();
-    brContTarget();
-    if (loopExpr) {
-        curExpr = loopExpr;
-        formOperator(DOIT);
-    }
-    formJump(&toLoop);
-    if (leave) {
-        padToLeft();
-        fixup(0, leave);
-    }
-    brContTarget();
+    --loopDepth;
+    cgEndFor(&f, step);
 } /* forStatement */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -321,23 +270,13 @@ int i;
 } /* reportStmtType */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* break, inside a loop or a switch, or continue, inside a loop. */
 static void structBranch(int *jb8888) {
-strLabel *curLab;
-    curLab  =  strLabList;
-    while (curLab) {
-        if (curLab->ident == curIdent) {
-            /* A while's continue knows its address, the loop head; the rest
-               are chains of jumps waiting for theirs, which formJump extends. */
-            if (curLab->target >= 040000)
-                form1Insn(KUJ + curLab->target);
-            else
-                formJump(&curLab->target);
-            return;
-        }
-        curLab  =  curLab->next;
+    if (loopDepth == 0 && (curIdent != t'break' || switchDepth == 0)) {
+        error(errNotDefined);
+        longjmp(jb8888, 1);
     }
-    error(errNotDefined);
-    longjmp(jb8888, 1);
+    cgJumpOut(curIdent);
 } /* structBranch */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -487,21 +426,20 @@ L16220:
 } /* caseStatement */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-static void ifWhileStatement(int *ifWhlTarget) {
-    disableNorm();
+/* An if's or a while's condition and the statement it governs. */
+static void ifWhileStatement(cgframe *f, int isLoop) {
     parentExpression();
     /* Anything a branch can test: a scalar, a pointer, or a packed field of
        either, which is a type of its own and so not intType.  bldCondOp
        admits the same set for the ternary. */
-    if (curExpr->typ.p.pk > kindPtr)
+    if (curExpr->typ.p.pk > kindPtr) {
         error(errBooleanNeeded);
-    else {
-        curExpr  =  condVal(curExpr);
-        jumpTarget  =  0;
-        formOperator(BRANCH);
-        *ifWhlTarget  =  jumpTarget;
-    }
+        cgCond(f, NULL);
+    } else
+        cgCond(f, condVal(curExpr));
+    loopDepth += isLoop;
     statement();
+    loopDepth -= isLoop;
 } /* ifWhileStatement */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -759,10 +697,9 @@ eptr boundary;
 int stmtLocalSize;
 int flag;
 idclass idCls;
-int curOffset;
 int startLine;
-int ifWhlTarget, elseJump;
-eptr whileExpr;
+int labIdx, isNew;
+cgframe f;
 irptr routRec;
 int jb8888[8];
     if (SY == SEMICOLON) {
@@ -846,10 +783,8 @@ int jb8888[8];
            lookup untouched unless the next character is a label colon. */
         while (skipSp());
         if (CH == ':') {
-            liveRegs  =  pinRegs;
-            disableNorm();
-            padToLeft();
-            labCheckAndDefine(true);
+            labIdx  =  labCheckAndDefine(true, &isNew);
+            cgLabel(labIdx, isNew);
             nextCH();
             inSymbol();
         }
@@ -903,48 +838,24 @@ L8888:      skip(skipToSet | statEndSys);
             requiredSymErr(IDENT);
             goto L8888;
         }
-        disableNorm();
-        labCheckAndDefine(false);
+        labIdx  =  labCheckAndDefine(false, &isNew);
+        cgGoto(labIdx, isNew);
         inSymbol();
         break;
     case IFSY:
-        ifWhileStatement(&ifWhlTarget);
+        ifWhileStatement(&f, 0);
         if (SY == ELSESY) {
-            elseJump  =  0;
-            formJump(&elseJump);
-            fixup(0, ifWhlTarget);
-            curOffset  =  arithMode;
-            arithMode  =  1;
+            cgElse(&f);
             inSymbol();
             statement();
-            fixup(0, elseJump);
-            /* curOffset is the mode left by the then arm; arithMode is the
-               mode left by the else arm.  A single static mode cannot
-               describe a join where they differ, so put NTR 7 at the join
-               and make both paths continue in known integer mode.  Seed
-               arithMode with 2 so disableNorm emits it even when the else
-               arm itself already ended in mode 1. */
-            if (curOffset != arithMode) {
-                arithMode  =  2;
-                disableNorm();
-            }
+            cgEndIf(&f, true);
         } else
-            fixup(0, ifWhlTarget);
+            cgEndIf(&f, false);
         break;
     case WHILESY:
-        liveRegs  =  pinRegs;
-        setBrCont();
-        // We know immediately where the continue statement within
-        // a while loop should go.
-        strLabList->target = moduleOffset;
-        curOffset  =  moduleOffset;
-        ifWhileStatement(&ifWhlTarget);
-        disableNorm();
-        form1Insn(KUJ + curOffset);
-        fixup(0, ifWhlTarget);
-        strLabList  =  strLabList->next; /* removing continue */
-        brContTarget();
-        arithMode  =  1;
+        cgWhile(&f);
+        ifWhileStatement(&f, 1);
+        cgEndWhile(&f);
         break;
     case BREAKSY: case CONTSY:
         structBranch(jb8888);
@@ -957,42 +868,36 @@ L8888:      skip(skipToSet | statEndSys);
         checkSymAndRead(SEMICOLON);
         break;
     case DOSY:
-        liveRegs  =  pinRegs;
-        setBrCont();
-        curOffset  =  moduleOffset;
+        cgDo(&f);
         inSymbol();
+        ++loopDepth;
         statement();
-        brContTarget();
+        --loopDepth;
+        cgDoBody();
         if (SY != WHILESY) {
             requiredSymErr(WHILESY);
             stmtName  =  '  DO  ';
             reportStmtType(startLine);
             goto L8888;
         }
-        disableNorm();
         parentExpression();
         /* The same set ifWhileStatement and bldCondOp take: NOTOP only flips
            the polarity of the list BRANCH is about to read, so whatever one
            can branch on the other can too. */
         if (curExpr->typ.p.pk > kindPtr) {
             error(errBooleanNeeded);
-        } else {
-            jumpTarget  =  curOffset;
-            whileExpr  =  condVal(curExpr);
-            curExpr = mkExpr(NOTOP, boolType, whileExpr, NULL);
-            formOperator(BRANCH);
-        }
-        brContTarget();
+            cgDoCond(&f, NULL);
+        } else
+            cgDoCond(&f, mkExpr(NOTOP, boolType, condVal(curExpr), NULL));
         break;
     case FORSY:
-        liveRegs  =  pinRegs;
         forStatement();
         break;
     case SWITCHSY:
          // Switch statements only have "break", no "continue".
-        setStrLab(t'break');
+        cgSwitchBreak();
         caseStatement(startLine);
-        brContTarget();
+        cgEndSwitchBreak();
         break;
     case EXPROP: case LPAREN:
     case INTCONST: case REALCONST: case CHARCONST: case STRINGSY:

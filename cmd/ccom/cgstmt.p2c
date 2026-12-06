@@ -1,0 +1,226 @@
+/*
+ * The statements' code: what the parser calls once it has read a statement's
+ * parts.  Nothing here reads a token, and the parser keeps no code position:
+ * an open statement's pending jumps live in the cgframe it passes, which it
+ * never looks into.  This is the second pass's half of statement(), and the
+ * calls are the records the intermediate representation will carry.
+ */
+/* The break and continue targets of the statements now open, innermost first:
+   a chain of jumps waiting for its address, or, for a while's continue, the
+   loop head itself. */
+strLabel *strLabList;
+/* Each goto label's: 0, a chain of jumps to it, or its offset. */
+static int labOff[20];
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+static void setStrLab(int id) {
+strLabel *strLabPtr;
+    strLabPtr = malloc(sizeof(strLabel));
+    padToLeft();
+    disableNorm();
+    { register strLabel *slp = strLabPtr;
+        slp->next  =  strLabList;
+        slp->ident  =  id;
+        slp->target  =  0;
+    }
+    strLabList  =  strLabPtr;
+} /* setStrLab */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+static void setBrCont() {
+    setStrLab(t'break');
+    setStrLab(t'continue');
+}
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+static void brContTarget() {
+    /* assigning target for break/continue if used */
+    { register strLabel *slp = strLabList;
+      if (slp->target) {
+          fixup(0, slp->target);
+      } }
+    strLabList  =  strLabList->next; /* removing break/continue */
+}
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* The jump of an if's or a while's condition, taken when it is false; none
+   for a condition that was in error. */
+extern void cgCond(register cgframe *f, eptr cond) {
+    disableNorm();
+    f->a  =  0;
+    if (cond) {
+        curExpr  =  cond;
+        jumpTarget  =  0;
+        formOperator(BRANCH);
+        f->a  =  jumpTarget;
+    }
+} /* cgCond */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+extern void cgElse(register cgframe *f) {
+    f->b  =  0;
+    formJump(&f->b);
+    fixup(0, f->a);
+    f->c  =  arithMode;
+    arithMode  =  1;
+} /* cgElse */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+extern void cgEndIf(register cgframe *f, int hadElse) {
+    if (hadElse) {
+        fixup(0, f->b);
+        /* f->c is the mode left by the then arm; arithMode is the mode left
+           by the else arm.  A single static mode cannot describe a join where
+           they differ, so put NTR 7 at the join and make both paths continue
+           in known integer mode.  Seed arithMode with 2 so disableNorm emits
+           it even when the else arm itself already ended in mode 1. */
+        if (f->c != arithMode) {
+            arithMode  =  2;
+            disableNorm();
+        }
+    } else
+        fixup(0, f->a);
+} /* cgEndIf */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* A while: a continue knows where it goes, the loop head. */
+extern void cgWhile(register cgframe *f) {
+    liveRegs  =  pinRegs;
+    setBrCont();
+    strLabList->target  =  moduleOffset;
+    f->c  =  moduleOffset;
+} /* cgWhile */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+extern void cgEndWhile(register cgframe *f) {
+    disableNorm();
+    form1Insn(KUJ + f->c);
+    fixup(0, f->a);
+    strLabList  =  strLabList->next; /* removing continue */
+    brContTarget();
+    arithMode  =  1;
+} /* cgEndWhile */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+extern void cgDo(register cgframe *f) {
+    liveRegs  =  pinRegs;
+    setBrCont();
+    f->c  =  moduleOffset;
+} /* cgDo */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* The body is done: continue comes here. */
+extern void cgDoBody() {
+    brContTarget();
+} /* cgDoBody */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* back: the condition negated, so the branch goes back on true. */
+extern void cgDoCond(register cgframe *f, eptr back) {
+    disableNorm();
+    if (back) {
+        jumpTarget  =  f->c;
+        curExpr  =  back;
+        formOperator(BRANCH);
+    }
+    brContTarget();
+} /* cgDoCond */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+extern void cgFor(register cgframe *f, eptr init) {
+    liveRegs  =  pinRegs;
+    if (init) {
+        curExpr  =  init;
+        formOperator(DOIT);
+    }
+    padToLeft();
+    f->c  =  moduleOffset;
+    f->a  =  0;
+} /* cgFor */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+extern void cgForCond(register cgframe *f, eptr cond) {
+    if (cond) {
+        curExpr  =  cond;
+        jumpTarget  =  0;
+        formOperator(BRANCH);
+        f->a  =  jumpTarget;
+    }
+    setBrCont();
+} /* cgForCond */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+extern void cgEndFor(register cgframe *f, eptr step) {
+    brContTarget();
+    if (step) {
+        curExpr  =  step;
+        formOperator(DOIT);
+    }
+    formJump(&f->c);
+    if (f->a) {
+        padToLeft();
+        fixup(0, f->a);
+    }
+    brContTarget();
+} /* cgEndFor */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* The switch's own break. */
+extern void cgSwitchBreak() {
+    setStrLab(t'break');
+} /* cgSwitchBreak */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+extern void cgEndSwitchBreak() {
+    brContTarget();
+} /* cgEndSwitchBreak */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* break or continue, by its name: the innermost statement that has one. */
+extern void cgJumpOut(int ident) {
+strLabel *curLab;
+    curLab  =  strLabList;
+    while (curLab && curLab->ident != ident)
+        curLab  =  curLab->next;
+    if (curLab) {
+        /* A while's continue knows its address, the loop head; the rest are
+           chains of jumps waiting for theirs, which formJump extends. */
+        if (curLab->target >= 040000)
+            form1Insn(KUJ + curLab->target);
+        else
+            formJump(&curLab->target);
+    }
+} /* cgJumpOut */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* A goto label defined: idx is its slot, or -1 when it was in error. */
+extern void cgLabel(int idx, int isNew) {
+    liveRegs  =  pinRegs;
+    disableNorm();
+    padToLeft();
+    if (idx < 0)
+        return;
+    if (isNew)
+        labOff[idx]  =  0;
+    if (labOff[idx] == 0) {
+        /* empty */
+    } else if (labOff[idx] >= 074000) {
+        curVal.i  =  moduleOffset - 040000;
+        symTab[labOff[idx] - 074000]  =  [24,29] | (curVal.i & 077777U);
+    } else
+        fixup(0, labOff[idx]);
+    labOff[idx]  =  moduleOffset;
+} /* cgLabel */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+extern void cgGoto(int idx, int isNew) {
+    disableNorm();
+    if (idx < 0)
+        return;
+    if (isNew)
+        labOff[idx]  =  0;
+    if (labOff[idx] >= 040000)
+        form1Insn(KUJ + labOff[idx]);
+    else
+        formJump(&labOff[idx]);
+} /* cgGoto */

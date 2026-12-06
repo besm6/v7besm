@@ -1,0 +1,18 @@
+/* What cgstmt.p2c offers the others. */
+extern strLabel *strLabList;
+extern void cgCond(cgframe *f, eptr cond);
+extern void cgElse(cgframe *f);
+extern void cgEndIf(cgframe *f, int hadElse);
+extern void cgWhile(cgframe *f);
+extern void cgEndWhile(cgframe *f);
+extern void cgDo(cgframe *f);
+extern void cgDoBody();
+extern void cgDoCond(cgframe *f, eptr back);
+extern void cgFor(cgframe *f, eptr init);
+extern void cgForCond(cgframe *f, eptr cond);
+extern void cgEndFor(cgframe *f, eptr step);
+extern void cgSwitchBreak();
+extern void cgEndSwitchBreak();
+extern void cgJumpOut(int ident);
+extern void cgLabel(int idx, int isNew);
+extern void cgGoto(int idx, int isNew);

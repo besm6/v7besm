@@ -110,10 +110,11 @@ irptr initVar;
 // Words placed by the initializer statement() has just been run for, which
 // is what sizes an array whose declarator left its extent out.
 int initWords;
-strLabel *strLabList;
 /* Non-zero while a switch body is being parsed, so a label knows it has one
    to bind to.  caseStatement counts it up and down, which nests by itself. */
 int switchDepth;
+/* The loops now open, for continue and break. */
+int loopDepth;
 static int formalWords, ii, jj;
 static int toAlloc;
 // Set by a parameter list around its declarator, and there alone, where
@@ -150,6 +151,7 @@ static void freshState() {
     bodyStatSys  =  statBegSys;
     strLabList  =  NULL;
     switchDepth  =  0;
+    loopDepth  =  0;
 } /* freshState */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%

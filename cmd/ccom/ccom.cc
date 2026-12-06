@@ -932,9 +932,10 @@ struct SwState {
     bool goodMode;
 };
 
+// A goto label, as the parser checks it; its code offset is the cg routines'.
 struct NumLabel : public BESM6Obj {
     Word id;
-    int64_t line, offset;
+    int64_t line;
     bool defined;
 };
 
@@ -1547,6 +1548,11 @@ static int64_t errName;
 static TPtr specType, typedRetType, ceTyp;
 static Word ceVal;
 static SetOfSYs bodyStatSys;
+// An open statement's pending code positions, kept by the cg routines for the
+// parser, which only passes it along.
+struct CgFrame {
+    int64_t a, b, c;
+};
 static StrLabel * strLabList;
 /* The switch being parsed.  A label reaches it from wherever it is
    written. */
@@ -1555,6 +1561,8 @@ static SwState curSwitch{};
    one to bind to.  caseStatement counts it up and down, which nests by
    itself. */
 static int64_t switchDepth;
+// The loops now open, for continue and break.
+static int64_t loopDepth;
 static CaseChainPtr curClause, clause, chain;
 static TPtr itemtype;
 static Word itemvalue;
@@ -1577,6 +1585,7 @@ static void freshState()
     bodyStatSys = statBegSys;
     strLabList = NULL;
     switchDepth = 0;
+    loopDepth = 0;
 } /* freshState */
 
 const char *progname;
@@ -7196,52 +7205,39 @@ void parseDecls(int64_t declKind)
     } /* case */
 } /* parseDecls */
 
-void labCheckAndDefine(bool isDef)
+/* A goto label mentioned, defined when isDef: its slot, or -1 for an error;
+   isNew when this mention made it. */
+static int64_t labCheckAndDefine(bool isDef, bool &isNew)
 {
     int64_t labIdx;
     int64_t &labFence = curRout.labFence;
 
+    isNew = false;
     labIdx = numLabTop - 1;
     while (labIdx >= labFence and numLabs[labIdx].id != curToken)
         labIdx = labIdx - 1;
     if (labIdx < labFence) {
         if (numLabTop >= 20) {
             error(50); /* errSymbolTableOverflow */
-            return;
+            return -1;
         }
         numLabs[numLabTop].id = curToken;
-        numLabs[numLabTop].offset = 0;
         numLabs[numLabTop].line = lineCnt;
         numLabs[numLabTop].defined = false;
         labIdx = numLabTop;
         numLabTop = numLabTop + 1;
+        isNew = true;
     }
     if (isDef) {
         if (numLabs[labIdx].defined) {
             errLine = numLabs[labIdx].line;
             error(17); /* errLblAlreadyDefinedInLine */
-            return;
+            return -1;
         }
         numLabs[labIdx].line = lineCnt;
         numLabs[labIdx].defined = true;
-        if (numLabs[labIdx].offset == 0) {
-            /* empty */
-        } else if (numLabs[labIdx].offset >= 074000) {
-            // symTab[offset-074000] := [24,29] + curVal.ii * O77777
-            curVal.ii = moduleOffset - 040000;
-            symTab[numLabs[labIdx].offset - 074000] =
-                041000000 + (curVal.ii & 077777);
-        } else {
-            fixup(0, numLabs[labIdx].offset);
-        }
-        numLabs[labIdx].offset = moduleOffset;
-    } else {
-        if (numLabs[labIdx].offset >= 040000) {
-            form1Insn(InsnTemp[UJ] + numLabs[labIdx].offset);
-        } else {
-            formJump(numLabs[labIdx].offset);
-        }
     }
+    return labIdx;
 } /* labCheckAndDefine */
 
 void Statement();
@@ -8371,7 +8367,13 @@ void fullExpression()
     parsePrc(precComma);
 } /* fullExpression */
 
-void setStrLab()
+// ---- The statements' code (cgstmt.p2c) ------------------------------------
+// What the parser calls once it has read a statement's parts.  Nothing here
+// reads a token, and the parser keeps no code position: an open statement's
+// pending jumps live in the CgFrame it passes, which it never looks into.
+
+// The break and continue targets of the statements now open, innermost first.
+static void setStrLab(int64_t id)
 {
     StrLabel * strLabPtr;
 
@@ -8379,73 +8381,241 @@ void setStrLab()
     padToLeft();
     disableNorm();
     strLabPtr->next = strLabList;
-    strLabPtr->ident.ii = curIdent;
+    strLabPtr->ident.ii = id;
     strLabPtr->target = 0;
     strLabList = strLabPtr;
 } /* setStrLab */
 
-void setBrCont()
+static void setBrCont()
 {
-    curIdent = toText("break");
-    setStrLab();
-    curIdent = toText("continue");
-    setStrLab();
+    setStrLab(toText("break"));
+    setStrLab(toText("continue"));
 } /* setBrCont */
 
-void brContTarget()
+static void brContTarget()
 {
-
     /* assigning target for break/continue if used */
     if (strLabList->target)
         fixup(0, strLabList->target);
     strLabList = strLabList->next; /* removing break/continue */
 } /* brContTarget */
 
+/* The jump of an if's or a while's condition, taken when it is false; none
+   for a condition that was in error. */
+void cgCond(CgFrame &f, ExprPtr cond)
+{
+    disableNorm();
+    f.a = 0;
+    if (cond) {
+        curExpr = cond;
+        jumpTarget = 0;
+        (void) formOperator(BRANCH);
+        f.a = jumpTarget;
+    }
+} /* cgCond */
+
+void cgElse(CgFrame &f)
+{
+    f.b = 0;
+    formJump(f.b);
+    fixup(0, f.a);
+    f.c = arithMode;
+    arithMode = 1;
+} /* cgElse */
+
+void cgEndIf(CgFrame &f, bool hadElse)
+{
+    if (hadElse) {
+        fixup(0, f.b);
+        // f.c is the mode the then arm left, arithMode the else arm's; where
+        // they differ, NTR 7 at the join (arithMode seeded with 2 so that
+        // disableNorm emits it).
+        if (f.c != arithMode) {
+            arithMode = 2;
+            disableNorm();
+        }
+    } else
+        fixup(0, f.a);
+} /* cgEndIf */
+
+/* A while: a continue knows where it goes, the loop head. */
+void cgWhile(CgFrame &f)
+{
+    liveRegs = pinRegs;
+    setBrCont();
+    strLabList->target = moduleOffset;
+    f.c = moduleOffset;
+} /* cgWhile */
+
+void cgEndWhile(CgFrame &f)
+{
+    disableNorm();
+    form1Insn(InsnTemp[UJ] + f.c);
+    fixup(0, f.a);
+    strLabList = strLabList->next; /* removing continue */
+    brContTarget(); /* removing break */
+    arithMode = 1;
+} /* cgEndWhile */
+
+void cgDo(CgFrame &f)
+{
+    liveRegs = pinRegs;
+    setBrCont();
+    f.c = moduleOffset;
+} /* cgDo */
+
+/* The body is done: continue comes here. */
+void cgDoBody()
+{
+    brContTarget();
+} /* cgDoBody */
+
+/* back: the condition negated, so the branch goes back on true. */
+void cgDoCond(CgFrame &f, ExprPtr back)
+{
+    disableNorm();
+    if (back) {
+        jumpTarget = f.c;
+        curExpr = back;
+        (void) formOperator(BRANCH);
+    }
+    brContTarget(); /* removing break */
+} /* cgDoCond */
+
+void cgFor(CgFrame &f, ExprPtr init)
+{
+    liveRegs = pinRegs;
+    if (init) {
+        curExpr = init;
+        (void) formOperator(DOIT);
+    }
+    padToLeft();
+    f.c = moduleOffset;
+    f.a = 0;
+} /* cgFor */
+
+void cgForCond(CgFrame &f, ExprPtr cond)
+{
+    if (cond) {
+        curExpr = cond;
+        jumpTarget = 0;
+        (void) formOperator(BRANCH);
+        f.a = jumpTarget;
+    }
+    setBrCont();
+} /* cgForCond */
+
+void cgEndFor(CgFrame &f, ExprPtr step)
+{
+    brContTarget(); /* removing continue */
+    if (step) {
+        curExpr = step;
+        (void) formOperator(DOIT);
+    }
+    formJump(f.c);
+    if (f.a) {
+        padToLeft();
+        fixup(0, f.a);
+    }
+    brContTarget(); /* removing break */
+} /* cgEndFor */
+
+/* The switch's own break. */
+void cgSwitchBreak()
+{
+    setStrLab(toText("break"));
+} /* cgSwitchBreak */
+
+void cgEndSwitchBreak()
+{
+    brContTarget();
+} /* cgEndSwitchBreak */
+
+/* break or continue, by its name: the innermost statement that has one. */
+void cgJumpOut(int64_t ident)
+{
+    StrLabel * curLab = strLabList;
+    while (curLab and curLab->ident.ii != ident)
+        curLab = curLab->next;
+    if (curLab) {
+        /* A while's continue knows its address, the loop head; the rest are
+           chains of jumps waiting for theirs, which formJump extends. */
+        if (curLab->target >= 040000)
+            form1Insn(InsnTemp[UJ] + curLab->target);
+        else
+            formJump(curLab->target);
+    }
+} /* cgJumpOut */
+
+// Each goto label's: 0, a chain of jumps to it, or its offset.
+static int64_t labOff[20];
+
+/* A goto label defined: idx is its slot, or -1 when it was in error. */
+void cgLabel(int64_t idx, bool isNew)
+{
+    liveRegs = pinRegs;
+    disableNorm();
+    padToLeft();
+    if (idx < 0)
+        return;
+    if (isNew)
+        labOff[idx] = 0;
+    if (labOff[idx] == 0) {
+        /* empty */
+    } else if (labOff[idx] >= 074000) {
+        curVal.ii = moduleOffset - 040000;
+        symTab[labOff[idx] - 074000] = 041000000 + (curVal.ii & 077777);
+    } else {
+        fixup(0, labOff[idx]);
+    }
+    labOff[idx] = moduleOffset;
+} /* cgLabel */
+
+void cgGoto(int64_t idx, bool isNew)
+{
+    disableNorm();
+    if (idx < 0)
+        return;
+    if (isNew)
+        labOff[idx] = 0;
+    if (labOff[idx] >= 040000)
+        form1Insn(InsnTemp[UJ] + labOff[idx]);
+    else
+        formJump(labOff[idx]);
+} /* cgGoto */
+// ----------------------------------------------------------------------------
+
 void forStatement()
 {
-    int64_t toLoop, leave;
-    ExprPtr loopExpr;
+    CgFrame f;
+    ExprPtr init = NULL, cond = NULL, step = NULL;
 
     inSymbol();
     checkSymAndRead(LPAREN);
     if (SY != SEMICOLON) {
         readNext = false;
         fullExpression();
-        (void) formOperator(DOIT);
+        init = curExpr;
     }
+    cgFor(f, init);
     checkSymAndRead(SEMICOLON);
-    padToLeft();
-    toLoop = moduleOffset;
-    leave = 0;
     if (SY != SEMICOLON) {
         readNext = false;
         fullExpression();
-        curExpr = condVal(curExpr);
-        jumpTarget = 0;
-        (void) formOperator(BRANCH);
-        leave = jumpTarget;
+        cond = condVal(curExpr);
     }
+    cgForCond(f, cond);
     checkSymAndRead(SEMICOLON);
-    loopExpr = NULL;
     if (SY != RPAREN) {
         readNext = false;
         fullExpression();
-        loopExpr = curExpr;
+        step = curExpr;
     }
     checkSymAndRead(RPAREN);
-    setBrCont();
+    ++loopDepth;
     Statement();
-    brContTarget(); /* removing continue */
-    if (loopExpr) {
-        curExpr = loopExpr;
-        (void) formOperator(DOIT);
-    }
-    formJump(toLoop);
-    if (leave) {
-        padToLeft();
-        fixup(0, leave);
-    }
-    brContTarget(); /* removing break */
+    --loopDepth;
+    cgEndFor(f, step);
 } /* forStatement */
 
 
@@ -8518,25 +8688,14 @@ static void reportStmtType(int64_t startLine)
     printf(" STATEMENT %s IN %ld LINE\n", stmtName.c_str(), startLine);
 } /* reportStmtType */
 
+/* break, inside a loop or a switch, or continue, inside a loop. */
 void structBranch()
 {
-    StrLabel * curLab;
-
-    curLab = strLabList;
-    while (curLab) {
-        if (curLab->ident.ii == curIdent) {
-            /* A while's continue knows its address, the loop head; the rest
-               are chains of jumps waiting for theirs, which formJump extends. */
-            if (curLab->target >= 040000)
-                form1Insn(InsnTemp[UJ] + curLab->target);
-            else
-                formJump(curLab->target);
-            return;
-        }
-        curLab = curLab->next;
+    if (loopDepth == 0 and (curIdent != toText("break") or switchDepth == 0)) {
+        error(errNotDefined);
+        throw 8888;
     }
-    error(errNotDefined);
-    throw 8888;
+    cgJumpOut(curIdent);
 } /* structBranch */
 
 static void caseStatement(int64_t startLine)
@@ -8685,22 +8844,21 @@ L16220:
     curSwitch = savSwitch;
 } /* caseStatement */
 
-static void ifWhileStatement(int64_t *ifWhlTarget)
+/* An if's or a while's condition and the statement it governs. */
+static void ifWhileStatement(CgFrame &f, int64_t isLoop)
 {
-    disableNorm();
     parentExpression();
     // Anything a branch can test: a scalar, a pointer, or a packed field of
     // either, which is a type of its own and so not IntegerType.  bldCondOp
     // admits the same set for the ternary.
     if (curExpr->vt.typ.p.pk > (uint64_t)kindPtr) {
         error(errBooleanNeeded);
-    } else {
-        curExpr = condVal(curExpr);
-        jumpTarget = 0;
-        (void) formOperator(BRANCH);
-        *ifWhlTarget = jumpTarget;
-    }
+        cgCond(f, NULL);
+    } else
+        cgCond(f, condVal(curExpr));
+    loopDepth += isLoop;
     Statement();
+    loopDepth -= isLoop;
 } /* ifWhileStatement */
 
 // ---- Declaration-site initializers (C-style) -------------------------------
@@ -9075,10 +9233,10 @@ void Statement()
 {
     ExprPtr boundary;
     IdClass idCls;
-    Word curOffset;
     int64_t startLine;
-    int64_t ifWhlTarget, elseJump;
-    ExprPtr whileExpr;
+    int64_t labIdx;
+    bool isNew;
+    CgFrame f;
     IdentRecPtr routRec;
 
     if (SY == SEMICOLON) {
@@ -9172,10 +9330,8 @@ void Statement()
                    is a label colon. */
                 while (skipSp()) ;
                 if (CH == ':') {
-                    liveRegs = pinRegs;
-                    disableNorm();
-                    padToLeft();
-                    labCheckAndDefine(true);
+                    labIdx = labCheckAndDefine(true, isNew);
+                    cgLabel(labIdx, isNew);
                     nextCH();
                     inSymbol();
                 }
@@ -9276,39 +9432,22 @@ void Statement()
                     requiredSymErr(IDENT);
                     throw 8888;
                 }
-                disableNorm();
-                labCheckAndDefine(false);
+                labIdx = labCheckAndDefine(false, isNew);
+                cgGoto(labIdx, isNew);
                 inSymbol();
             } else if (SY == IFSY) {
-                ifWhileStatement(&ifWhlTarget);
+                ifWhileStatement(f, 0);
                 if (SY == ELSESY) {
-                    elseJump = 0;
-                    formJump(elseJump);
-                    fixup(0, ifWhlTarget);
-                    curOffset.ii = arithMode;
-                    arithMode = 1;
+                    cgElse(f);
                     inSymbol();
                     Statement();
-                    fixup(0, elseJump);
-                    if (curOffset.ii != arithMode) {
-                        arithMode = 2;
-                        disableNorm();
-                    }
-                } else {
-                    fixup(0, ifWhlTarget);
-                }
+                    cgEndIf(f, true);
+                } else
+                    cgEndIf(f, false);
             } else if (SY == WHILESY) {
-                liveRegs = pinRegs;
-                setBrCont();
-                strLabList->target = moduleOffset;
-                curOffset.ii = moduleOffset;
-                ifWhileStatement(&ifWhlTarget);
-                disableNorm();
-                form1Insn(InsnTemp[UJ] + curOffset.ii);
-                fixup(0, ifWhlTarget);
-                strLabList = strLabList->next; /* removing continue */
-                brContTarget(); /* removing break */
-                arithMode = 1;
+                cgWhile(f);
+                ifWhileStatement(f, 1);
+                cgEndWhile(f);
             } else if (SY == BREAKSY or SY == CONTSY) {
                 structBranch();
                 inSymbol();
@@ -9318,40 +9457,34 @@ void Statement()
                 returnOp();
                 checkSymAndRead(SEMICOLON);
             } else if (SY == DOSY) {
-                liveRegs = pinRegs;
-                setBrCont();
-                curOffset.ii = moduleOffset;
+                cgDo(f);
                 inSymbol();
+                ++loopDepth;
                 Statement();
-                brContTarget(); /* removing continue */
+                --loopDepth;
+                cgDoBody();
                 if (SY != WHILESY) {
                     requiredSymErr(WHILESY);
                     stmtName = "  DO  ";
                     reportStmtType(startLine);
                     throw 8888;
                 }
-                disableNorm();
                 parentExpression();
                 // The same set ifWhileStatement and bldCondOp take: NOTOP
                 // only flips the polarity of the list BRANCH is about to
                 // read, so whatever one can branch on the other can too.
                 if (curExpr->vt.typ.p.pk > (uint64_t)kindPtr) {
                     error(errBooleanNeeded);
-                } else {
-                    jumpTarget = curOffset.ii;
-                    whileExpr = condVal(curExpr);
-                    curExpr = mkExpr(NOTOP, BooleanType, whileExpr, NULL);
-                    (void) formOperator(BRANCH);
-                }
-                brContTarget(); /* removing break */
+                    cgDoCond(f, NULL);
+                } else
+                    cgDoCond(f, mkExpr(NOTOP, BooleanType, condVal(curExpr),
+                                       NULL));
             } else if (SY == FORSY) {
-                liveRegs = pinRegs;
                 forStatement();
             } else if (SY == SWITCHSY) {
-                curIdent = toText("break");
-                setStrLab();
+                cgSwitchBreak();
                 caseStatement(startLine);
-                brContTarget(); /* removing break */
+                cgEndSwitchBreak();
             } else if (SY == CASESY or SY == DEFAULTSY) {
                 /* A switch label with no switch around it -- one inside a
                    switch is taken by the loop above, before this dispatch.

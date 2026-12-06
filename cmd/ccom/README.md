@@ -7,7 +7,7 @@ uses this tree's C ABI and links with `libc.a`. Real C is still ahead.
 | File | What it is |
 |---|---|
 | `ccom.cc` | **`b6ccom`**, the host cross-compiler: P2C source in, `b6as` text out |
-| `lex.p2c` `out.p2c` `expr.p2c` `gen.p2c` `parse.p2c` `stmt.p2c` `decl.p2c` `work.p2c` `workmain.p2c` | **`ccom`**, the same compiler in its own language |
+| `lex.p2c` `out.p2c` `expr.p2c` `gen.p2c` `parse.p2c` `stmt.p2c` `cgstmt.p2c` `decl.p2c` `work.p2c` `workmain.p2c` | **`ccom`**, the same compiler in its own language |
 | `defs.p2c`, `*.def` | what those units share, and what each offers the others |
 | `unit.sh`, `native.sh` | put a unit together; build `ccom` with `b6ccom` |
 | `lib/` | `libccom.a`, the support library |
@@ -179,9 +179,10 @@ reaches it off r1; the others pay a `utc`, in some 400 places.
 | `expr` | 1,589 | 4,092 |
 | `gen` | 2,688 | 3,962 |
 | `parse` | 1,080 | 3,528 |
-| `stmt` | 1,300 | 3,920 |
+| `stmt` | 1,225 | 4,063 |
+| `cgstmt` | 225 | 2,049 |
 | `decl` | 1,122 | 3,343 |
-| `work` | 1,776 | 4,394 |
+| `work` | 1,778 | 4,398 |
 
 `gen`, the code generator, left `work` once its two routines nested in `programme`, `genFullExpr` and
 `formOperator`, could stand at file scope. They took the three of `programme`'s locals only they used;
@@ -208,6 +209,19 @@ it, with `constExpr` and `mkStandIn`. Of `work` only `programme` and `parseParam
 the declarator's types and operator stack went with it, and `curDeclarator`, `moreDecls`,
 `noExtentOk` and `inTypeDef`, which `programme` uses most, became shared. That cost 73 words of image
 and gave `work` 268 of arena: its peak is in `programme`'s body, which stays.
+
+**Toward two passes.** One image holds the whole compiler and leaves the arena what is left; the
+plan is a first pass that parses and checks and writes an intermediate representation, and a second
+that generates code from it, each with an image of half the size. The first step keeps one pass and
+draws the line inside it: `cgstmt` is the statements' code, called by the parser once it has read a
+statement's parts, and it reads no token. The parser keeps no code position: an open statement's
+pending jumps live in a `cgframe` it passes along and never looks into, and the jump chains of
+`break` and `continue` and the offsets of goto labels are `cgstmt`'s. The parser keeps what it checks
+(a goto label's name, line and whether it is defined; `loopDepth` and `switchDepth` for `break` and
+`continue`). The calls are what the representation's records will be. The control statements went
+first: `if`, `while`, `do`, `for`, `break`, `continue`, goto and labels; the compiler writes the same
+text for every test and unit (`test/samecc.sh`, `test/outdiff.sh dir revision`). That cost 154 words
+of image.
 
 ## The support library
 
@@ -408,8 +422,8 @@ of image.
 
 ## Does the compiler fit?
 
-`/usr/bin/ccom` is 21,466 words of 28,672, and its arena takes what is left: 6,144 words, of which
-compiling `work` needs 4,394, and that is the tightest thing about it. The two big files use the buffers
+`/usr/bin/ccom` is 21,620 words of 28,672, and its arena takes what is left: 5,952 words, of which
+compiling `work` needs 4,398, and that is the tightest thing about it. The two big files use the buffers
 stdio keeps for stdin and stdout (`lib/iobufs.c`), since nothing is left for malloc; a first version let
 it fail, and made a system call per character. A program of one's own starts with 6,733 of them free.
 Before the port I had estimated 28,297 in all, arena included.
