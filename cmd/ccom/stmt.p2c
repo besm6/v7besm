@@ -284,12 +284,13 @@ int claimed, regOk;
 static void blockStatement() {
 irptr blockDecls, nextDecl, unlinked;
 eptr oldWithList;
-int oldLocalSize, oldFreeRegs, blockRegs;
+int oldLocalSize, oldFreeRegs, oldPinRegs, blockRegs;
     inSymbol();
     blockDecls  =  NULL;
     oldWithList  =  pinList;
     oldLocalSize  =  curRout.localSize;
     oldFreeRegs  =  freeRegs;
+    oldPinRegs  =  pinRegs;
     blockRegs  =  registerDecls(&blockDecls);
     while ((SY != ENDSY) && (CH != '\0')) {
         statement();
@@ -303,6 +304,7 @@ int oldLocalSize, oldFreeRegs, blockRegs;
         pinList  =  oldWithList;
         curRout.localSize  =  oldLocalSize;
         freeRegs  =  oldFreeRegs;
+        pinRegs  =  oldPinRegs;
         /* The registers this block claimed are clobbered as far as our
            callers are concerned: they must reach the routine's flags mask. */
         usedRegs |= blockRegs;
@@ -843,7 +845,7 @@ int jb8888[8];
            lookup untouched unless the next character is a label colon. */
         while (skipSp());
         if (CH == ':') {
-            liveRegs  =  0U;
+            liveRegs  =  pinRegs;
             disableNorm();
             padToLeft();
             labCheckAndDefine(true);
@@ -929,7 +931,7 @@ L8888:      skip(skipToSet | statEndSys);
             fixup(0, ifWhlTarget);
         break;
     case WHILESY:
-        liveRegs  =  0U;
+        liveRegs  =  pinRegs;
         setBrCont();
         // We know immediately where the continue statement within
         // a while loop should go.
@@ -954,7 +956,7 @@ L8888:      skip(skipToSet | statEndSys);
         checkSymAndRead(SEMICOLON);
         break;
     case DOSY:
-        liveRegs  =  0U;
+        liveRegs  =  pinRegs;
         setBrCont();
         curOffset  =  moduleOffset;
         inSymbol();
@@ -982,7 +984,7 @@ L8888:      skip(skipToSet | statEndSys);
         brContTarget();
         break;
     case FORSY:
-        liveRegs  =  0U;
+        liveRegs  =  pinRegs;
         forStatement();
         break;
     case SWITCHSY:

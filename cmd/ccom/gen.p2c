@@ -346,20 +346,6 @@ kind valKind;
         }
     }
 } /* prepStore */
-//
-//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-static int insnCount() {
-int cnt;
-oiptr cur;
-    cnt  =  0;
-    cur  =  insnList->head;
-    while (cur) {
-        cur  =  cur->next;
-        ++cnt;
-    }
-    return cnt;
-} /* insnCount */
-//
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 static void startLVal() {
     prepLoad();
@@ -2026,8 +2012,6 @@ eptr helpExpr;
 int direction;
 int noTarget;
 int spareRegs, pinBit;
-/* How many instructions SETREG's address took. */
-int insnCnt;
 /* BRANCH's own target: it starts as the one the caller left in jumpTarget and
    is handed back through it, so the two are exchanged rather than shared. */
 int ownTarget;
@@ -2044,7 +2028,6 @@ int ownTarget;
         break;
     case SETREG: {
         { register insnltyp *il = insnList;
-            insnCnt  =  insnCount();
             helpExpr = malloc(sizeof(expr));
             helpExpr->expr1  =  pinList;
             pinList  =  helpExpr;
@@ -2058,32 +2041,30 @@ int ownTarget;
             helpExpr->typ.p.psize  =  0;
             switch (il->st) {
             case stWORD:
-                if (insnCnt == 0) {
-                    pinReg  =  14;
-                } else {
-                    spareRegs  =  auxRegs & freeRegs;
-                    if (spareRegs) {
-                        pinReg  =  minel(spareRegs);
-                    } else {
-                        pinReg  =  14;
-                    }
-                    if (insnCnt != 1) {
-                        setAddrTo(pinReg);
-                        addToInsnList(KITA + pinReg);
-                        addInsnAndOffset(curFrameRegTemplate, curRout.localSize);
-                        genOneOp();
-                        helpExpr->typ.p.psize  =  curRout.localSize + 1;
-                        ++curRout.localSize;
-                        if (curRout.sizeCount < curRout.localSize)
-                            curRout.sizeCount  =  curRout.localSize;
-                    } else if (pinReg != 14) {
-                        setAddrTo(pinReg);
-                        genOneOp();
-                    }
-                    pinBit  =  (E48 >> pinReg) & (~[14]);
+                /* A pointer pinned in 2..6 lives there for its block; with
+                   none free it lives in a frame slot, reloaded into M14
+                   before each use.  Either way the initializer is never gone
+                   back to. */
+                spareRegs  =  auxRegs & freeRegs;
+                if (spareRegs) {
+                    pinReg  =  minel(spareRegs);
+                    setAddrTo(pinReg);
+                    genOneOp();
+                    pinBit  =  E48 >> pinReg;
                     usedRegs &= ~pinBit;
                     freeRegs &= ~pinBit;
                     liveRegs |= pinBit;
+                    pinRegs |= pinBit;
+                } else {
+                    pinReg  =  14;
+                    setAddrTo(pinReg);
+                    addToInsnList(KITA + pinReg);
+                    addInsnAndOffset(curFrameRegTemplate, curRout.localSize);
+                    genOneOp();
+                    helpExpr->typ.p.psize  =  curRout.localSize + 1;
+                    ++curRout.localSize;
+                    if (curRout.sizeCount < curRout.localSize)
+                        curRout.sizeCount  =  curRout.localSize;
                 }
                 curVal.i  =  pinReg;
                 helpExpr->typ.p.pad  =  pinReg;

@@ -61,6 +61,8 @@ word curVal;
 int curIdent;
 int usedRegs;
 int liveRegs;
+/* The registers of 2..6 that pin a pointer now: live for the pin's whole block. */
+int pinRegs;
 int freeRegs;
 int auxRegs;
 int frameRegTemplate = 04000000;
@@ -251,6 +253,7 @@ sigptr mainSig;
     pinList  =  NULL;
     arithMode  =  1;
     liveRegs  =  0U;
+    pinRegs  =  0U;
     // [curProcNesting+1..6];
     freeRegs  = (all1 >> 1 >> curProcNesting) & (all1 << 42);
     auxRegs  =  freeRegs & (~(E48 >> minel(freeRegs)));

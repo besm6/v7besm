@@ -59,6 +59,13 @@ there, assigned, selected from or passed on like a local struct; a statement giv
 back when it ends. `s = f()` copies from the temporary rather than passing `&s`. A routine may not
 return an array (error 9).
 
+**A register pointer lives in one place for its whole block**: `register T *p = e;` pins `p` in a
+free register of r2..r6, or, when none is left, in a frame slot that is loaded into M14 before each
+use. r2..r6 are saved by every callee's entry and taken out of the expression registers, so a pin
+stays live across calls, loop heads and labels (`pinRegs`). It used to be a `with` binding: a pin
+was dropped at every loop head and label, and the address was worked out from `e` again at each
+use after it, which would have been wrong once `p` could change. The compiler's image fell 11 words.
+
 ## The text printer
 
 **Text is formatted when a routine is flushed, from finished binary halves.** `baseasm.cc`, which

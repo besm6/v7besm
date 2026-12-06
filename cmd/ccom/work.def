@@ -32,6 +32,7 @@ extern word curVal;
 extern int curIdent;
 extern int usedRegs;
 extern int liveRegs;
+extern int pinRegs;
 extern hashArray symHash;
 extern hashArray fieldHash;
 extern routState curRout;

@@ -1218,6 +1218,8 @@ const int64_t halfWord = 077777777L;
 const int64_t leftAddr = 077777L << 24;
 int64_t curIdent;
 int64_t usedRegs, liveRegs, freeRegs, auxRegs;
+// The registers of 2..6 that pin a pointer now: live for the pin's whole block.
+int64_t pinRegs;
 
 /* M2-M6.  Every C/n entry helper saves all five in the callee's own frame and
    C/E puts them back, so a call hands them over exactly as it found them.  A
@@ -5764,8 +5766,6 @@ void formOperator(OpGen op)
     Word spareRegs, pinBit;
     int64_t & localSize = curRout.localSize;
     int64_t & sizeCount = curRout.sizeCount;
-    /* How many instructions SETREG's address took. */
-    int64_t insnCnt;
     /* BRANCH's own target: it starts as the one the caller left in jumpTarget
        and is handed back through it, so the two are exchanged rather than
        shared. */
@@ -5785,12 +5785,6 @@ void formOperator(OpGen op)
         genOneOp();
         break;
     case SETREG: {
-        if (insnList->head == NULL)
-            insnCnt = 0;
-        else if (insnList->head == insnList->tail)
-            insnCnt = 1;
-        else
-            insnCnt = 2;
         helpExpr = new Expr;
         helpExpr->expr1 = pinList;
         pinList = helpExpr;
@@ -5804,32 +5798,29 @@ void formOperator(OpGen op)
         helpExpr->vt.typ.p.psize = 0;
         switch (insnList->st) {
         case stWORD: {
-            if (insnCnt == 0)  {
-                pinReg = 14;
-            } else {
-                spareRegs.ii = auxRegs & freeRegs;
-                if (spareRegs.ii) {
-                    pinReg = minel(spareRegs.ii);
-                } else {
-                    pinReg = 14;
-                }
-                if (insnCnt != 1) {
-                    (void) setAddrTo(pinReg);
-                    addToInsnList(KITA + pinReg);
-                    addInsnAndOffset(curFrameRegTemplate, localSize);
-                    genOneOp();
-                    helpExpr->vt.typ.p.psize = localSize + 1;
-                    localSize = localSize + 1;
-                    if (sizeCount < localSize)
-                        sizeCount = localSize;
-                } else if (pinReg != 14) {
-                    (void) setAddrTo(pinReg);
-                    genOneOp();
-                }
-                pinBit.ii = Bits(pinReg) & ~ Bits(14);
+            /* A pointer pinned in 2..6 lives there for its block; with none
+               free it lives in a frame slot, reloaded into M14 before each
+               use.  Either way the initializer is never gone back to. */
+            spareRegs.ii = auxRegs & freeRegs;
+            if (spareRegs.ii) {
+                pinReg = minel(spareRegs.ii);
+                (void) setAddrTo(pinReg);
+                genOneOp();
+                pinBit.ii = Bits(pinReg);
                 usedRegs = usedRegs & ~ pinBit.ii;
                 freeRegs = freeRegs & ~ pinBit.ii;
                 liveRegs = liveRegs | pinBit.ii;
+                pinRegs = pinRegs | pinBit.ii;
+            } else {
+                pinReg = 14;
+                (void) setAddrTo(pinReg);
+                addToInsnList(KITA + pinReg);
+                addInsnAndOffset(curFrameRegTemplate, localSize);
+                genOneOp();
+                helpExpr->vt.typ.p.psize = localSize + 1;
+                localSize = localSize + 1;
+                if (sizeCount < localSize)
+                    sizeCount = localSize;
             }
             curVal.ii = pinReg;
             helpExpr->vt.typ.p.pad = pinReg;
@@ -8973,7 +8964,7 @@ void Statement()
                    is a label colon. */
                 while (skipSp()) ;
                 if (CH == ':') {
-                    liveRegs = Bits();
+                    liveRegs = pinRegs;
                     disableNorm();
                     padToLeft();
                     labCheckAndDefine(true);
@@ -9033,7 +9024,8 @@ void Statement()
                 // as a `with`'s do.
                 IdentRecPtr blockDecls = NULL, nextDecl, unlinked;
                 ExprPtr oldWithList = pinList;
-                int64_t oldLocalSize = localSize, oldFreeRegs = freeRegs;
+                int64_t oldLocalSize = localSize, oldFreeRegs = freeRegs,
+                        oldPinRegs = pinRegs;
                 int64_t blockRegs = Bits();
               L_rep:
                 inSymbol();
@@ -9064,6 +9056,7 @@ void Statement()
                     pinList = oldWithList;
                     localSize = oldLocalSize;
                     freeRegs = oldFreeRegs;
+                    pinRegs = oldPinRegs;
                     // The registers this block claimed are clobbered as far
                     // as our callers are concerned: they must reach the
                     // routine's flags mask.
@@ -9097,7 +9090,7 @@ void Statement()
                     fixup(0, ifWhlTarget);
                 }
             } else if (SY == WHILESY) {
-                liveRegs = Bits();
+                liveRegs = pinRegs;
                 setBrCont();
                 strLabList->target = moduleOffset;
                 curOffset.ii = moduleOffset;
@@ -9117,7 +9110,7 @@ void Statement()
                 returnOp();
                 checkSymAndRead(SEMICOLON);
             } else if (SY == DOSY) {
-                liveRegs = Bits();
+                liveRegs = pinRegs;
                 setBrCont();
                 curOffset.ii = moduleOffset;
                 inSymbol();
@@ -9144,7 +9137,7 @@ void Statement()
                 }
                 brContTarget(); /* removing break */
             } else if (SY == FORSY) {
-                liveRegs = Bits();
+                liveRegs = pinRegs;
                 forStatement();
             } else if (SY == SWITCHSY) {
                 curIdent = toText("break");
@@ -9321,6 +9314,7 @@ void defineRoutine(bool bodyBlock = false)
     pinList = NULL;
     arithMode = 1;
     liveRegs = Bits();
+    pinRegs = Bits();
     freeRegs = BitRange(curProcNesting+1, 5);
     auxRegs = freeRegs & ~ Bits(minel(freeRegs));
     tmpWord.ii = freeRegs;
