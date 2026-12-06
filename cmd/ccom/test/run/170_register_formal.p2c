@@ -1,0 +1,83 @@
+//
+// A formal may be a register pointer: it is pinned from where it was passed,
+// once the entry is out, and is then a register pointer like a block's --
+// reached in one instruction, assigned and stepped.
+//
+int printf(char *, ...);
+const void *NULL = (void *)0;
+typedef struct { int a, b, c; } rec;
+typedef struct { int key; tree *left, *right; } tree;
+rec r1, r2, arr[4];
+tree t1, t2, t3, t4;
+int k;
+//
+void clobber() {
+    { register rec *c = &r2;
+      c->a = c->a + 1;
+    }
+    k = k + 1;
+}
+//
+// Reads and writes through it, with a call between.
+void bump(register rec *p, int by) {
+    p->a = p->a + by;
+    clobber();
+    p->b = p->a + p->c;
+}
+//
+// Declared without `register', defined with it: the signature is the same.
+int sum(rec *p, int n);
+int sum(register rec *p, int n) {
+    int s;
+    s = 0;
+    while (n > 0) { s = s + p->a; p++; n--; }
+    return s;
+}
+//
+// Recursion: each call has its own.
+int depth(register tree *t) {
+    int l, r;
+    if (t == NULL)
+        return 0;
+    l = depth(t->left);
+    r = depth(t->right);
+    return 1 + (l > r ? l : r);
+}
+int keys(register tree *t) {
+    if (t == NULL)
+        return 0;
+    return t->key + keys(t->left) + keys(t->right);
+}
+//
+// A variadic routine: its formals are reached through r6.
+int first(register rec *p, int n, ...) {
+    return p->a + n + *((int *)&n + 1);
+}
+//
+// More register formals than registers, and a block's beside them.
+int many(register rec *p0, register rec *p1, register rec *p2,
+         register rec *p3, register rec *p4) {
+    int s;
+    s = p0->a + p1->a + p2->a + p3->a + p4->a;
+    p4 = p0;
+    s = s + p4->a;
+    { register rec *q = &arr[3];
+      s = s + q->a + p3->a;
+    }
+    return s;
+}
+//
+void main(int argc, char **argv) {
+    int i;
+    for (i = 0; i < 4; i++) arr[i].a = i + 1;
+    r1.a = 1; r1.b = 2; r1.c = 3;
+    bump(&r1, 10);
+    printf(" BUMP=%d %d %d R2=%d K=%d\n", r1.a, r1.b, r1.c, r2.a, k);
+    printf(" SUM=%d\n", sum(arr, 4));
+    t1.key = 1; t1.left = &t2; t1.right = &t3;
+    t2.key = 2; t2.left = &t4;
+    t3.key = 3; t4.key = 4;
+    printf(" DEPTH=%d KEYS=%d\n", depth(&t1), keys(&t1));
+    printf(" FIRST=%d\n", first(&arr[2], 5, 100));
+    printf(" MANY=%d\n", many(&arr[0], &arr[1], &arr[2], &arr[3], &r1));
+}

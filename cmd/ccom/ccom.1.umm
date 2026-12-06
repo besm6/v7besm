@@ -25,7 +25,7 @@ called by it. The language is not C:
 | a routine of the library is declared as in C, by a prototype or a header: <stdio.h>, <string.h>, <unistd.h> and <stdarg.h> work; *printf* is not built in
 | a routine defined at file scope is exported unless it is *static*, and one declared there without a body is external unless it is *static*; *_Noreturn* is dropped
 | inside a routine, an *extern* variable is the file's own of that name, or else an external; an *extern* routine may be declared there unless the file declares it too; a block takes no declarations but *register* ones
-| *register* takes only a pointer to a structure, with its initial value, at the head of a block; such a pointer may be assigned and stepped with *++* and *--*, but has no address
+| *register* takes only a pointer to a structure: a formal, or one with its initial value at the head of a block; such a pointer may be assigned and stepped with *++* and *--*, but has no address
 | *double* is *float*, one word
 | *sizeof* counts bytes, as C does, but a one-character literal is a *char* to it
 | *const* is read and dropped wherever C allows it, except at the start of a declaration, where it still declares a named constant, which needs its value

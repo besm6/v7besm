@@ -37,6 +37,7 @@ int lookup2;
 int lookupMode;
 int isDefined;
 irptr sretRec;                  // the wide result pointer of the routine last given formals
+irptr regFormals;               // and its register formals
 int bailOut;
 int errors;
 static irptr uProcPtr;
@@ -129,6 +130,7 @@ declarator curDeclarator;
 static int formalNames[MAXFORMALS];
 static int formalBkts[MAXFORMALS];
 static int formalCnt;
+static int formalRegs;          /* the formals said `register', a bit each */
 int moreDecls;
 // Scratch for the unified TYPESY/LSBSY/STRUCTSY/ENUMSY declaration-
 // dispatch loop in programme's own body: same reasoning as above.
@@ -223,7 +225,25 @@ static void parseDecls(int declKind) {
  /* parseConstDeclValue */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* The register formals pinned, as registerDecls pins a block's pointers but
+   from the formal; returns the registers claimed. */
+static int pinFormals() {
+irptr r;
+int claimed;
+    claimed  =  0U;
+    for (r = curRout.regFormals; r; r = r->list) {
+        curExpr  =  mkExpr(DEREF, ptrBase(r->typ),
+                           mkExpr(GETVAR, r->typ, (eptr)r->value, NULL), NULL);
+        formOperator(SETREG);
+        claimed  =  (claimed | (E48 >> curVal.i)) & auxRegs;
+        r->value  =  (int)pinList;
+    }
+    return claimed;
+} /* pinFormals */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 static void defineRoutine(int bodyBlock) {
+int formalPins;
 int startPos;
 irptr mainRec;
 int tmpWord;
@@ -262,6 +282,7 @@ sigptr mainSig;
     if (curProcNesting != 1)
         parseDecls(2);
     curRout.sizeCount  =  curRout.localSize;
+    formalPins  =  pinFormals();
     if (! bodyBlock && SY != BEGINSY && CH != '\0')
         requiredSymErr(BEGINSY);
     if (bodyBlock) {
@@ -288,6 +309,7 @@ sigptr mainSig;
                 errAndSkip(errBadSymbol, skipToSet);
         } while (! declFlag);
     }
+    usedRegs |= formalPins;
     curRout.procName->flags  =  usedRegs & [0:15] | curRout.procName->flags & ~tmpWord;
     /* An empty body needs no frame: the return goes straight back through
        M13 and no register is disturbed.  A body with anything in it borrows
@@ -500,8 +522,9 @@ irptr programObj;
 static void parseParameters(sigptr matchTo) {
 sigptr newSig, lastSig;
 tptr paramType;
-int noComma, matching, ii, sawEllips;
+int noComma, matching, ii, sawEllips, isReg;
     formalCnt  =  0;
+    formalRegs  =  0U;
     lastSig  =  NULL;
     sawEllips  =  false;
     matching  =  matchTo != NULL;
@@ -541,6 +564,10 @@ int noComma, matching, ii, sawEllips;
             inSymbol();
             break;
         }
+        /* Not a keyword: `int register' names a parameter. */
+        isReg  =  SY == IDENT && curIdent == t'register';
+        if (isReg)
+            inSymbol();
         paramType = parseTypeRef(skipToSet | [IDENT,RPAREN,COMMA]);
         /* Set only here, and only once parseTypeRef is done, so that a
            struct spelled out in the parameter's own type-spec still holds
@@ -557,6 +584,11 @@ int noComma, matching, ii, sawEllips;
            structs by value, and here that is literal. */
         if (curDeclarator.typ.p.pk == kindArray)
             curDeclarator.typ  =  getPtrType(curDeclarator.typ.rep->base);
+        if (isReg && (curDeclarator.typ.p.pk != kindPtr ||
+                      ptrBase(curDeclarator.typ).p.pk != kindStruct)) {
+            error(71); /* errRegPtrNotToStruct */
+            isReg  =  false;
+        }
         if (matching) {
             if (matchTo == NULL)
                 error(errTooManyArguments);
@@ -600,6 +632,8 @@ int noComma, matching, ii, sawEllips;
             }
             formalNames[formalCnt]  =  curDeclarator.name;
             formalBkts[formalCnt]  =  curDeclarator.bucket;
+            if (isReg)
+                formalRegs |= E48 >> formalCnt;
             ++formalCnt;
         }
         noComma  =  (SY != COMMA);
@@ -696,9 +730,10 @@ int noComma, matching, ii, sawEllips;
    that myrollup reclaims them with the body.  Names come from the list just
    read, everything else from the signature, which is the record of record. */
 static void makeFormals() {
-irptr np;
+irptr np, regRec;
 sigptr curSig;
 int ii;
+    regFormals  =  NULL;
     curSig  =  curIdRec->r1.sig;
     ii  =  0;
     while (ii < formalCnt && curSig) {
@@ -721,6 +756,23 @@ int ii;
         /* An unnamed parameter takes its argument slot like any other.  It
            never enters the symbol table, so the body has no way to name
            it. */
+        /* A register formal's name is a register pointer, pinned from the
+           formal once the entry is out (pinFormals); until then its value is
+           the formal. */
+        if (formalNames[ii] && has(formalRegs, ii)) {
+            regRec = malloc(offsetof(identrec, szIdent));
+            { register identrec *ir = regRec;
+                ir->id  =  formalNames[ii];
+                ir->pck.p.offset  =  curFrameRegTemplate;
+                ir->pck.p.cl  =  REGID;
+                ir->pck.p.next  =  NULL;
+                ir->typ  =  np->typ;
+                ir->value  =  (int)np;
+                ir->list  =  regFormals;
+            }
+            regFormals  =  regRec;
+            np  =  regRec;
+        }
         if (formalNames[ii]) {
             np->pck.p.next  =  symHash[formalBkts[ii]];
             symHash[formalBkts[ii]]  =  np;
@@ -768,6 +820,7 @@ routState saved;
     curRout.bodyBlock  =  argBodyBlock;
     curRout.localSize  =  *curRout.retSizePtr;
     curRout.retRec  =  sretRec;
+    curRout.regFormals  =  regFormals;
     freshState();
     if (curProcNesting == 1 && curRout.localSize == 0) {
         mainProgram();          // reads the first token itself

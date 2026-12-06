@@ -1,0 +1,4 @@
+Error 71: Register pointer is not a pointer to a struct 
+    2  int f(register int *p) {
+^^^^^                       0
+ IN 4 LINES 1 ERRORS

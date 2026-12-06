@@ -1,0 +1,4 @@
+// A register formal, as a register declaration, is a pointer to a structure.
+int f(register int *p) {
+    return *p;
+}

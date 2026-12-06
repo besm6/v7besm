@@ -1236,6 +1236,8 @@ Entries entryPtTable;
 int64_t indexreg[16];
 // The pointer to the wide result of the routine whose formals were made last.
 IdentRecPtr sretRec;
+// The register formals of the routine last given formals, for programme.
+IdentRecPtr regFormals;
 // In a formal's value: a variadic routine's, addressed through r6.
 const int64_t VARFORMAL = 01000000;
 int64_t InsnTemp[48];
@@ -1531,6 +1533,7 @@ struct RoutState {
     IdentRecPtr procName;
     bool bodyBlock;
     IdentRecPtr retRec;         // where a wide result goes, or NULL
+    IdentRecPtr regFormals;     // register formals, chained through list()
     IdentRecPtr preDefHead, typelist, scopeBound;
     int64_t labFence;
 };
@@ -9349,8 +9352,25 @@ void outputObjFile()
 }
 
 
+// The register formals pinned, as registerDecls pins a block's pointers but
+// from the formal; returns the registers claimed.
+static int64_t pinFormals()
+{
+    int64_t claimed = Bits();
+    for (IdentRecPtr r = curRout.regFormals; r; r = r->list()) {
+        IdentRecPtr formal = reinterpret_cast<IdentRecPtr>(r->value());
+        curExpr = mkExpr(DEREF, ptrBase(r->typ),
+                         mkExpr(GETVAR, r->typ, (ExprPtr)formal, NULL), NULL);
+        (void) formOperator(SETREG);
+        claimed = (claimed | Bits(curVal.ii)) & auxRegs;
+        r->value() = reinterpret_cast<int64_t>(pinList);
+    }
+    return claimed;
+} /* pinFormals */
+
 void defineRoutine(bool bodyBlock = false)
 {
+    int64_t formalPins;
     Word startPos;
     IdentRecPtr mainRec = NULL;   /* only read when hasMain says it was found */
     Word tmpWord;
@@ -9397,6 +9417,7 @@ void defineRoutine(bool bodyBlock = false)
     if (curProcNesting != 1)
         parseDecls(2);
     sizeCount = localSize;
+    formalPins = pinFormals();
     if (not bodyBlock and SY != BEGINSY and CH)
         requiredSymErr(BEGINSY);
     if (bodyBlock) {
@@ -9423,6 +9444,7 @@ void defineRoutine(bool bodyBlock = false)
                 errAndSkip(errBadSymbol, skipToSet);
         } while (not done);
     }
+    usedRegs = usedRegs | formalPins;
     procName->flags() = (usedRegs & BitRange(0,15)) | (procName->flags() & ~ tmpWord.ii);
     /* An empty body needs no frame: the return goes straight back through
        M13 and no register is disturbed.  A body with anything in it borrows
@@ -9645,6 +9667,7 @@ void initScalars()
 // body therefore builds no identrecs at all.
 struct FormalName {
     int64_t name, bucket;
+    bool reg;                   // said `register'
 };
 FormalName formalNames[MAXFORMALS];
 int64_t formalCnt;
@@ -9698,6 +9721,10 @@ void parseParameters(SigPtr matchTo)
             inSymbol();
             break;
         }
+        // Not a keyword: `int register' names a parameter.
+        bool isReg = SY == IDENT and curIdent == toText("register");
+        if (isReg)
+            inSymbol();
         TPtr paramType{};
         paramType = parseTypeRef(skipToSet | Bits(IDENT, RPAREN, COMMA));
         // Set only here, and only once parseTypeRef is done, so that a
@@ -9715,6 +9742,11 @@ void parseParameters(SigPtr matchTo)
            structs by value, and here that is literal. */
         if (d.type.p.pk == kindArray)
             d.type = getPtrType(d.type.rep()->base);
+        if (isReg and (d.type.p.pk != kindPtr or
+                       ptrBase(d.type).p.pk != kindStruct)) {
+            error(71); /* errRegPtrNotToStruct */
+            isReg = false;
+        }
         if (matching) {
             if (matchTo == NULL)
                 error(errTooManyArguments);
@@ -9756,6 +9788,7 @@ void parseParameters(SigPtr matchTo)
             }
             formalNames[formalCnt].name = d.name;
             formalNames[formalCnt].bucket = d.bucket;
+            formalNames[formalCnt].reg = isReg;
             formalCnt = formalCnt + 1;
         }
         noComma = (SY != COMMA);
@@ -9850,10 +9883,11 @@ void parseParameters(SigPtr matchTo)
 // read, everything else from the signature, which is the record of record.
 void makeFormals()
 {
-    IdentRecPtr np;
+    IdentRecPtr np, regRec;
     SigPtr curSig;
     int64_t ii;
 
+    regFormals = NULL;
     curSig = curIdRec->sig();
     for (ii = 0; ii < formalCnt and curSig != NULL; ++ii) {
         np = besm6_alloc_record<IdentRec>(offsetof(IdentRec, szIdent));
@@ -9870,6 +9904,20 @@ void makeFormals()
         // never enters the symbol table, so the body has no way to name it.
         // besm6_alloc_record zero-fills and nidx == 0 reads back as NULL, so
         // the link stays unset.
+        /* A register formal's name is a register pointer, pinned from the
+           formal once the entry is out (pinFormals); until then its value is
+           the formal. */
+        if (np->id and formalNames[ii].reg) {
+            regRec = besm6_alloc_record<IdentRec>(offsetof(IdentRec, szIdent));
+            regRec->id = np->id;
+            regRec->pck.offset = curFrameRegTemplate;
+            regRec->pck.cl = REGID;
+            regRec->typ = np->typ;
+            regRec->value() = reinterpret_cast<int64_t>(np);
+            regRec->list() = regFormals;
+            regFormals = regRec;
+            np = regRec;
+        }
         if (np->id) {
             np->pck.nidx = ord(symHash[formalNames[ii].bucket]);
             symHash[formalNames[ii].bucket] = np;
@@ -9912,6 +9960,7 @@ void programme(int64_t & argRetSizePtr, IdentRecPtr const argProcName,
     curRout.bodyBlock = argBodyBlock;
     curRout.localSize = *curRout.retSizePtr;
     curRout.retRec = sretRec;
+    curRout.regFormals = regFormals;
     freshState();
     if (curProcNesting == 1 and curRout.localSize == 0) {
         initScalars();          // reads the first token itself

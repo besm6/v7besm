@@ -323,6 +323,7 @@ typedef struct {
     irptr procName;
     int bodyBlock;
     irptr retRec, preDefHead, typelist, scopeBound;
+    irptr regFormals;           // register formals, chained through list
     int labFence;
 } routState;
 //
