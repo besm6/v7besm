@@ -1,0 +1,36 @@
+//
+// A bare register pointer is a value: compared, tested, its register read with
+// one ita, or its frame slot with one load.
+//
+int printf(char *, ...);
+const void *NULL = (void *)0;
+typedef struct { int a; } rec;
+rec arr[4];
+rec *q;
+void f(register rec *p) {
+    if (p == q) printf(" EQ");
+    if (p != NULL) printf(" NN");
+    if (p) printf(" T");
+    if (!p) printf(" F");
+    if (p < q) printf(" LT");
+    if (p >= &arr[2]) printf(" GE");
+    printf("\n");
+}
+void g() {
+    { register rec *p0 = &arr[0];
+      register rec *p1 = &arr[1];
+      register rec *p2 = &arr[2];
+      register rec *p3 = &arr[3];
+      q = &arr[3];
+      if (p3 == q) printf(" SLOTEQ");
+      if (p3 != NULL) printf(" SLOTNN");
+      if (p0 < p3) printf(" SLOTLT");
+      while (p0 != p3) p0++;
+      printf(" %d\n", p0 == p3);
+    }
+}
+void main(int argc, char **argv) {
+    q = &arr[1];
+    f(&arr[1]); f(&arr[0]); f(&arr[3]); f(NULL);
+    g();
+}

@@ -5666,6 +5666,28 @@ L10122:
             insnList->shift = 0;
             addToInsnList(allocGlobalObject(exprToGen->id2) + (KVTM+I14));
             addToInsnList(KITA+14);
+        } else if (curOP == ADDROF and exprToGen->expr1->op == NOOP and
+                   (exprToGen->expr1->vt.typ.p.psize or
+                    exprToGen->expr1->vt.typ.p.pad <= 6)) {
+            /* A bare register pointer: the register itself, or the frame
+               slot it lives in, read as the variable it is. */
+            if (exprToGen->expr1->vt.typ.p.psize) {
+                genFullExpr(exprToGen->expr1->expr2->expr1);
+            } else {
+                insnList = new InsnList;
+                insnList->tail = NULL;
+                insnList->head = NULL;
+                insnList->regsused = Bits(0L);
+                insnList->ilm = ilRVAL;
+                insnList->st = stWORD;
+                insnList->addrmd = 18;
+                insnList->payload.ii = 0;
+                insnList->disp = 0;
+                insnList->width = 0;
+                insnList->shift = 0;
+                addToInsnList(KITA + exprToGen->expr1->vt.typ.p.pad);
+            }
+            insnList->typ = exprToGen->vt.typ;
         } else if (curOP == ADDROF) {
             /* An lvalue's address as a value: setAddrTo lands the address in
                the tag register and ITA turns it into an integer word, as just

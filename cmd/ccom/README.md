@@ -69,7 +69,9 @@ use after it, which would have been wrong once `p` could change. The compiler's 
 is the address of its pin, which nothing else makes, so `=`, `++` and `--` know it for a target.
 In a register, `p = e` loads `e` and `ati`s it, and `p++;` is one `utm`, followed by an `ita` when
 its value is wanted; in a slot, `p` is an ordinary variable (`regPtrLval`). `p += n` and `&p` are
-error 27. **A formal may be one too**, `f(register T *p)` (`test/run/170_register_formal.p2c`): it
+error 27. A bare `p` read as a value -- compared, tested, passed -- is `ita r`, or one load from its
+slot (`test/run/171_register_compare.p2c`); it was taken as the address of the record by the general
+path, through M14, three instructions in a register and five in a slot. **A formal may be one too**, `f(register T *p)` (`test/run/170_register_formal.p2c`): it
 stays where it was passed, and its name is a register pointer pinned from it right after the entry
 (`pinFormals`), which costs a `wtc` and a `vtm`. `makeFormals` hashes the pointer's record in the
 formal's place, its value the formal until it is pinned, and chains them for `programme` as it does
