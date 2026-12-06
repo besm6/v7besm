@@ -1579,7 +1579,6 @@ static int64_t formalWords, jj;
 static int64_t nextInsn;
 static bool rhsMode;
 static InsnList * saved;
-static int64_t toAlloc;
 
 /* The state a routine's declarations begin with, and still hold when one of
    them is a routine of its own: what that one's programme changed is put back
@@ -1828,6 +1827,12 @@ bool isRegPtr(ExprPtr e)
 {
     return e->op == ADDROF and e->expr1->op == NOOP;
 } /* isRegPtr */
+
+/* A register pointer's name, as the parser leaves it in a tree. */
+bool isRegName(ExprPtr e)
+{
+    return e->op == GETVAR and e->id1->pck.cl == REGID;
+} /* isRegName */
 
 /* A register pointer as the target of `=', `++' or `--': the register, or
    the frame slot it lives in when it got none, an ordinary variable. */
@@ -3267,7 +3272,8 @@ bool isIntTyp(TPtr t)
 
 // The code generator's side, which the parser calls (see cgstmt.p2c).
 int64_t cgString();
-void cgCallSeen(int64_t flags);
+void cgCallSeen(IdentRecPtr routine);
+void cgExtern(IdentRecPtr var);
 
 void parseLiteral(TPtr & litType, Word & litValue,
     bool allowSign)
@@ -3501,7 +3507,10 @@ TPtr mkRoutineTyp(TPtr result, SigPtr params, int64_t flags)
 // declaration, so there is nothing to rebuild.
 TPtr makeRoutineType(IdentRecPtr routine)
 {
-    return mkRoutineTyp(routine->typ, routine->sig(), routine->flags());
+    // The flags the code generator keeps in the routine's record stay there:
+    // a call through a pointer takes every register as clobbered.
+    return mkRoutineTyp(routine->typ, routine->sig(),
+                        routine->flags() & ~(BitRange(0,15) | Bits(25)));
 }
 
 /* The signature node '...' contributes: the argument slot the caller leaves
@@ -7287,11 +7296,12 @@ L13462:
         baseTyp = typKind == kindPtr ? ptrBase(opTyp) : opTyp;
         if (typKind == kindPtr and
             baseTyp.p.pk == kindStruct) {
-            // Through a register pointer the record is already pinned: stand
-            // its `with` entry in for the deref, and the field access costs
-            // the one instruction it costs under `with`.
-            if (curExpr->op == GETVAR and curExpr->id1->pck.cl == REGID)
-                curExpr = reinterpret_cast<ExprPtr>(curExpr->id1->value());
+            // Through a register pointer the record is already pinned: its
+            // name, typed as the record, stands for it, and the code generator
+            // makes it the pin's `with` entry, so the field access costs the
+            // one instruction it costs under `with`.
+            if (isRegName(curExpr))
+                curExpr = mkExpr(GETVAR, baseTyp, (ExprPtr)curExpr->id1, NULL);
             else {
                 postNode->vt.typ = baseTyp;
                 postNode->op = DEREF;
@@ -7326,10 +7336,6 @@ L55:        lookupMode = lookField;
     } else if (SY == LBRACK) {
         stmtName = "  [   ";
         postNode = curExpr;
-        // A register pointer indexed stands for its value, as parseLval has it.
-        if (postNode->op == GETVAR and postNode->id1->pck.cl == REGID)
-            postNode = mkRef(reinterpret_cast<ExprPtr>(postNode->id1->value()),
-                             postNode->vt.typ);
         expression();
         opTyp = postNode->vt.typ;
         idxStep = eltStep(opTyp);
@@ -7371,13 +7377,9 @@ void parseLval()
                      (ExprPtr)hashTravPtr, NULL);
     inSymbol();
     parsePostfix();
-    // A register pointer that no '->' consumed stands for its own value, the
-    // address of the record pinned in the register.  `=', `++' and `--'
-    // take it as their target (regPtrLval); nothing else does.
-    if (curExpr->op == GETVAR and curExpr->id1->pck.cl == REGID) {
-        curExpr = mkRef(reinterpret_cast<ExprPtr>(curExpr->id1->value()),
-                        curExpr->vt.typ);
-    }
+    // A register pointer that no '->' consumed stays its name, which the code
+    // generator turns into the pointer's value.  `=', `++' and `--' take it
+    // as their target; nothing else does.
 } /* parseLval */
 
 void castToReal(ExprPtr & value)
@@ -7438,7 +7440,7 @@ void parseCallArgs(IdentRecPtr subroutine, ExprPtr callee)
 
     if (callee == NULL) {
         if (subroutine->typ != voidType)
-            cgCallSeen(subroutine->flags());
+            cgCallSeen(subroutine);
         noArgs = not has(subroutine->flags(), 24);
         isVarArg = has(subroutine->flags(), 23);
     } else {
@@ -8019,8 +8021,7 @@ L14567:             ;
        parsePostfix is a no-op when SY is not a postfix token. */
     parsePostfix();
     if (charClass == INCROP or charClass == DECROP) {
-        curExpr = regPtrLval(curExpr);
-        if (not has(lvalOpSet, curExpr->op) and not isRegPtr(curExpr))
+        if (not has(lvalOpSet, curExpr->op))
             error(27);
         if (not typeCheck(curExpr->vt.typ, IntegerType) and
             eltStep(curExpr->vt.typ) == 0)
@@ -8101,7 +8102,7 @@ void parseUnaryExpression()
         case SETAND: {
             if (curExpr->op == PROCADDR)
                 break;  /* a function designator is already its address */
-            if (not has(lvalOpSet, curExpr->op))
+            if (not has(lvalOpSet, curExpr->op) or isRegName(curExpr))
                 error(27); /* errExpressionWhereVariableExpected */
             if (curExpr->op == GETELT and
                 curExpr->expr1->op == GETVAR and
@@ -8139,8 +8140,7 @@ void parseUnaryExpression()
             }
         } break;
         case INCROP: case DECROP: {
-            curExpr = regPtrLval(curExpr);
-            if (not has(lvalOpSet, curExpr->op) and not isRegPtr(curExpr)) {
+            if (not has(lvalOpSet, curExpr->op)) {
                 error(27);
                 return;
             }
@@ -8245,10 +8245,8 @@ void parsePrc(int64_t minPrec)
                synthesises the equivalent ASSIGNOP for emission. */
             /* An array is never an lvalue: its name in a value context is
                an address, so there is nothing to assign to. */
-            if (oper == ASSIGNOP)
-                leftExpr = regPtrLval(leftExpr);
-            if ((not has(lvalOpSet, leftExpr->op) and
-                 not (oper == ASSIGNOP and isRegPtr(leftExpr))) or
+            if (not has(lvalOpSet, leftExpr->op) or
+                (oper != ASSIGNOP and isRegName(leftExpr)) or
                 leftExpr->vt.typ.p.pk == kindArray)
                 error(27); /* errExpressionWhereVariableExpected */
             parsePrc(precAssign);
@@ -8345,6 +8343,48 @@ void fullExpression()
 // reads a token, and the parser keeps no code position: an open statement's
 // pending jumps live in the CgFrame it passes, which it never looks into.
 
+/* The parser leaves a register pointer's name in a tree: typed as the record,
+   it is the pin's `with' entry; typed as the pointer, its value, the address
+   of that entry, and as the target of `=', `++' or `--' the register or the
+   frame slot it lives in.  Done in place, on the way to the code. */
+static ExprPtr regRes(ExprPtr e)
+{
+    if (e == NULL)
+        return e;
+    switch (e->op) {
+    case GETVAR:
+        if (e->id1->pck.cl == REGID) {
+            ExprPtr ent = reinterpret_cast<ExprPtr>(e->id1->value());
+            if (e->vt.typ.p.pk != kindPtr)
+                return ent;
+            e->op = ADDROF;
+            e->expr1 = ent;
+            e->expr2 = NULL;
+        }
+        return e;
+    case GETENUM: case STKLVAL: case PROCADDR: case NOOP:
+        return e;
+    case GETFIELD: case STANDPROC:
+        e->expr1 = regRes(e->expr1);
+        return e;
+    case ASSIGNOP: case RMWASSIGN:
+        e->expr1 = regPtrLval(regRes(e->expr1));
+        e->expr2 = regRes(e->expr2);
+        return e;
+    case INDCALL: case ALNUM:
+        if (e->op == INDCALL)
+            e->expr2 = regRes(e->expr2);
+        for (ExprPtr a = e->expr1; a; a = a->expr1)
+            a->expr2 = regRes(a->expr2);
+        return e;
+    default:
+        break;
+    }
+    e->expr1 = regRes(e->expr1);
+    e->expr2 = regRes(e->expr2);
+    return e;
+} /* regRes */
+
 // The break and continue targets of the statements now open, innermost first.
 static void setStrLab(int64_t id)
 {
@@ -8380,7 +8420,7 @@ void cgCond(CgFrame &f, ExprPtr cond)
     disableNorm();
     f.a = 0;
     if (cond) {
-        curExpr = cond;
+        curExpr = regRes(cond);
         jumpTarget = 0;
         (void) formOperator(BRANCH);
         f.a = jumpTarget;
@@ -8449,7 +8489,7 @@ void cgDoCond(CgFrame &f, ExprPtr back)
     disableNorm();
     if (back) {
         jumpTarget = f.c;
-        curExpr = back;
+        curExpr = regRes(back);
         (void) formOperator(BRANCH);
     }
     brContTarget(); /* removing break */
@@ -8459,7 +8499,7 @@ void cgFor(CgFrame &f, ExprPtr init)
 {
     liveRegs = pinRegs;
     if (init) {
-        curExpr = init;
+        curExpr = regRes(init);
         (void) formOperator(DOIT);
     }
     padToLeft();
@@ -8470,7 +8510,7 @@ void cgFor(CgFrame &f, ExprPtr init)
 void cgForCond(CgFrame &f, ExprPtr cond)
 {
     if (cond) {
-        curExpr = cond;
+        curExpr = regRes(cond);
         jumpTarget = 0;
         (void) formOperator(BRANCH);
         f.a = jumpTarget;
@@ -8482,7 +8522,7 @@ void cgEndFor(CgFrame &f, ExprPtr step)
 {
     brContTarget(); /* removing continue */
     if (step) {
-        curExpr = step;
+        curExpr = regRes(step);
         (void) formOperator(DOIT);
     }
     formJump(f.c);
@@ -8571,7 +8611,7 @@ void cgSwitch(ExprPtr subject)
     curCgSw = sw;
     sw->otherSeen = false;
     if (subject) {
-        curExpr = subject;
+        curExpr = regRes(subject);
         (void) formOperator(LOAD);
     }
     disableNorm();
@@ -8754,13 +8794,13 @@ void cgBlock(CgFrame &f)
 } /* cgBlock */
 
 /* A register pointer: target is the record it points to, a DEREF of its
-   value.  Returns the pinList entry the pointer's name stands for. */
-ExprPtr cgPin(CgFrame &f, ExprPtr target)
+   value.  name stands for the pinList entry from here on. */
+void cgPin(CgFrame &f, IdentRecPtr name, ExprPtr target)
 {
-    curExpr = target;
+    curExpr = regRes(target);
     (void) formOperator(SETREG);
     f.e = (f.e | Bits(curVal.ii)) & auxRegs;
-    return pinList;
+    name->value() = reinterpret_cast<int64_t>(pinList);
 } /* cgPin */
 
 void cgEndBlock(CgFrame &f, bool pinned)
@@ -8783,11 +8823,11 @@ void formReturn();
 void cgReturn(ExprPtr store, ExprPtr value)
 {
     if (store) {
-        curExpr = store;
+        curExpr = regRes(store);
         (void) formOperator(DOIT);
     }
     if (value) {
-        curExpr = value;
+        curExpr = regRes(value);
         (void) formOperator(LOAD);
     }
     formReturn();
@@ -8808,7 +8848,7 @@ void cgBesmWord(int64_t insn)
 void cgBesmOp(int64_t opcode, ExprPtr e, bool isLval)
 {
     prevOpcode = 0;
-    curExpr = e;
+    curExpr = regRes(e);
     if (isLval)
         (void) formOperator(STORE);
     else
@@ -8943,7 +8983,7 @@ void cgEndRoutine(bool framed)
 /* An expression statement. */
 void cgExpr(ExprPtr e)
 {
-    curExpr = e;
+    curExpr = regRes(e);
     (void) formOperator(DOIT);
 } /* cgExpr */
 
@@ -9057,10 +9097,20 @@ int64_t cgString()
 
 /* A call to a routine with a value, as the parser reads it: the registers
    it clobbers hold nothing any longer. */
-void cgCallSeen(int64_t flags)
+void cgCallSeen(IdentRecPtr routine)
 {
-    liveRegs = liveRegs & ~ (flags & ~ calleeSaved);
+    liveRegs = liveRegs & ~ (routine->flags() & ~ calleeSaved);
 } /* cgCallSeen */
+
+/* A variable of another module or the library: its symbol, a reference and
+   not a common, which would satisfy the linker and keep it from pulling in
+   the definition.  The value, above 074000, is the code generator's; the
+   parser only tells it from an offset in the module's data. */
+void cgExtern(IdentRecPtr var)
+{
+    curVal.ii = var->id;
+    var->value() = allocExtSymbol(extSymMask);
+} /* cgExtern */
 // ----------------------------------------------------------------------------
 
 void forStatement()
@@ -9146,9 +9196,8 @@ void registerDecls(IdentRecPtr & decls, CgFrame &f)
         regIdRec->pck.offset = curFrameRegTemplate;
         regIdRec->pck.cl = REGID;
         regIdRec->typ = d.type;
-        // the pinList entry this name stands for
-        regIdRec->value() = reinterpret_cast<int64_t>(
-            cgPin(f, mkExpr(DEREF, regBase, curExpr, NULL)));
+        // what this name stands for is cgPin's to record
+        cgPin(f, regIdRec, mkExpr(DEREF, regBase, curExpr, NULL));
         // chain of this block's own names, for the unlinking by the caller
         regIdRec->list() = decls;
         decls = regIdRec;
@@ -9534,7 +9583,8 @@ static void standProc(IdentRecPtr routRec)
                    LOAD. */
                 readNext = false;
                 expression();
-                cgBesmOp(besmOpcode, curExpr, has(lvalOpSet, curExpr->op));
+                cgBesmOp(besmOpcode, curExpr,
+                         has(lvalOpSet, curExpr->op) and not isRegName(curExpr));
             } else
                 cgBesmWord(curVal.ii);
         } while (SY == COMMA);
@@ -10777,22 +10827,16 @@ void programme(int64_t & argRetSizePtr, IdentRecPtr const argProcName,
                         curIdRec->value() = workidr->value();
                         curIdRec->typ = workidr->typ;
                     } else {
-                        curVal.ii = d.name;
-                        curIdRec->value() = allocExtSymbol(extSymMask);
+                        cgExtern(curIdRec);
                     }
                 }
                 if (curProcNesting == 1) {
                     curExternFile = externFileList;
-                    // A reference to the library's or another module's
-                    // variable, not a common: a common would satisfy the
-                    // linker and keep it from pulling in the definition.
-                    toAlloc = extSymMask;
                     while (declFlag and curExternFile) {
                         if (curExternFile->id == d.name) {
                             declFlag = false;
                             if (curExternFile->line == 0) {
-                                curVal.ii = curExternFile->offset;
-                                curIdRec->value() = allocExtSymbol(toAlloc);
+                                cgExtern(curIdRec);
                                 curExternFile->line = lineCnt;
                             }
                         } else {
@@ -11034,7 +11078,9 @@ L23301:
         putchar(' ');
         error(18); /* errLabelNotDefined */
     }
-    *curRout.retSizePtr = curRout.sizeCount;
+    // What file scope's data took, which the next call starts from; a
+    // routine's caller has no use for it.
+    *curRout.retSizePtr = curRout.localSize;
     /* 23364 */
 } /* programme */
 

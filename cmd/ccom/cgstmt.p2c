@@ -43,13 +43,53 @@ static void brContTarget() {
 }
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* The parser leaves a register pointer's name in a tree: typed as the record,
+   it is the pin's `with' entry; typed as the pointer, its value, the address
+   of that entry, and as the target of `=', `++' or `--' the register or the
+   frame slot it lives in.  Done in place, on the way to the code. */
+static eptr regRes(register eptr e) {
+eptr a;
+    if (e == NULL)
+        return e;
+    switch (e->op) {
+    case GETVAR:
+        if (e->id1->pck.p.cl == REGID) {
+            if (e->typ.p.pk != kindPtr)
+                return (eptr)e->id1->value;
+            e->op  =  ADDROF;
+            e->expr1  =  (eptr)e->id1->value;
+            e->expr2  =  NULL;
+        }
+        return e;
+    case GETENUM: case STKLVAL: case PROCADDR: case NOOP:
+        return e;
+    case GETFIELD: case STANDPROC:
+        e->expr1  =  regRes(e->expr1);
+        return e;
+    case ASSIGNOP: case RMWASSIGN:
+        e->expr1  =  regPtrLval(regRes(e->expr1));
+        e->expr2  =  regRes(e->expr2);
+        return e;
+    case INDCALL: case ALNUM:
+        if (e->op == INDCALL)
+            e->expr2  =  regRes(e->expr2);
+        for (a = e->expr1; a; a = a->expr1)
+            a->expr2  =  regRes(a->expr2);
+        return e;
+    }
+    e->expr1  =  regRes(e->expr1);
+    e->expr2  =  regRes(e->expr2);
+    return e;
+} /* regRes */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 /* The jump of an if's or a while's condition, taken when it is false; none
    for a condition that was in error. */
 extern void cgCond(register cgframe *f, eptr cond) {
     disableNorm();
     f->a  =  0;
     if (cond) {
-        curExpr  =  cond;
+        curExpr  =  regRes(cond);
         jumpTarget  =  0;
         formOperator(BRANCH);
         f->a  =  jumpTarget;
@@ -120,7 +160,7 @@ extern void cgDoCond(register cgframe *f, eptr back) {
     disableNorm();
     if (back) {
         jumpTarget  =  f->c;
-        curExpr  =  back;
+        curExpr  =  regRes(back);
         formOperator(BRANCH);
     }
     brContTarget();
@@ -130,7 +170,7 @@ extern void cgDoCond(register cgframe *f, eptr back) {
 extern void cgFor(register cgframe *f, eptr init) {
     liveRegs  =  pinRegs;
     if (init) {
-        curExpr  =  init;
+        curExpr  =  regRes(init);
         formOperator(DOIT);
     }
     padToLeft();
@@ -141,7 +181,7 @@ extern void cgFor(register cgframe *f, eptr init) {
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 extern void cgForCond(register cgframe *f, eptr cond) {
     if (cond) {
-        curExpr  =  cond;
+        curExpr  =  regRes(cond);
         jumpTarget  =  0;
         formOperator(BRANCH);
         f->a  =  jumpTarget;
@@ -153,7 +193,7 @@ extern void cgForCond(register cgframe *f, eptr cond) {
 extern void cgEndFor(register cgframe *f, eptr step) {
     brContTarget();
     if (step) {
-        curExpr  =  step;
+        curExpr  =  regRes(step);
         formOperator(DOIT);
     }
     formJump(&f->c);
@@ -240,7 +280,7 @@ int top;
         curCgSw  =  sw;
         sw->otherSeen  =  false;
         if (subject) {
-            curExpr  =  subject;
+            curExpr  =  regRes(subject);
             formOperator(LOAD);
         }
         disableNorm();
@@ -425,12 +465,12 @@ extern void cgBlock(register cgframe *f) {
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 /* A register pointer: target is the record it points to, a DEREF of its
-   value.  Returns the pinList entry the pointer's name stands for. */
-extern eptr cgPin(register cgframe *f, eptr target) {
-    curExpr  =  target;
+   value.  name stands for the pinList entry from here on. */
+extern void cgPin(register cgframe *f, irptr name, eptr target) {
+    curExpr  =  regRes(target);
     formOperator(SETREG);
     f->e  =  (f->e | (E48 >> curVal.i)) & auxRegs;
-    return pinList;
+    name->value  =  (int)pinList;
 } /* cgPin */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -459,11 +499,11 @@ extern void formReturn() {
    value to the accumulator; either may be NULL. */
 extern void cgReturn(eptr store, eptr value) {
     if (store) {
-        curExpr  =  store;
+        curExpr  =  regRes(store);
         formOperator(DOIT);
     }
     if (value) {
-        curExpr  =  value;
+        curExpr  =  regRes(value);
         formOperator(LOAD);
     }
     formReturn();
@@ -484,7 +524,7 @@ extern void cgBesmWord(int insn) {
    its register and address fields kept. */
 extern void cgBesmOp(int opcode, eptr e, int isLval) {
     prevOpcode  =  0;
-    curExpr  =  e;
+    curExpr  =  regRes(e);
     if (isLval)
         formOperator(STORE);
     else
@@ -607,7 +647,7 @@ int k;
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 /* An expression statement. */
 extern void cgExpr(eptr e) {
-    curExpr  =  e;
+    curExpr  =  regRes(e);
     formOperator(DOIT);
 } /* cgExpr */
 //
@@ -710,6 +750,16 @@ extern int cgString() {
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 /* A call to a routine with a value, as the parser reads it: the registers
    it clobbers hold nothing any longer. */
-extern void cgCallSeen(int flags) {
-    liveRegs &= ~(flags & ~calleeSaved);
+extern void cgCallSeen(irptr routine) {
+    liveRegs &= ~(routine->flags & ~calleeSaved);
 } /* cgCallSeen */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* A variable of another module or the library: its symbol, a reference and
+   not a common, which would satisfy the linker and keep it from pulling in
+   the definition.  The value, above 074000, is the code generator's; the
+   parser only tells it from an offset in the module's data. */
+extern void cgExtern(irptr var) {
+    curVal.i  =  var->id;
+    var->value  =  allocExtSymbol(extSymMask);
+} /* cgExtern */

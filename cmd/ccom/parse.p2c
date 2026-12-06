@@ -38,11 +38,11 @@ L13462:
             baseTyp  =  ptrBase(opTyp);
             if (baseTyp.p.pk == kindStruct) {
                 /* Through a register pointer the record is already pinned:
-                   stand its `with` entry in for the deref, and the field
+                   its name, typed as the record, stands for it, and the code
+                   generator makes it the pin's `with` entry, so the field
                    access costs the one instruction it costs under `with`. */
-                if ((curExpr->op == GETVAR) &&
-                    (curExpr->id1->pck.p.cl == REGID))
-                    curExpr  =  (eptr)curExpr->id1->value;
+                if (isRegName(curExpr))
+                    curExpr  =  mkExpr(GETVAR, baseTyp, (eptr)curExpr->id1, NULL);
                 else
                     curExpr  =  mkExpr(DEREF, baseTyp, curExpr, NULL);
                 opTyp  =  baseTyp;
@@ -77,10 +77,6 @@ L55:
     } else if (SY == LBRACK) {
         stmtName  =  '  [   ';
         postNode  =  curExpr;
-        /* A register pointer indexed stands for its value, as parseLval has
-           it. */
-        if (postNode->op == GETVAR && postNode->id1->pck.p.cl == REGID)
-            postNode  =  mkRef((eptr)postNode->id1->value, postNode->typ);
         expression();
         opTyp  =  postNode->typ;
         idxStep  =  eltStep(opTyp);
@@ -121,13 +117,9 @@ static void parseLval() {
     curExpr  =  mkExpr(GETVAR, hashTravPtr->typ, (eptr)hashTravPtr, NULL);
     inSymbol();
     parsePostfix();
-    /* A register pointer that no '->' consumed stands for its own value, the
-       address of the record pinned in the register.  `=', `++' and `--' take
-       it as their target (regPtrLval); nothing else does. */
-    if ((curExpr->op == GETVAR) &&
-        (curExpr->id1->pck.p.cl == REGID)) {
-        curExpr  =  mkRef((eptr)curExpr->id1->value, curExpr->typ);
-    }
+    /* A register pointer that no '->' consumed stays its name, which the code
+       generator turns into the pointer's value.  `=', `++' and `--' take it
+       as their target; nothing else does. */
 } /* parseLval */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -145,7 +137,7 @@ tptr routTyp, formType;
     if (callee == NULL) {
         { register identrec *ir = subroutine;
             if (ir->typ != voidType)
-                cgCallSeen(ir->flags);
+                cgCallSeen(ir);
             noArgs  =  1 ^ ((ir->flags >> (47-24)) & 1);
             isVarArg  =  (ir->flags >> (47-23)) & 1;
         }
@@ -522,8 +514,7 @@ L14567:         ;
        parsePostfix is a no-op when SY is not a postfix token. */
     parsePostfix();
     if (charClass == INCROP || charClass == DECROP) {
-        curExpr = regPtrLval(curExpr);
-        if (! has(lvalOpSet, curExpr->op) && ! isRegPtr(curExpr))
+        if (! has(lvalOpSet, curExpr->op))
             error(27);
         if (! typeCheck(curExpr->typ, intType) && eltStep(curExpr->typ) == 0)
             error(62);
@@ -604,7 +595,7 @@ int bit;
         case SETAND:
             if (curExpr->op == PROCADDR)
                 break;   /* a function designator is already its address */
-            if (! has(lvalOpSet, curExpr->op))
+            if (! has(lvalOpSet, curExpr->op) || isRegName(curExpr))
                 error(27); /* errExpressionWhereVariableExpected */
             if ((curExpr->op == GETELT) &&
                 (curExpr->expr1->op == GETVAR) &&
@@ -643,8 +634,7 @@ int bit;
             break;
         case INCROP:
         case DECROP:
-            curExpr = regPtrLval(curExpr);
-            if (! has(lvalOpSet, curExpr->op) && ! isRegPtr(curExpr)) {
+            if (! has(lvalOpSet, curExpr->op)) {
                 error(27); /* errExpressionWhereVariableExpected */
                 return;
             }
@@ -768,10 +758,8 @@ int match;
                then synthesises the equivalent ASSIGNOP for emission. */
             /* An array is never an lvalue: its name in a value context is
                an address, so there is nothing to assign to. */
-            if (oper == ASSIGNOP)
-                leftExpr = regPtrLval(leftExpr);
-            if (! has(lvalOpSet, leftExpr->op) &&
-                ! (oper == ASSIGNOP && isRegPtr(leftExpr)) ||
+            if (! has(lvalOpSet, leftExpr->op) ||
+                oper != ASSIGNOP && isRegName(leftExpr) ||
                 leftExpr->typ.p.pk == kindArray)
                 error(27); /* errExpressionWhereVariableExpected */
             parsePrc(precAssign);

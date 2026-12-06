@@ -107,7 +107,6 @@ int switchDepth;
 /* The loops now open, for continue and break. */
 int loopDepth;
 static int formalWords, ii, jj;
-static int toAlloc;
 // Set by a parameter list around its declarator, and there alone, where
 // 'int q[]' is legal because the extent is discarded when the parameter
 // becomes a pointer.  nameOptional, set at the same two places, will not do:
@@ -1042,24 +1041,18 @@ routState saved;
                             ir->typ  =  workidr->typ;
                         }
                     } else {
-                        curVal.i  =  curDeclarator.name;
-                        curIdRec->value  =  allocExtSymbol(extSymMask);
+                        cgExtern(curIdRec);
                     }
                 }
                 if (curProcNesting == 1) {
                     curExternFile  =  externFileList;
                     errName  =  curDeclarator.name;
                     curVal.i  =  jj;
-                    /* A reference to the library's or another module's
-                       variable, not a common: a common would satisfy the
-                       linker and keep it from pulling in the definition. */
-                    toAlloc  =  extSymMask;
                     while (declFlag && curExternFile) {
                         if (curExternFile->id == errName) {
                             declFlag  =  false;
                             if (curExternFile->line == 0) {
-                                curVal.i  =  curExternFile->offset;
-                                curIdRec->value  =  allocExtSymbol(toAlloc);
+                                cgExtern(curIdRec);
                                 curExternFile->line  =  lineCnt;
                             }
                         } else {
@@ -1310,7 +1303,9 @@ L23301:     ;
         putchar(' ');
         error(18); /* errLabelNotDefined */
     }
-    *curRout.retSizePtr  =  curRout.sizeCount;
+    /* What file scope's data took, which the next call starts from; a
+       routine's caller has no use for it. */
+    *curRout.retSizePtr  =  curRout.localSize;
 } /* programme */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%

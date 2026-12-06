@@ -240,10 +240,17 @@ parser still lays out the module's data), the module's start and the tables (`cg
 `cgDecls`, `cgFlush`), a string literal's place in the pool (`cgString`), and a call to a routine with
 a value, which leaves fewer registers live from the point where the parser reads it (`cgCallSeen`),
 before the code of the statement the call is in: in a `for`, the step is read before the body is
-generated. `dumpEnumNames` went to `gen`, its one caller (33 more). Two things are left for the
-representation to settle, both numbers the code generator hands the parser: an external's
-symbol-table slot (`allocExtSymbol`), which the parser keeps in the variable's record, and a register
-pointer's pin entry, which `cgPin` returns for the name to stand for.
+generated. `dumpEnumNames` went to `gen`, its one caller (33 more). Then the numbers that went the other way,
+from the code generator to the parser. A register pointer's name now stays in the tree as the
+parser reads it: typed as the record after `->`, typed as the pointer elsewhere. `cgstmt`'s `regRes`
+turns it into the pin's entry, the entry's address, or, as the target of `=`, `++` or `--`, the
+register or frame slot. The parser's lvalue checks test for the name (`isRegName`) instead of for
+the pin, which the code generator alone knows about now, and `cgPin` records what the name stands
+for. An external's symbol is `cgExtern`'s, which writes the slot into the variable's record; the
+parser only tells a value above 074000 from an offset in the module's data. `cgCallSeen` takes the
+routine, whose flags' low half the code generator writes, and a routine's type no longer copies that
+half. File scope's size comes back from `programme` as the parser laid it out, not as the code
+generator's high-water mark, which it equalled there (63 more).
 
 ## The support library
 
@@ -444,8 +451,8 @@ of image.
 
 ## Does the compiler fit?
 
-`/usr/bin/ccom` is 21,833 words of 28,672, and its arena takes what is left: 5,760 words, of which
-compiling `expr` needs 4,044, and that is the tightest thing about it. The two big files use the buffers
+`/usr/bin/ccom` is 21,896 words of 28,672, and its arena takes what is left: 5,696 words, of which
+compiling `expr` needs 4,055, and that is the tightest thing about it. The two big files use the buffers
 stdio keeps for stdin and stdout (`lib/iobufs.c`), since nothing is left for malloc; a first version let
 it fail, and made a system call per character. A program of one's own starts with 6,733 of them free.
 Before the port I had estimated 28,297 in all, arena included.

@@ -362,8 +362,11 @@ tptr resultTyp;
 /* The type of an already declared routine, from its parameter records. */
 extern tptr makeRoutineType(irptr routine) {
 /* The type of an already declared routine.  Its signature is kept from the
-   declaration, so there is nothing to rebuild. */
-    return mkRoutineTyp(routine->typ, routine->r1.sig, routine->flags);
+   declaration, so there is nothing to rebuild.  The flags the code generator
+   keeps in the routine's record stay there: a call through a pointer takes
+   every register as clobbered. */
+    return mkRoutineTyp(routine->typ, routine->r1.sig,
+                        routine->flags & ~([0:15] | [25]));
 } /* makeRoutineType */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -703,6 +706,11 @@ extern eptr mkRef(eptr lval, tptr typ) {
 extern int isRegPtr(eptr e) {
     return e->op == ADDROF && e->expr1->op == NOOP;
 } /* isRegPtr */
+//
+/* A register pointer's name, as the parser leaves it in a tree. */
+extern int isRegName(eptr e) {
+    return e->op == GETVAR && e->id1->pck.p.cl == REGID;
+} /* isRegName */
 //
 /* A register pointer as the target of `=', `++' or `--': the register, or
    the frame slot it lives in when it got none, an ordinary variable. */

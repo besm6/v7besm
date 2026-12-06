@@ -175,8 +175,8 @@ int regOk;
             ir->pck.p.cl  =  REGID;
             ir->pck.p.next  =  NULL;
             ir->typ  =  regDecl.typ;
-            /* the pinList entry this name stands for */
-            ir->value  =  (int)cgPin(f, mkExpr(DEREF, regBase, curExpr, NULL));
+            /* what this name stands for is cgPin's to record */
+            cgPin(f, regIdRec, mkExpr(DEREF, regBase, curExpr, NULL));
             /* chain of this block's own names, for the unlinking below */
             ir->list  =  *decls;
         }
@@ -519,7 +519,8 @@ int besmOpcode;
                    any other expression is formed normally through LOAD. */
                 readNext  =  false;
                 expression();
-                cgBesmOp(besmOpcode, curExpr, has(lvalOpSet, curExpr->op));
+                cgBesmOp(besmOpcode, curExpr,
+                         has(lvalOpSet, curExpr->op) && ! isRegName(curExpr));
             } else
                 cgBesmWord(curVal.i);
         } while (SY == COMMA);
