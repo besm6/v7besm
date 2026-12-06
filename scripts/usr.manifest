@@ -89,8 +89,12 @@ file /bin/cc            # C compiler driver; compiles P2C but not C on this mach
 source ../../rootfs/usr/bin/cc
 mode 0755
 
-file /bin/ccom          # the compiler: P2C in, as's text out
-source ../../rootfs/usr/bin/ccom
+file /bin/ccom1         # the compiler's first pass: P2C in, its IR out
+source ../../rootfs/usr/bin/ccom1
+mode 0755
+
+file /bin/ccom2         # its second: the IR in, as's text out
+source ../../rootfs/usr/bin/ccom2
 mode 0755
 
 file /bin/yacc          # yet another compiler-compiler

@@ -2,21 +2,23 @@
 
 ## NAME
 
-ccom - P2C compiler
+ccom1, ccom2 - P2C compiler
 
 ## SYNOPSIS
 
-| **ccom** [ **-V** ] *infile* [ *outfile* ]
+| **ccom1** [ **-V** ] *infile* [ *outfile* ]
+| **ccom2** [ **-V** ] *infile* [ *outfile* ]
 
 ## DESCRIPTION
 
-*Ccom* compiles one source file in P2C, a dialect of C descended from a Pascal compiler for this
-machine, into text for as(1). The text goes to *outfile*, or to *a.s*. It is ordinarily run by
-cc(1), which passes it every file whose name ends in *.p2c*, once *cpp* has preprocessed it: so
-*#define* and *#include* work. A line *# n "file"* or *#line n "file"* says the next line is line *n*
+The compiler compiles one source file in P2C, a dialect of C descended from a Pascal compiler for
+this machine, into text for as(1), in two passes. *Ccom1* reads the source and writes an intermediate
+representation of it to *outfile*, or to *a.ir*; *ccom2* reads that and writes the text to
+*outfile*, or to *a.s*. They are ordinarily run by cc(1), which passes them every file whose name
+ends in *.p2c*, once *cpp* has preprocessed it: so *#define* and *#include* work. A line *# n "file"* or *#line n "file"* says the next line is line *n*
 of that file; a message about a line of a file other than the first so named gives its name.
 
-With **-V** it reports how much memory the compilation took.
+With **-V** each reports how much memory it took.
 
 Compiled code follows the calling conventions of the C library, so it calls the library and is
 called by it. The language is not C:
@@ -34,7 +36,7 @@ called by it. The language is not C:
 
 ## FILES
 
-| /usr/bin/ccom
+| /usr/bin/ccom1, /usr/bin/ccom2
 | /lib/libccom.a - routines the compiled code calls, to be linked before libc.a
 | /usr/lib/ccom.err - the text of each error message
 
@@ -45,7 +47,8 @@ called by it. The language is not C:
 ## DIAGNOSTICS
 
 The lines with errors are printed on the standard output, each after its messages and above a mark
-under the place. Any error makes the exit status 1.
+under the place; *ccom2*, which has no source, gives the line of the few errors it finds. Any error
+makes the exit status 1.
 
 ## BUGS
 

@@ -624,7 +624,7 @@ static int compile_one(const char *src)
         return rc;
     }
 
-    // P2C: cpp -> ccom -> as.
+    // P2C: cpp -> ccom (ccom1, ccom2 on the machine) -> as.
     if (is_p2c(src)) {
         if (codegen_dialect && !opt_E) {
             error("%s: P2C compiles to .s only", src);
@@ -638,8 +638,23 @@ static int compile_one(const char *src)
             return 0;
         const char *sfile =
             opt_S ? own(outfile ? strdup(outfile) : replace_suffix(src, "s")) : make_temp("s");
+#ifdef besm6
+        // Two passes through the intermediate representation: ccom1 parses,
+        // ccom2 generates (cmd/ccom/README.md, "Two passes").  B6CCOM names a
+        // one-pass compiler to run instead, as b6ccom is on the host.
+        if (getenv("B6CCOM")) {
+            if (run_pass("B6CCOM", "ccom", ifile, sfile) != 0)
+                return 1;
+        } else {
+            const char *irfile = make_temp("ir");
+            if (run_pass("B6CCOM1", "ccom1", ifile, irfile) != 0 ||
+                run_pass("B6CCOM2", "ccom2", irfile, sfile) != 0)
+                return 1;
+        }
+#else
         if (run_pass("B6CCOM", TOOL("ccom"), ifile, sfile) != 0)
             return 1;
+#endif
         if (opt_S)
             return 0;
 

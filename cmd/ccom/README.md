@@ -1,7 +1,7 @@
 # ccom — a C compiler that runs on the machine
 
 Ported from [P2C](https://github.com/leobru/pas2c-metamorph), a self-hosting, C-shaped compiler for
-the BESM-6 (MIT licence, [LICENSE](LICENSE)). `/usr/bin/ccom` compiles P2C on v7 itself; its output
+the BESM-6 (MIT licence, [LICENSE](LICENSE)). `/usr/bin/ccom1` and `/usr/bin/ccom2` compile P2C on v7 itself; their output
 uses this tree's C ABI and links with `libc.a`. Real C is still ahead.
 
 | File | What it is |
@@ -262,9 +262,11 @@ generator's high-water mark, which it equalled there (63 more).
 generates from it. Each call the parser makes into `cgstmt` is a record written where the call would
 be made, and pass 2 makes the call when it reads the record, so the two passes write exactly what one
 pass writes: `test/twopass.sh` (ctest `ccom_twopass`) compares them on every case and unit.
-`tools/irdump.py` prints an IR file. For now only `b6ccom` has the two passes, with tables of its own
-in each: `/usr/bin/ccom` would not have the room for a writer and a reader in one image, and it gets
-them as two programs.
+`tools/irdump.py` prints an IR file. On the machine there are only the two passes, as two programs,
+`/usr/bin/ccom1` and `/usr/bin/ccom2`, which `cc` runs through a temporary `.ir` (`B6CCOM1` and
+`B6CCOM2` name others, and `B6CCOM` a one-pass compiler to run instead): one program would not have
+had the room for a writer and a reader. `ccom`, the one-pass native compiler, is still built, for the
+fixpoint (`ccom_self`) and `test/simh.sh`, but not installed.
 
 **Records.** A header word, the kind from bit 42 up and the count of the words that follow in the low
 15 bits, and those words. Words are the machine's, six bytes, the high first, as the native passes
@@ -533,7 +535,7 @@ of image.
 
 ## Does the compiler fit?
 
-`/usr/bin/ccom` is 21,920 words of 28,672, and its arena takes what is left: 5,696 words, of which
+`ccom`, the one-pass native compiler, is 21,920 words of 28,672, and its arena takes what is left: 5,696 words, of which
 compiling `expr` needs 3,971, and that is the tightest thing about it. The two big files use the buffers
 stdio keeps for stdin and stdout (`lib/iobufs.c`), since nothing is left for malloc; a first version let
 it fail, and made a system call per character. A program of one's own starts with 6,733 of them free.

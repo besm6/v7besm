@@ -11,7 +11,7 @@ A port of **Unix v7 to the BESM-6**, a Soviet 48-bit-word mainframe.
 - **`cmd/`** — the toolchain as host tools, including `b6sim`, a user-level a.out simulator,
   plus **112 native BESM-6 programs** staged into `build/rootfs/` for the root image — the count
   is `b6_prog()` calls under `cmd/` whose `DEST` is not `test/…`, and nothing but that rule
-  (`/usr/bin/ccom`, which `native.sh` builds, is one more).
+  (`/usr/bin/ccom1` and `/usr/bin/ccom2`, which `native.sh` builds, are two more).
 - **`lib/`** — cross-built `libc.a`, `libm.a`, `libtermcap.a`, `libcurses.a`, `crt0.o`.
 
 **The narrative lives in the per-directory READMEs, and that is where to look before touching
@@ -64,7 +64,7 @@ cannot guard, and both bind in practice: **no struct may exceed 4,096 words** (a
 stack**, where a long function costs 1.5–2 words per source line before any array.
 `cmd/README.md` §6 is the account.
 
-**The root image has 867 free blocks of 2000**, the `/usr` pack 1,136 and the test pack 1,686.
+**The root image has 867 free blocks of 2000**, the `/usr` pack 1,096 and the test pack 1,686.
 **Take the number from a build** — `b6fsutil` prints it on every image — rather than from this
 sentence, which has drifted before. Which disk you are spending depends on the `DEST`: a
 `usr/…` path costs the `/usr` pack, everything else the root. Budget more than the program: a directory it needs is a
@@ -86,10 +86,12 @@ profile cuts a table that is `calloc`'d rather than declared — `lex`'s are —
 sees none of it**, and the program links, passes every check and dies in `malloc`.
 
 **`cmd/ccom/` is a second, small compiler that does run on the machine** (`cmd/ccom/README.md`).
-`b6ccom` (`ccom.cc`, a host tool) and `/usr/bin/ccom` (its own eleven `.p2c` units, built by `native.sh`
+`b6ccom` (`ccom.cc`, a host tool) and `ccom` (its own eleven `.p2c` units, built by `native.sh`
 and not by `b6_prog()`) compile P2C, a C dialect, to `as` text for this C ABI, and must write the same
 text byte for byte: **change both or neither** (ctest `ccom_self`; label `ccom` for the rest). `b6ccom -1`/`-2` runs it as two
-passes through an intermediate representation and must write the same text again (ctest `ccom_twopass`). Programs
+passes through an intermediate representation and must write the same text again (ctest `ccom_twopass`);
+the machine has only the two passes, `/usr/bin/ccom1` (front units and `irw.p2c`) and `/usr/bin/ccom2` (`irr.p2c` and
+the code generator's units), which must write the host's IR and text byte for byte (ctests `ccom_pass1`, `ccom_pass2`). Programs
 link with `/lib/libccom.a` before `-lc`; `cc x.p2c` does all of it, on either machine. It is not C yet, and names are eight characters for good.
 
 **Bulk I/O moves a word, not a byte**: six chars pack big-endian into a 48-bit word and a word

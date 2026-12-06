@@ -21,12 +21,18 @@ b6as       assemble      .s   -> .o
 b6ld       link          .o   -> a.out
 ```
 
-P2C has a compiler of one pass, [ccom](../ccom/README.md), which the machine runs too:
+P2C has its own compiler, [ccom](../ccom/README.md), which the machine runs too: in one pass on the
+host, in two on the machine, through a temporary intermediate representation:
 
 ```text
 b6cpp      preprocess    .p2c -> .i
-b6ccom     compile       .i   -> .s
+b6ccom     compile       .i   -> .s        (host)
+ccom1      parse         .i   -> .ir       (machine)
+ccom2      generate      .ir  -> .s        (machine)
 ```
+
+On the machine `B6CCOM1` and `B6CCOM2` name other passes, and `B6CCOM` a one-pass compiler to run
+in their place, which is how a run under `b6sim` can use the host's.
 
 `ccom` reads `cpp`'s line markers, so a message gives the line of the source, and of a header
 under that header's name.

@@ -1,7 +1,7 @@
 #!/bin/sh
 # The whole thing on the machine: boot Unix under SIMH, compile, assemble, link
-# and run a program there, then compile the compiler and compare the text with
-# what b6ccom writes.  By hand: not a ctest.
+# and run a program there, then compile the compiler with its two passes and
+# compare the text with what b6ccom writes.  By hand: not a ctest.
 #
 #   simh.sh [unit ...]          units to compile; all eleven by default
 #
@@ -22,15 +22,15 @@ void main(int argc, char **argv) {
     printf("%s: %d letters, fib(15) = %d, pi = %.4f\n", argv[0], p - argv[0], fib(15), 3.14159);
 }
 EOF
-# An error, whose text ccom reads from /usr/lib/ccom.err.
+# An error, whose text ccom1 reads from /usr/lib/ccom.err.
 echo 'void main(int argc, char **argv) { undef = 1; }' >bad.p2c
 cat >run <<EOF
 PATH=/bin:/usr/bin:.; export PATH
 cd /mnt
 cc -o hello hello.p2c && ./hello
-ccom bad.p2c t.s | grep Error
+ccom1 bad.p2c t.ir | grep Error
 for i in $units; do
-    if ccom \$i.p2c t.s; then
+    if ccom1 \$i.p2c t.ir && ccom2 t.ir t.s; then
         if cmp t.s \$i.s; then echo same \$i; else echo DIFFERS \$i; fi
     else echo FAILED \$i; fi
 done

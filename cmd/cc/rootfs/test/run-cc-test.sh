@@ -78,7 +78,8 @@ run_host()
 run_native()
 {
     env -i B6CPP="$rootfs/usr/bin/cpp" B6AS="$rootfs/usr/bin/as" \
-           B6LD="$rootfs/usr/bin/ld" B6CCOM="$rootfs/usr/bin/ccom" "$sim" "$prog" "$@"
+           B6LD="$rootfs/usr/bin/ld" B6CCOM1="$rootfs/usr/bin/ccom1" \
+           B6CCOM2="$rootfs/usr/bin/ccom2" "$sim" "$prog" "$@"
 }
 
 # The fixtures, one copy per side.  cp -p rather than cp for the habit cmd/ar's
