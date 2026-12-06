@@ -324,7 +324,7 @@ static int jb1473[8];
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 /* The characters of a literal up to lim, into localBuf from index 6; returns
    the index past the last. */
-static int doCharConst(char lim, int textLit, int *localBuf) {
+static int doCharConst(char lim, int textLit, register int *localBuf) {
 int advanced;
 int tokenIdx, tokenLen, expLiteral, val;
    advanced  =  false;

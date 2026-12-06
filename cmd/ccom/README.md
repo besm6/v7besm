@@ -106,7 +106,7 @@ compiling `work` takes 1,291 words of stack.
 
 **The compiler uses them where they pay**, which won back 86 of those words. `tools/regtry.py` tries
 `register` on each formal of a unit (and, with `--locals`, on each local pointer) and keeps it if the
-unit's code shrinks: 26 formals did, eight of them once a register pointer could be an `int *`, `genFullExpr`'s `exprToGen` saving 12. A formal costs a `wtc`
+unit's code shrinks: 27 formals did, nine of them once a register pointer could be an `int *`, `genFullExpr`'s `exprToGen` saving 12. A formal costs a `wtc`
 and a `vtm` on entry and saves a `wtc` on each `->`, so it pays from the second use, less the
 registers it takes from expressions. A local pays rarely, having no value to start with. The rest
 is a global pinned for a whole routine (`tools/pinwrap.py`): `insnList` in `prepStore` and
@@ -167,10 +167,10 @@ reaches it off r1; the others pay a `utc`, in some 400 places.
 
 | Unit | Text | Arena while compiling it |
 |---|--:|--:|
-| `lex` | 1,086 | 3,292 |
+| `lex` | 1,075 | 3,292 |
 | `out` | 1,140 | 3,159 |
 | `expr` | 1,604 | 4,092 |
-| `gen` | 2,592 | 3,913 |
+| `gen` | 2,669 | 3,924 |
 | `parse` | 1,091 | 3,528 |
 | `stmt` | 1,305 | 3,920 |
 | `decl` | 1,126 | 3,343 |
@@ -401,7 +401,7 @@ of image.
 
 ## Does the compiler fit?
 
-`/usr/bin/ccom` is 21,497 words of 28,672, and its arena takes what is left: 6,080 words, of which
+`/usr/bin/ccom` is 21,486 words of 28,672, and its arena takes what is left: 6,144 words, of which
 compiling `work` needs 4,420, and that is the tightest thing about it. The two big files use the buffers
 stdio keeps for stdin and stdout (`lib/iobufs.c`), since nothing is left for malloc; a first version let
 it fail, and made a system call per character. A program of one's own starts with 6,733 of them free.
