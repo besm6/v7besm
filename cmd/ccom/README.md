@@ -61,8 +61,10 @@ return an array (error 9).
 
 **A register pointer lives in one place for its whole block**: `register T *p = e;` pins `p` in a
 free register of r2..r6, or, when none is left, in a frame slot that is loaded into M14 before each
-use. r2..r6 are saved by every callee's entry and taken out of the expression registers, so a pin
-stays live across calls, loop heads and labels (`pinRegs`). It used to be a `with` binding: a pin
+use, so nothing is reloaded after a call; `genEntry` used to reload M14 after every call for each
+slot pointer as well, and dropping that saved 25 words of the compiler's image. r2..r6 are saved by
+every callee's entry and taken out of the expression registers, so a pin stays live across calls,
+loop heads and labels (`pinRegs`). It used to be a `with` binding: a pin
 was dropped at every loop head and label, and the address was worked out from `e` again at each
 use after it, which would have been wrong once `p` could change. The compiler's image fell 11 words.
 `p` may be assigned and stepped with `++` and `--` (`test/run/169_register_assign.p2c`): a bare `p`
@@ -149,7 +151,7 @@ reaches it off r1; the others pay a `utc`, in some 400 places.
 | `lex` | 1,095 | 3,292 |
 | `out` | 1,151 | 3,159 |
 | `expr` | 1,605 | 4,081 |
-| `gen` | 2,557 | 3,903 |
+| `gen` | 2,532 | 3,903 |
 | `parse` | 1,098 | 3,528 |
 | `stmt` | 1,318 | 3,884 |
 | `decl` | 1,145 | 3,343 |
@@ -380,7 +382,7 @@ of image.
 
 ## Does the compiler fit?
 
-`/usr/bin/ccom` is 21,471 words of 28,672, and its arena takes what is left: 6,144 words, of which
+`/usr/bin/ccom` is 21,446 words of 28,672, and its arena takes what is left: 6,144 words, of which
 compiling `work` needs 4,439, and that is the tightest thing about it. The two big files use the buffers
 stdio keeps for stdin and stdout (`lib/iobufs.c`), since nothing is left for malloc; a first version let
 it fail, and made a system call per character. A program of one's own starts with 6,733 of them free.

@@ -218,8 +218,8 @@ eptr loopExpr;
 // whose value is pinned in an index register until the block ends, so that
 // 'name->field' costs the one instruction a `with` field costs.  It is that
 // same machinery: SETREG on a DEREF of the initializer allocates the
-// register, spills it when the address is dear to recompute, and pushes the
-// entry genEntry reloads after a call that clobbers it.  The declared name
+// register, or a frame slot when none is free, and pushes the entry the
+// name stands for.  The declared name
 // merely gives the entry something to be reached by, in place of `with`'s
 // implicit field lookup.
 //

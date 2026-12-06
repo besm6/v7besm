@@ -1125,8 +1125,7 @@ int64_t savedHalf,
         entryPtCnt;
 
 // Pointers pinned in index registers by the register declarations of the
-// blocks now open, innermost first; genEntry reloads a spilled one after a
-// call that clobbers its register.
+// blocks now open, innermost first.
 ExprPtr pinList;
 
 int64_t curInsnTemplate,
@@ -4999,22 +4998,8 @@ static void genEntry(ExprPtr exprToGen)
        helper saves M1..M6.  A frameless routine has no helper to do that,
        which is why one that uses a display register does not get to stay
        frameless. */
-    /* Registers 2..6 are callee-saved, so a pinned base in one of them already
-       survives the call.  Reload only a spilled base in a caller-clobbered
-       fallback register (normally M14).  WTC takes the saved address from the
-       slot into C, VTM then lands it in the register; neither touches the
-       accumulator, which may hold a function result. */
-    actual = pinList;
-    while (actual) {
-        if (actual->vt.typ.p.psize
-            and (6 < actual->vt.typ.p.pad)
-            and (Bits(actual->vt.typ.p.pad) & calleeFl)) {
-            addInsnAndOffset(curFrameRegTemplate + KWTC,
-                             actual->vt.typ.p.psize - 1);
-            addToInsnList(KVTM + indexreg[actual->vt.typ.p.pad]);
-        }
-        actual = actual->expr1;
-    }
+    /* A pinned base needs nothing after the call: one in 2..6 is callee-saved,
+       and one in M14 is reloaded from its slot before each use anyway. */
     usedRegs = (usedRegs | (calleeFl & ~ calleeSaved)) & BitRange(1,15);
     // NB: no `else` here -- a non-Fortran function returns
     // its value in ACC, so there is no `KXTA+SP` reload of the result.
@@ -5804,8 +5789,7 @@ L10122:
                        Above 6 there is only the shared fallback, which every
                        base that ran out of registers is given: the frame slot
                        is what holds this one, and it has to come back before
-                       each use, not just after a call.  WTC then VTM leave the
-                       accumulator alone. */
+                       each use.  WTC then VTM leave the accumulator alone. */
                     if (6 < curVal.ii) {
                         addInsnAndOffset(curFrameRegTemplate + KWTC,
                                          exprToGen->vt.typ.p.psize - 1);
@@ -5863,11 +5847,9 @@ void formOperator(OpGen op)
         pinList = helpExpr;
         helpExpr->op = NOOP;
         /* The entry holds the index register carrying the record address
-           in vt.typ.p.pad, and -- when that address was too costly to
-           recompute and went to a frame slot -- the slot number plus one
-           in vt.typ.p.psize.  genEntry reloads the register from that slot
-           after every call that clobbers it, so a spilled entry's
-           register is valid throughout the body. */
+           in vt.typ.p.pad, and -- when no register was free and it went to
+           a frame slot -- the slot number plus one in vt.typ.p.psize; such
+           an entry is loaded into M14 before each use. */
         helpExpr->vt.typ.p.psize = 0;
         switch (insnList->st) {
         case stWORD: {
@@ -8331,8 +8313,8 @@ void forStatement()
 // whose value is pinned in an index register until the block ends, so that
 // 'name->field' costs the one instruction a `with` field costs.  It is that
 // same machinery: SETREG on a DEREF of the initializer allocates the
-// register, spills it when the address is dear to recompute, and pushes the
-// entry genEntry reloads after a call that clobbers it.  The declared name
+// register, or a frame slot when none is free, and pushes the entry the
+// name stands for.  The declared name
 // merely gives the entry something to be reached by, in place of `with`'s
 // implicit field lookup.
 //

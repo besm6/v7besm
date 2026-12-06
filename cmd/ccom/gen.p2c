@@ -1080,21 +1080,8 @@ sigptr curSig;
        helper saves M1..M6.  A frameless routine has no helper to do that,
        which is why one that uses a display register does not get to stay
        frameless. */
-    /* Registers 2..6 are callee-saved, so a pinned base in one of them already
-       survives the call.  Reload only a spilled base in a caller-clobbered
-       fallback register (normally M14).  WTC takes the saved address from the
-       slot into C, VTM then lands it in the register; neither touches the
-       accumulator, which may hold a function result. */
-    actual  =  pinList;
-    while (actual) {
-        if (actual->typ.p.psize &&
-            6 < actual->typ.p.pad &&
-            E48 >> actual->typ.p.pad & calleeFl) {
-            addInsnAndOffset(curFrameRegTemplate + KWTC, actual->typ.p.psize - 1);
-            addToInsnList(KVTM + indexreg[actual->typ.p.pad]);
-        }
-        actual  =  actual->expr1;
-    }
+    /* A pinned base needs nothing after the call: one in 2..6 is callee-saved,
+       and one in M14 is reloaded from its slot before each use anyway. */
     usedRegs  =  (usedRegs | (calleeFl & ~calleeSaved)) & [1:15];
     if (! isProc) {
         { register insnltyp *il = insnList;
@@ -2046,8 +2033,8 @@ L10122:         insnList->tail->mode  =  insnMode;
                the descriptor above is the whole story.  Above 6 there is only
                the shared fallback, which every base that ran out of registers
                is given: the frame slot is what holds this one, and it has to
-               come back before each use, not just after a call.  WTC then VTM
-               leave the accumulator alone. */
+               come back before each use.  WTC then VTM leave the accumulator
+               alone. */
             if (6 < curVal.i) {
                 addInsnAndOffset(curFrameRegTemplate + KWTC,
                                  exprToGen->typ.p.psize - 1);
@@ -2099,11 +2086,9 @@ int ownTarget;
             pinList  =  helpExpr;
             helpExpr->op  =  NOOP;
             /* The entry holds the index register carrying the record address
-               in typ.p.pad, and -- when that address was too costly to
-               recompute and went to a frame slot -- the slot number plus one
-               in typ.p.psize.  genEntry reloads the register from that slot
-               after every call that clobbers it, so a spilled entry's
-               register is valid throughout the body. */
+               in typ.p.pad, and -- when no register was free and it went to
+               a frame slot -- the slot number plus one in typ.p.psize; such
+               an entry is loaded into M14 before each use. */
             helpExpr->typ.p.psize  =  0;
             switch (il->st) {
             case stWORD:

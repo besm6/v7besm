@@ -1,7 +1,7 @@
 //
-// A pinned base whose address costs more than one instruction is also spilled
-// to a frame slot.  Its normal M2..M6 register is callee-saved, so a call must
-// preserve the base without a caller-side reload; the base must stay the one
+// A pinned base whose address costs more than one instruction is worked out
+// once, into its M2..M6 register.  That register is callee-saved, so a call
+// preserves the base without a caller-side reload; the base must stay the one
 // computed on entry even when the index changes inside the body.
 //
 int printf(char *, ...);
