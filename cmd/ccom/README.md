@@ -77,6 +77,18 @@ the struct-return pointer. The signature does not say `register`, so a prototype
 definition with it agree, as in C. Assignment and `++`/`--` cost the image 127 words and formals 85;
 compiling `work` takes 1,291 words of stack.
 
+**The compiler uses them where they pay**, which won back 83 of those words. `tools/regtry.py` tries
+`register` on each formal of a unit (and, with `--locals`, on each local pointer) and keeps it if the
+unit's code shrinks: 12 formals did, `genFullExpr`'s `exprToGen` saving 12. A formal costs a `wtc`
+and a `vtm` on entry and saves a `wtc` on each `->`, so it pays from the second use, less the
+registers it takes from expressions. A local pays rarely, having no value to start with. The rest
+is a global pinned for a whole routine (`tools/pinwrap.py`): `insnList` in `prepStore` and
+`genDeref`, `ts.curField` in `packOneField` (12), `curRout.procName` in `returnOp` and
+`parseDecls`, `curIdRec` in `parseParameters`, each only where nothing in the routine, or called
+from it, assigns the global. `genEntry`, `genGetElt` and `genComparison`, the routines with the
+most `insnList->`, call `genFullExpr` or a routine that sets `insnList` between uses, so only
+stretches of them could be pinned.
+
 ## The text printer
 
 **Text is formatted when a routine is flushed, from finished binary halves.** `baseasm.cc`, which
@@ -130,12 +142,12 @@ reaches it off r1; the others pay a `utc`, in some 400 places.
 |---|--:|--:|
 | `lex` | 1,095 | 3,292 |
 | `out` | 1,151 | 3,159 |
-| `expr` | 1,617 | 4,081 |
-| `gen` | 2,603 | 3,883 |
+| `expr` | 1,611 | 4,081 |
+| `gen` | 2,551 | 3,903 |
 | `parse` | 1,098 | 3,528 |
-| `stmt` | 1,325 | 3,884 |
-| `decl` | 1,160 | 3,343 |
-| `work` | 1,823 | 4,439 |
+| `stmt` | 1,319 | 3,884 |
+| `decl` | 1,147 | 3,343 |
+| `work` | 1,817 | 4,439 |
 
 `gen`, the code generator, left `work` once its two routines nested in `programme`, `genFullExpr` and
 `formOperator`, could stand at file scope. They took the three of `programme`'s locals only they used;
@@ -362,7 +374,7 @@ of image.
 
 ## Does the compiler fit?
 
-`/usr/bin/ccom` is 21,557 words of 28,672, and its arena takes what is left: 6,016 words, of which
+`/usr/bin/ccom` is 21,474 words of 28,672, and its arena takes what is left: 6,144 words, of which
 compiling `work` needs 4,439, and that is the tightest thing about it. The two big files use the buffers
 stdio keeps for stdin and stdout (`lib/iobufs.c`), since nothing is left for malloc; a first version let
 it fail, and made a system call per character. A program of one's own starts with 6,733 of them free.

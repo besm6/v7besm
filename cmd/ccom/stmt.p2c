@@ -670,38 +670,40 @@ int braced, count, v, scratch, start;
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 static void returnOp() {
 eptr retPtr;
-    if (SY != SEMICOLON) {
-        /* return expr: load expr to ACC, then jump */
-        if (curRout.procName->typ == voidType)
-            errAndSkip(errNeedOtherTypesOfOperands, statEndSys);
-        else {
-            retSeen  =  true;
-            readNext = false;
-            fullExpression();
-            if (curRout.procName->typ.p.pk == kindPtr)
-                curExpr = decayArray(curExpr);
-            if (typeCheck(curRout.procName->typ, curExpr->typ)) {
-                /* OK */
-            } else if (castArith(curRout.procName->typ, &curExpr)) {
-                /* int <-> real, converted as C does */
-            } else
-                error(33); /* errIllegalTypesForAssignment */
-            convPtr(curRout.procName->typ, &curExpr);
-            /* A wide result is stored where the caller's pointer says, and
-               the pointer is what comes back, as b6cc has it. */
-            if (curRout.retRec) {
-                retPtr  =  mkExpr(GETVAR, curRout.retRec->typ, (eptr)curRout.retRec, NULL);
-                curExpr  =  mkExpr(ASSIGNOP, curRout.procName->typ,
-                                   mkExpr(DEREF, curRout.procName->typ, retPtr, NULL),
-                                   curExpr);
-                formOperator(DOIT);
-                curExpr  =  retPtr;
+    { register identrec *pn = curRout.procName;
+        if (SY != SEMICOLON) {
+            /* return expr: load expr to ACC, then jump */
+            if (pn->typ == voidType)
+                errAndSkip(errNeedOtherTypesOfOperands, statEndSys);
+            else {
+                retSeen  =  true;
+                readNext = false;
+                fullExpression();
+                if (pn->typ.p.pk == kindPtr)
+                    curExpr = decayArray(curExpr);
+                if (typeCheck(pn->typ, curExpr->typ)) {
+                    /* OK */
+                } else if (castArith(pn->typ, &curExpr)) {
+                    /* int <-> real, converted as C does */
+                } else
+                    error(33); /* errIllegalTypesForAssignment */
+                convPtr(pn->typ, &curExpr);
+                /* A wide result is stored where the caller's pointer says, and
+                   the pointer is what comes back, as b6cc has it. */
+                if (curRout.retRec) {
+                    retPtr  =  mkExpr(GETVAR, curRout.retRec->typ, (eptr)curRout.retRec, NULL);
+                    curExpr  =  mkExpr(ASSIGNOP, pn->typ,
+                                       mkExpr(DEREF, pn->typ, retPtr, NULL),
+                                       curExpr);
+                    formOperator(DOIT);
+                    curExpr  =  retPtr;
+                }
+                formOperator(LOAD);
             }
-            formOperator(LOAD);
-        }
-    } else if (curRout.procName->typ != voidType)
-        error(errNeedOtherTypesOfOperands);
-    formReturn();
+        } else if (pn->typ != voidType)
+            error(errNeedOtherTypesOfOperands);
+        formReturn();
+    }
 } /* returnOp */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%

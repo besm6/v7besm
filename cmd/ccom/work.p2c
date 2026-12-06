@@ -178,46 +178,48 @@ void formReturn() {
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 static void parseDecls(int declKind) {
-    switch (declKind) {
-    case 0:
-        lookupMode  =  lookDef;
-        inSymbol();
-        if (SY != IDENT)
-            errAndSkip(3, skipToSet | [IDENT]);
-        break;
-    case 1:
-        prevErrPos  =  0;
-        printf("IDENT ");
-        printTextWord(errName);
-        printf(" IN LINE %d\n", curIdRec->pck.p.offset);
-        break;
-    case 2:
-        /* Entry.  See lib/frame.s. */
-        padToLeft();
-        declKind  =  curRout.procName->r1.pos;
-        if (declKind && ! has(curRout.procName->flags, 20))
-            symTab[declKind - 074000]  =
-                041000000 + (moduleOffset - 040000 & halfWord);
-        curRout.procName->r1.pos  =  moduleOffset;
-        declKind  =  argWords(curRout.procName->r1.sig) + (typeSize(curRout.procName->typ) > 1);
-        if (has(curRout.procName->flags, 22)) {
-            fprintf(asmOut, "    .globl ");
-            putName(curRout.procName->id);
-            fputc('\n', asmOut);
-            putName(curRout.procName->id);
-            fprintf(asmOut, ":\n");
-        }
-        form1Insn(KITS+13);
-        /* crt0 passes main three words whatever it declares. */
-        formAndAlign(getHelperProc(
-            declKind == 0 && ! isMain(curRout.procName) ?
-            29 + curProcNesting : curProcNesting));
-        savedHalf  =  objHalfIdx;
-        form1Insn(0);
-        if (curProcNesting == 2)
-            form1Insn(KVTM+I1+074003);
-        entryEnd  =  objHalfIdx;
-    } /* switch */
+    { register identrec *pn = curRout.procName;
+        switch (declKind) {
+        case 0:
+            lookupMode  =  lookDef;
+            inSymbol();
+            if (SY != IDENT)
+                errAndSkip(3, skipToSet | [IDENT]);
+            break;
+        case 1:
+            prevErrPos  =  0;
+            printf("IDENT ");
+            printTextWord(errName);
+            printf(" IN LINE %d\n", curIdRec->pck.p.offset);
+            break;
+        case 2:
+            /* Entry.  See lib/frame.s. */
+            padToLeft();
+            declKind  =  pn->r1.pos;
+            if (declKind && ! has(pn->flags, 20))
+                symTab[declKind - 074000]  =
+                    041000000 + (moduleOffset - 040000 & halfWord);
+            pn->r1.pos  =  moduleOffset;
+            declKind  =  argWords(pn->r1.sig) + (typeSize(pn->typ) > 1);
+            if (has(pn->flags, 22)) {
+                fprintf(asmOut, "    .globl ");
+                putName(pn->id);
+                fputc('\n', asmOut);
+                putName(pn->id);
+                fprintf(asmOut, ":\n");
+            }
+            form1Insn(KITS+13);
+            /* crt0 passes main three words whatever it declares. */
+            formAndAlign(getHelperProc(
+                declKind == 0 && ! isMain(curRout.procName) ?
+                29 + curProcNesting : curProcNesting));
+            savedHalf  =  objHalfIdx;
+            form1Insn(0);
+            if (curProcNesting == 2)
+                form1Insn(KVTM+I1+074003);
+            entryEnd  =  objHalfIdx;
+        } /* switch */
+    }
 } /* parseDecls */
  /* labCheckAndDefine */
 //
@@ -523,150 +525,152 @@ static void parseParameters(sigptr matchTo) {
 sigptr newSig, lastSig;
 tptr paramType;
 int noComma, matching, ii, sawEllips, isReg;
-    formalCnt  =  0;
-    formalRegs  =  0U;
-    lastSig  =  NULL;
-    sawEllips  =  false;
-    matching  =  matchTo != NULL;
-    lookup2  =  lookupMode  =  lookDef;
-    inSymbol();
-    if (SY == RPAREN) {
-        if (matching)
-            error(errNoCommaOrParenOrTooFewArgs);
+    { register identrec *cr = curIdRec;
+        formalCnt  =  0;
+        formalRegs  =  0U;
+        lastSig  =  NULL;
+        sawEllips  =  false;
+        matching  =  matchTo != NULL;
+        lookup2  =  lookupMode  =  lookDef;
         inSymbol();
-        lookup2  =  lookupMode  =  lookUse;
-        return;
-    }
-    do {
-        if (SY == ELLIPSIS) {
-            /* The tail marker.  It claims one argument slot -- the pointer
-               the caller leaves there, which the body reaches as
-               *(&lastparam + 1) -- so it needs a parameter in front of it,
-               and it takes no name: makeFormals pairs names with the first
-               formalCnt signature nodes and so never reaches this one.
-               Breaking out leaves checkSymAndRead(RPAREN) to insist it was
-               written last. */
-            if (formalCnt == 0)
-                error(errBadSymbol);
-            sawEllips  =  true;
+        if (SY == RPAREN) {
+            if (matching)
+                error(errNoCommaOrParenOrTooFewArgs);
+            inSymbol();
+            lookup2  =  lookupMode  =  lookUse;
+            return;
+        }
+        do {
+            if (SY == ELLIPSIS) {
+                /* The tail marker.  It claims one argument slot -- the pointer
+                   the caller leaves there, which the body reaches as
+                   *(&lastparam + 1) -- so it needs a parameter in front of it,
+                   and it takes no name: makeFormals pairs names with the first
+                   formalCnt signature nodes and so never reaches this one.
+                   Breaking out leaves checkSymAndRead(RPAREN) to insist it was
+                   written last. */
+                if (formalCnt == 0)
+                    error(errBadSymbol);
+                sawEllips  =  true;
+                if (matching) {
+                    if (! has(cr->flags, 23))
+                        error(40); /* errIncompatibleArgumentTypes */
+                    matchTo  =  matchTo == NULL ? NULL : matchTo->next;
+                } else {
+                    newSig  =  mkEllipsisSig(formalWords);
+                    if (lastSig == NULL)
+                        cr->r1.sig  =  newSig;
+                    else
+                        lastSig->next  =  newSig;
+                    cr->flags  =  cr->flags | [23];
+                }
+                inSymbol();
+                break;
+            }
+            /* Not a keyword: `int register' names a parameter. */
+            isReg  =  SY == IDENT && curIdent == t'register';
+            if (isReg)
+                inSymbol();
+            paramType = parseTypeRef(skipToSet | [IDENT,RPAREN,COMMA]);
+            /* Set only here, and only once parseTypeRef is done, so that a
+               struct spelled out in the parameter's own type-spec still holds
+               its fields to the usual "every declarator is named" rule. */
+            nameOptional  =  true;
+            noExtentOk  =  true;
+            parseOneDeclarator(&curDeclarator, paramType, isForwardRef);
+            nameOptional  =  false;
+            noExtentOk  =  false;
+            /* An array parameter is a pointer to its element, as in C.  The
+               actual is the array's address either way, so the call site does
+               not move; what goes is the run of argument slots a formal wider
+               than a word claims.  A struct parameter keeps them: C passes
+               structs by value, and here that is literal. */
+            if (curDeclarator.typ.p.pk == kindArray)
+                curDeclarator.typ  =  getPtrType(curDeclarator.typ.rep->base);
+            if (isReg && (curDeclarator.typ.p.pk != kindPtr ||
+                          ptrBase(curDeclarator.typ).p.pk != kindStruct)) {
+                error(71); /* errRegPtrNotToStruct */
+                isReg  =  false;
+            }
             if (matching) {
-                if (! has(curIdRec->flags, 23))
-                    error(40); /* errIncompatibleArgumentTypes */
-                matchTo  =  matchTo == NULL ? NULL : matchTo->next;
+                if (matchTo == NULL)
+                    error(errTooManyArguments);
+                else {
+                    /* Exact identity: typeCheck's assignment compatibility
+                       would let a 'char' definition complete an 'int'
+                       declaration. */
+                    if (matchTo->ptyp != curDeclarator.typ)
+                        error(40); /* errIncompatibleArgumentTypes */
+                    matchTo  =  matchTo->next;
+                }
             } else {
-                newSig  =  mkEllipsisSig(formalWords);
+                newSig = malloc(sizeof(sigrec));
+                { register sigrec *sg = newSig;
+                    sg->s1.p.pclass  =  VARID;
+                    sg->s1.p.poffset  =  formalWords;
+                    sg->ptyp  =  curDeclarator.typ;
+                    sg->next  =  NULL;
+                }
                 if (lastSig == NULL)
-                    curIdRec->r1.sig  =  newSig;
+                    cr->r1.sig  =  newSig;
                 else
                     lastSig->next  =  newSig;
-                curIdRec->flags  =  curIdRec->flags | [23];
+                lastSig  =  newSig;
+                /* A formal claims one argument slot per word, so a struct's own
+                   words are the ones the caller pushes. */
+                formalWords += typeSize(curDeclarator.typ);
             }
-            inSymbol();
-            break;
-        }
-        /* Not a keyword: `int register' names a parameter. */
-        isReg  =  SY == IDENT && curIdent == t'register';
-        if (isReg)
-            inSymbol();
-        paramType = parseTypeRef(skipToSet | [IDENT,RPAREN,COMMA]);
-        /* Set only here, and only once parseTypeRef is done, so that a
-           struct spelled out in the parameter's own type-spec still holds
-           its fields to the usual "every declarator is named" rule. */
-        nameOptional  =  true;
-        noExtentOk  =  true;
-        parseOneDeclarator(&curDeclarator, paramType, isForwardRef);
-        nameOptional  =  false;
-        noExtentOk  =  false;
-        /* An array parameter is a pointer to its element, as in C.  The
-           actual is the array's address either way, so the call site does
-           not move; what goes is the run of argument slots a formal wider
-           than a word claims.  A struct parameter keeps them: C passes
-           structs by value, and here that is literal. */
-        if (curDeclarator.typ.p.pk == kindArray)
-            curDeclarator.typ  =  getPtrType(curDeclarator.typ.rep->base);
-        if (isReg && (curDeclarator.typ.p.pk != kindPtr ||
-                      ptrBase(curDeclarator.typ).p.pk != kindStruct)) {
-            error(71); /* errRegPtrNotToStruct */
-            isReg  =  false;
-        }
-        if (matching) {
-            if (matchTo == NULL)
+            /* The name is remembered, not registered: with no identrec yet there
+               is nothing to hash, so a repeated formal is caught against the
+               names already collected rather than by lookDef. */
+            if (formalCnt == MAXFORMALS)
                 error(errTooManyArguments);
             else {
-                /* Exact identity: typeCheck's assignment compatibility
-                   would let a 'char' definition complete an 'int'
-                   declaration. */
-                if (matchTo->ptyp != curDeclarator.typ)
-                    error(40); /* errIncompatibleArgumentTypes */
-                matchTo  =  matchTo->next;
-            }
-        } else {
-            newSig = malloc(sizeof(sigrec));
-            { register sigrec *sg = newSig;
-                sg->s1.p.pclass  =  VARID;
-                sg->s1.p.poffset  =  formalWords;
-                sg->ptyp  =  curDeclarator.typ;
-                sg->next  =  NULL;
-            }
-            if (lastSig == NULL)
-                curIdRec->r1.sig  =  newSig;
-            else
-                lastSig->next  =  newSig;
-            lastSig  =  newSig;
-            /* A formal claims one argument slot per word, so a struct's own
-               words are the ones the caller pushes. */
-            formalWords += typeSize(curDeclarator.typ);
-        }
-        /* The name is remembered, not registered: with no identrec yet there
-           is nothing to hash, so a repeated formal is caught against the
-           names already collected rather than by lookDef. */
-        if (formalCnt == MAXFORMALS)
-            error(errTooManyArguments);
-        else {
-            if (curDeclarator.name) {
-                if (curDeclarator.wasDefined)
-                    error(errIdentAlreadyDefined);
-                for (ii = 0; ii < formalCnt; ++ii)
-                    if (formalNames[ii] == curDeclarator.name)
+                if (curDeclarator.name) {
+                    if (curDeclarator.wasDefined)
                         error(errIdentAlreadyDefined);
+                    for (ii = 0; ii < formalCnt; ++ii)
+                        if (formalNames[ii] == curDeclarator.name)
+                            error(errIdentAlreadyDefined);
+                }
+                formalNames[formalCnt]  =  curDeclarator.name;
+                formalBkts[formalCnt]  =  curDeclarator.bucket;
+                if (isReg)
+                    formalRegs |= E48 >> formalCnt;
+                ++formalCnt;
             }
-            formalNames[formalCnt]  =  curDeclarator.name;
-            formalBkts[formalCnt]  =  curDeclarator.bucket;
-            if (isReg)
-                formalRegs |= E48 >> formalCnt;
-            ++formalCnt;
+            noComma  =  (SY != COMMA);
+            if (! noComma) {
+                lookupMode  =  lookDef;
+                inSymbol();
+            }
+        } while (! noComma);
+        if (matching) {
+            /* The declaration settled the frame layout and recorded it in the
+               signature, so nothing here may move it.  The ellipsis is part of
+               that: a definition may neither drop the one its declaration
+               carried nor add one it did not. */
+            if (matchTo)
+                error(errNoCommaOrParenOrTooFewArgs);
+            if (has(cr->flags, 23) != sawEllips)
+                error(40); /* errIncompatibleArgumentTypes */
         }
-        noComma  =  (SY != COMMA);
-        if (! noComma) {
-            lookupMode  =  lookDef;
-            inSymbol();
+        checkSymAndRead (RPAREN);
+        if (! matching) {
+            /* The arguments stand just below the seven words the entry saves, at
+               fixed offsets from the locals -- unless they vary in number: then
+               they are where r6 points, the first at 0, as in C. */
+            ii  =  argWords(cr->r1.sig) + (typeSize(typedRetType) > 1);
+            formalWords  =  0;
+            if (! has(cr->flags, 23)) {
+                ii  =  -7 - (isMain(curIdRec) ? 3 : ii);
+                for (newSig = cr->r1.sig; newSig; newSig = newSig->next)
+                    newSig->s1.p.poffset  =
+                        (newSig->s1.p.poffset + ii) & halfWord;
+            }
         }
-    } while (! noComma);
-    if (matching) {
-        /* The declaration settled the frame layout and recorded it in the
-           signature, so nothing here may move it.  The ellipsis is part of
-           that: a definition may neither drop the one its declaration
-           carried nor add one it did not. */
-        if (matchTo)
-            error(errNoCommaOrParenOrTooFewArgs);
-        if (has(curIdRec->flags, 23) != sawEllips)
-            error(40); /* errIncompatibleArgumentTypes */
+        lookup2  =  lookupMode  =  lookUse;
     }
-    checkSymAndRead (RPAREN);
-    if (! matching) {
-        /* The arguments stand just below the seven words the entry saves, at
-           fixed offsets from the locals -- unless they vary in number: then
-           they are where r6 points, the first at 0, as in C. */
-        ii  =  argWords(curIdRec->r1.sig) + (typeSize(typedRetType) > 1);
-        formalWords  =  0;
-        if (! has(curIdRec->flags, 23)) {
-            ii  =  -7 - (isMain(curIdRec) ? 3 : ii);
-            for (newSig = curIdRec->r1.sig; newSig; newSig = newSig->next)
-                newSig->s1.p.poffset  =
-                    (newSig->s1.p.poffset + ii) & halfWord;
-        }
-    }
-    lookup2  =  lookupMode  =  lookUse;
 } /* parseParameters */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%

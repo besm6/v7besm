@@ -200,7 +200,7 @@ int wasGroup;
 // begins with an empty stack: declOpCount is a global, and carrying a stale
 // value into declOps[] indexes straight out of the array and overwrites
 // whatever globals follow it.
-static void parseDclAt(declarator *d, tptr baseType,
+static void parseDclAt(register declarator *d, tptr baseType,
                    int isForwardRef, int base) {
 int i;
     declOpCount  =  base;
@@ -428,94 +428,96 @@ static void packOneField(int recIsLsb) {
 int fieldWidth, pairIdx, minFirst, scanIdx, curFirst;
 int placed, bias, endByte;
 pair *curSlot;
-    /* A member with a width packs, first fit into the words of bit fields:
-       one given as name:N (kept in fpk.width, for a pointer or an enum), or
-       a narrow integer.  A char and an array of chars take the byte run,
-       which never shares a word with bit fields; anything else a word. */
-    fieldWidth  =  ts.curField->fpk.p.width;
-    if ((fieldWidth == 0) && isNarrowInt(ts.curField->typ))
-        fieldWidth  =  typeBits(ts.curField->typ);
-    if ((fieldWidth != 0) && (fieldWidth != 48)) {
-        ts.curField->fpk.p.pckfield  =  true;
-        ts.curField->fpk.p.width  =  fieldWidth;
-        placed  =  false;
-        while (! placed) {
-            pairIdx  =  0;
-            while ((pairIdx < ts.cases.count) && (! placed)) {
-                curSlot  =  &ts.cases.pairs[pairIdx];
-                if (curSlot->first >= fieldWidth) {
-                    ts.curField->fpk.p.shift  =  48 - curSlot->first;
-                    ts.curField->pck.p.offset  =  curSlot->second;
-                    if (! recIsLsb)
-                        ts.curField->fpk.p.shift  =  48 - ts.curField->fpk.p.width -
-                                                  ts.curField->fpk.p.shift;
-                    curSlot->first  =  curSlot->first - fieldWidth;
-                    if (curSlot->first == 0) {
-                        --ts.cases.count;
-                        ts.cases.pairs[pairIdx]  =
-                            ts.cases.pairs[ts.cases.count];
-                    }
-                    placed  =  true;
-                }
-                ++pairIdx;
-            }
-            if (! placed) {
-                if (ts.cases.count != 7) {
-                    pairIdx  =  ts.cases.count;
-                    ++ts.cases.count;
-                } else {
-                    minFirst  =  48;
-                    for (scanIdx = 0; scanIdx < 7; ++scanIdx) {
-                        curFirst  =  ts.cases.pairs[scanIdx].first;
-                        if (curFirst < minFirst) {
-                            minFirst  =  curFirst;
-                            pairIdx  =  scanIdx;
+    { register identrec *fld = ts.curField;
+        /* A member with a width packs, first fit into the words of bit fields:
+           one given as name:N (kept in fpk.width, for a pointer or an enum), or
+           a narrow integer.  A char and an array of chars take the byte run,
+           which never shares a word with bit fields; anything else a word. */
+        fieldWidth  =  fld->fpk.p.width;
+        if ((fieldWidth == 0) && isNarrowInt(fld->typ))
+            fieldWidth  =  typeBits(fld->typ);
+        if ((fieldWidth != 0) && (fieldWidth != 48)) {
+            fld->fpk.p.pckfield  =  true;
+            fld->fpk.p.width  =  fieldWidth;
+            placed  =  false;
+            while (! placed) {
+                pairIdx  =  0;
+                while ((pairIdx < ts.cases.count) && (! placed)) {
+                    curSlot  =  &ts.cases.pairs[pairIdx];
+                    if (curSlot->first >= fieldWidth) {
+                        fld->fpk.p.shift  =  48 - curSlot->first;
+                        fld->pck.p.offset  =  curSlot->second;
+                        if (! recIsLsb)
+                            fld->fpk.p.shift  =  48 - fld->fpk.p.width -
+                                                      fld->fpk.p.shift;
+                        curSlot->first  =  curSlot->first - fieldWidth;
+                        if (curSlot->first == 0) {
+                            --ts.cases.count;
+                            ts.cases.pairs[pairIdx]  =
+                                ts.cases.pairs[ts.cases.count];
                         }
-                    } /* for */
+                        placed  =  true;
+                    }
+                    ++pairIdx;
                 }
-                { register pair *prp = &ts.cases.pairs[pairIdx];
-                    prp->first  =  48;
-                    prp->second  =  ts.cases.size;
+                if (! placed) {
+                    if (ts.cases.count != 7) {
+                        pairIdx  =  ts.cases.count;
+                        ++ts.cases.count;
+                    } else {
+                        minFirst  =  48;
+                        for (scanIdx = 0; scanIdx < 7; ++scanIdx) {
+                            curFirst  =  ts.cases.pairs[scanIdx].first;
+                            if (curFirst < minFirst) {
+                                minFirst  =  curFirst;
+                                pairIdx  =  scanIdx;
+                            }
+                        } /* for */
+                    }
+                    { register pair *prp = &ts.cases.pairs[pairIdx];
+                        prp->first  =  48;
+                        prp->second  =  ts.cases.size;
+                    }
+                    ++ts.cases.size;
                 }
+            }
+        } else if (fld->typ == charType) {
+            /* The next byte of the word the chars just before it began, from
+               the top down, as b6cc lays them. */
+            if ((ts.cases.runFree < 8) || (ts.cases.runWord != ts.cases.size - 1)) {
+                ts.cases.runWord  =  ts.cases.size;
+                ts.cases.runFree  =  48;
                 ++ts.cases.size;
             }
-        }
-    } else if (ts.curField->typ == charType) {
-        /* The next byte of the word the chars just before it began, from
-           the top down, as b6cc lays them. */
-        if ((ts.cases.runFree < 8) || (ts.cases.runWord != ts.cases.size - 1)) {
-            ts.cases.runWord  =  ts.cases.size;
-            ts.cases.runFree  =  48;
-            ++ts.cases.size;
-        }
-        ts.curField->fpk.p.pckfield  =  true;
-        ts.curField->fpk.p.width  =  8;
-        ts.curField->fpk.p.shift  =  ts.cases.runFree - 8;
-        ts.curField->pck.p.offset  =  ts.cases.runWord;
-        ts.cases.runFree  =  ts.cases.runFree - 8;
-    } else if (ts.curField->typ.p.pk == kindArray && isCharBased(ts.curField->typ)) {
-        /* An array of chars goes on from the last char's byte, and what
-           follows it from its own last; its first byte is kept in shift. */
-        if ((ts.cases.runFree >= 8) && (ts.cases.runWord == ts.cases.size - 1)) {
-            bias  =  (48 - ts.cases.runFree) / 8;
-            ts.curField->pck.p.offset  =  ts.cases.runWord;
+            fld->fpk.p.pckfield  =  true;
+            fld->fpk.p.width  =  8;
+            fld->fpk.p.shift  =  ts.cases.runFree - 8;
+            fld->pck.p.offset  =  ts.cases.runWord;
+            ts.cases.runFree  =  ts.cases.runFree - 8;
+        } else if (fld->typ.p.pk == kindArray && isCharBased(fld->typ)) {
+            /* An array of chars goes on from the last char's byte, and what
+               follows it from its own last; its first byte is kept in shift. */
+            if ((ts.cases.runFree >= 8) && (ts.cases.runWord == ts.cases.size - 1)) {
+                bias  =  (48 - ts.cases.runFree) / 8;
+                fld->pck.p.offset  =  ts.cases.runWord;
+            } else {
+                bias  =  0;
+                fld->pck.p.offset  =  ts.cases.size;
+            }
+            fld->fpk.p.pckfield  =  false;
+            fld->fpk.p.shift  =  bias;
+            endByte  =  bias + byteSize(fld->typ);
+            ts.cases.size  =  fld->pck.p.offset + (endByte + 5) / 6;
+            ts.cases.runFree  =  0;
+            if (endByte % 6 != 0) {
+                ts.cases.runWord  =  ts.cases.size - 1;
+                ts.cases.runFree  =  48 - 8 * (endByte % 6);
+            }
         } else {
-            bias  =  0;
-            ts.curField->pck.p.offset  =  ts.cases.size;
+            fld->fpk.p.pckfield  =  false;
+            fld->pck.p.offset  =  ts.cases.size;
+            ts.cases.size += typeSize(fld->typ);
         }
-        ts.curField->fpk.p.pckfield  =  false;
-        ts.curField->fpk.p.shift  =  bias;
-        endByte  =  bias + byteSize(ts.curField->typ);
-        ts.cases.size  =  ts.curField->pck.p.offset + (endByte + 5) / 6;
-        ts.cases.runFree  =  0;
-        if (endByte % 6 != 0) {
-            ts.cases.runWord  =  ts.cases.size - 1;
-            ts.cases.runFree  =  48 - 8 * (endByte % 6);
-        }
-    } else {
-        ts.curField->fpk.p.pckfield  =  false;
-        ts.curField->pck.p.offset  =  ts.cases.size;
-        ts.cases.size += typeSize(ts.curField->typ);
     }
 } /* packOneField */
 //
