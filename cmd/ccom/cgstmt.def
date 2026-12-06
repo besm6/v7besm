@@ -27,3 +27,6 @@ extern void cgReturn(eptr store, eptr value);
 extern void cgBesmWord(int insn);
 extern void cgBesmOp(int opcode, eptr e, int isLval);
 extern void cgEndBesm();
+extern void formReturn();
+extern void cgRoutine();
+extern void cgEndRoutine(int framed);

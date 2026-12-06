@@ -180,9 +180,9 @@ reaches it off r1; the others pay a `utc`, in some 400 places.
 | `gen` | 2,678 | 3,952 |
 | `parse` | 1,080 | 3,528 |
 | `stmt` | 1,109 | 3,902 |
-| `cgstmt` | 500 | 2,556 |
+| `cgstmt` | 687 | 3,176 |
 | `decl` | 1,122 | 3,343 |
-| `work` | 1,776 | 4,399 |
+| `work` | 1,621 | 4,101 |
 
 `gen`, the code generator, left `work` once its two routines nested in `programme`, `genFullExpr` and
 `formOperator`, could stand at file scope. They took the three of `programme`'s locals only they used;
@@ -231,7 +231,10 @@ tree (`initDisp`: the variable, its members, its elements at constant indexes) i
 an instruction for it and keeping the address field, and `work` calls `parseInitializer` itself
 rather than through `statement()` with a flag in `freeRegs`. The instruction thrown away had taken a
 symbol-table slot when its address was large, so the units with initializers (`gen`, `parse`) now
-number their local symbols differently, and that is the only difference in the text (28 more).
+number their local symbols differently, and that is the only difference in the text (28 more). A routine's entry and exit followed (35 more): `cgRoutine` gives the registers out and
+writes the entry and the register formals' pins, `cgEndRoutine` the exit, the frame size and the
+flags; `defineRoutine` keeps the check of `main` and the body's statements, and passes whether the
+routine needs a frame, which the parser learns from the calls it sees.
 
 ## The support library
 
@@ -432,8 +435,8 @@ of image.
 
 ## Does the compiler fit?
 
-`/usr/bin/ccom` is 21,765 words of 28,672, and its arena takes what is left: 5,824 words, of which
-compiling `work` needs 4,399, and that is the tightest thing about it. The two big files use the buffers
+`/usr/bin/ccom` is 21,800 words of 28,672, and its arena takes what is left: 5,824 words, of which
+compiling `work` needs 4,101, and that is the tightest thing about it. The two big files use the buffers
 stdio keeps for stdin and stdout (`lib/iobufs.c`), since nothing is left for malloc; a first version let
 it fail, and made a system call per character. A program of one's own starts with 6,733 of them free.
 Before the port I had estimated 28,297 in all, arena included.

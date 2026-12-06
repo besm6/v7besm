@@ -7149,10 +7149,6 @@ bool isMain(IdentRecPtr rout)
 
 void parseDecls(int64_t declKind)
 {
-    Word frame;
-
-    IdentRecPtr &procName = curRout.procName;
-
     switch (declKind) {
     case 0: {
         lookupMode = lookDef;
@@ -7165,33 +7161,6 @@ void parseDecls(int64_t declKind)
         printf("IDENT ");
         printTextWord(errName);
         printf(" IN LINE %ld\n", (long)curIdRec->pck.offset);
-    } break;
-    case 2: {
-        /* Entry.  See lib/frame.s. */
-        padToLeft();
-        declKind = procName->r1.pos;
-        frame.ii = moduleOffset - 040000;
-        if (declKind and not has(procName->flags(), 20))
-            symTab[declKind - 074000] = 041000000 + (frame.ii & halfWord);
-        procName->r1.pos = moduleOffset;
-        declKind = argWords(procName->sig()) + (typeSize(procName->typ) > 1 ? 1 : 0);
-        if (has(procName->flags(), 22)) {
-            fprintf(asmOut, "    .globl ");
-            putName(procName->id);
-            putc('\n', asmOut);
-            putName(procName->id);
-            fprintf(asmOut, ":\n");
-        }
-        form1Insn(KITS+13);
-        /* crt0 passes main three words whatever it declares. */
-        formAndAlign(getHelperProc(
-            declKind == 0 and not isMain(procName) ?
-            29 + curProcNesting : curProcNesting));
-        savedHalf = objHalfIdx;
-        form1Insn(0);
-        if (curProcNesting == 2)
-            form1Insn(KVTM+I1+074003);
-        entryEnd = objHalfIdx;
     } break;
     } /* case */
 } /* parseDecls */
@@ -8839,6 +8808,124 @@ void cgEndBesm()
     padToLeft();
     prevOpcode = 1;
 } /* cgEndBesm */
+
+// The routine being compiled: where its code starts, the registers it was
+// given, those its register formals pinned, and the entry's frame-size half
+// and end.
+static int64_t rtStart, rtFree, rtPins;
+
+/* The exit: A is the value, and a void main's is its exit status. */
+void formReturn()
+{
+    IdentRecPtr &procName = curRout.procName;
+
+    if (isMain(procName) and procName->typ == voidType)
+        form1Insn(InsnTemp[XTA]);
+    form1Insn(getHelperProc(33 + curProcNesting) + (KUJ-KVJM-I13));
+} /* formReturn */
+
+/* The entry.  See lib/frame.s. */
+static void cgEntry()
+{
+    IdentRecPtr &procName = curRout.procName;
+    Word frame;
+    int64_t k;
+    padToLeft();
+    k = procName->r1.pos;
+    frame.ii = moduleOffset - 040000;
+    if (k and not has(procName->flags(), 20))
+        symTab[k - 074000] = 041000000 + (frame.ii & halfWord);
+    procName->r1.pos = moduleOffset;
+    k = argWords(procName->sig()) + (typeSize(procName->typ) > 1 ? 1 : 0);
+    if (has(procName->flags(), 22)) {
+        fprintf(asmOut, "    .globl ");
+        putName(procName->id);
+        putc('\n', asmOut);
+        putName(procName->id);
+        fprintf(asmOut, ":\n");
+    }
+    form1Insn(KITS+13);
+    /* crt0 passes main three words whatever it declares. */
+    formAndAlign(getHelperProc(
+        k == 0 and not isMain(procName) ?
+        29 + curProcNesting : curProcNesting));
+    savedHalf = objHalfIdx;
+    form1Insn(0);
+    if (curProcNesting == 2)
+        form1Insn(KVTM+I1+074003);
+    entryEnd = objHalfIdx;
+} /* cgEntry */
+
+// The register formals pinned, as registerDecls pins a block's pointers but
+// from the formal; returns the registers claimed.
+static int64_t pinFormals()
+{
+    int64_t claimed = Bits();
+    for (IdentRecPtr r = curRout.regFormals; r; r = r->list()) {
+        IdentRecPtr formal = reinterpret_cast<IdentRecPtr>(r->value());
+        curExpr = mkExpr(DEREF, ptrBase(r->typ),
+                         mkExpr(GETVAR, r->typ, (ExprPtr)formal, NULL), NULL);
+        (void) formOperator(SETREG);
+        claimed = (claimed | Bits(curVal.ii)) & auxRegs;
+        r->value() = reinterpret_cast<int64_t>(pinList);
+    }
+    return claimed;
+} /* pinFormals */
+
+/* A routine's body begins: the registers given out afresh, and below level
+   1, where nothing is generated, the entry and the register formals. */
+void cgRoutine()
+{
+    objHalfIdx = 2;
+    objBuffer[1] = 0;
+    curInsnTemplate = InsnTemp[XTA];
+    rtStart = moduleOffset;
+    pinList = NULL;
+    arithMode = 1;
+    liveRegs = Bits();
+    pinRegs = Bits();
+    freeRegs = BitRange(curProcNesting+1, 5);
+    auxRegs = freeRegs & ~ Bits(minel(freeRegs));
+    rtFree = freeRegs;
+    usedRegs = BitRange(1,15) & ~ freeRegs;
+    if (curProcNesting != 1)
+        cgEntry();
+    curRout.sizeCount = curRout.localSize;
+    rtPins = pinFormals();
+} /* cgRoutine */
+
+void outputObjFile();
+
+/* The body is done: the exit, the frame size, the flags.  framed: the routine
+   calls, or is reached from elsewhere. */
+void cgEndRoutine(bool framed)
+{
+    IdentRecPtr &procName = curRout.procName;
+    int64_t &sizeCount = curRout.sizeCount;
+    int64_t k;
+
+    usedRegs = usedRegs | rtPins;
+    procName->flags() = (usedRegs & BitRange(0,15)) | (procName->flags() & ~ rtFree);
+    /* An empty body needs no frame: the return goes straight back through
+       M13 and no register is disturbed.  A body with anything in it borrows
+       a scratch display register to hold the link, and a routine without a
+       frame has nowhere to save what it borrows -- its callers no longer
+       rebuild the display, so it gets a frame like everything else. */
+    if (not framed and objHalfIdx == entryEnd and sizeCount == 0 and
+        (usedRegs & BitRange(1,15)) != BitRange(1,15)) {
+        k = argWords(procName->sig());
+        objBuffer[1] = k < 2 ?
+            int64_t(KUJ+I13) << 24 | KUTC :
+            int64_t(KUTM+SP + getValueOrAllocSymtab(1 - k)) << 24 | (KUJ+I13);
+        objHalfIdx = 4;
+        moduleOffset = rtStart + 1;
+        procName->flags() = procName->flags() | Bits(25);
+    } else {
+        formReturn();
+        setObjHalf(savedHalf, sizeCount | (KUTM+SP));
+    }
+    outputObjFile();
+} /* cgEndRoutine */
 // ----------------------------------------------------------------------------
 
 void forStatement()
@@ -9299,15 +9386,6 @@ void constExpr()
     myrollup(boundary);
 } /* constExpr */
 
-/* The exit: A is the value, and a void main's is its exit status. */
-void formReturn()
-{
-    IdentRecPtr &procName = curRout.procName;
-
-    if (isMain(procName) and procName->typ == voidType)
-        form1Insn(InsnTemp[XTA]);
-    form1Insn(getHelperProc(33 + curProcNesting) + (KUJ-KVJM-I13));
-} /* formReturn */
 
 void returnOp() {
     IdentRecPtr &procName = curRout.procName;
@@ -9750,37 +9828,14 @@ void outputObjFile()
 }
 
 
-// The register formals pinned, as registerDecls pins a block's pointers but
-// from the formal; returns the registers claimed.
-static int64_t pinFormals()
-{
-    int64_t claimed = Bits();
-    for (IdentRecPtr r = curRout.regFormals; r; r = r->list()) {
-        IdentRecPtr formal = reinterpret_cast<IdentRecPtr>(r->value());
-        curExpr = mkExpr(DEREF, ptrBase(r->typ),
-                         mkExpr(GETVAR, r->typ, (ExprPtr)formal, NULL), NULL);
-        (void) formOperator(SETREG);
-        claimed = (claimed | Bits(curVal.ii)) & auxRegs;
-        r->value() = reinterpret_cast<int64_t>(pinList);
-    }
-    return claimed;
-} /* pinFormals */
 
 void defineRoutine(bool bodyBlock = false)
 {
-    int64_t formalPins;
-    Word startPos;
     IdentRecPtr mainRec = NULL;   /* only read when hasMain says it was found */
-    Word tmpWord;
     bool hasMain = false;
     SigPtr mainSig = NULL;
     IdentRecPtr &procName = curRout.procName;
-    int64_t &sizeCount = curRout.sizeCount;
-    int64_t &localSize = curRout.localSize;
 
-    objHalfIdx = 2;
-    objBuffer[1] = 0;
-    curInsnTemplate = InsnTemp[XTA];
     needsFrame = has(procName->flags(), 22) or has(procName->flags(), 23);
     if (curProcNesting == 1) {
         // Nothing is generated at level 1: crt0 calls main().
@@ -9802,20 +9857,8 @@ void defineRoutine(bool bodyBlock = false)
                 error(40); /*errIncompatibleArgumentTypes*/
         }
     }
-    startPos.ii = moduleOffset;    /* startPos := ; (accumulator = moduleOffset) */
     lookup2 = lookUse;
-    pinList = NULL;
-    arithMode = 1;
-    liveRegs = Bits();
-    pinRegs = Bits();
-    freeRegs = BitRange(curProcNesting+1, 5);
-    auxRegs = freeRegs & ~ Bits(minel(freeRegs));
-    tmpWord.ii = freeRegs;
-    usedRegs = BitRange(1,15) & ~ freeRegs;
-    if (curProcNesting != 1)
-        parseDecls(2);
-    sizeCount = localSize;
-    formalPins = pinFormals();
+    cgRoutine();
     if (not bodyBlock and SY != BEGINSY and CH)
         requiredSymErr(BEGINSY);
     if (bodyBlock) {
@@ -9842,27 +9885,7 @@ void defineRoutine(bool bodyBlock = false)
                 errAndSkip(errBadSymbol, skipToSet);
         } while (not done);
     }
-    usedRegs = usedRegs | formalPins;
-    procName->flags() = (usedRegs & BitRange(0,15)) | (procName->flags() & ~ tmpWord.ii);
-    /* An empty body needs no frame: the return goes straight back through
-       M13 and no register is disturbed.  A body with anything in it borrows
-       a scratch display register to hold the link, and a routine without a
-       frame has nowhere to save what it borrows -- its callers no longer
-       rebuild the display, so it gets a frame like everything else. */
-    if (not needsFrame and objHalfIdx == entryEnd and sizeCount == 0 and
-        (usedRegs & BitRange(1,15)) != BitRange(1,15)) {
-        tmpWord.ii = argWords(procName->sig());
-        objBuffer[1] = tmpWord.ii < 2 ?
-            int64_t(KUJ+I13) << 24 | KUTC :
-            int64_t(KUTM+SP + getValueOrAllocSymtab(1 - tmpWord.ii)) << 24 | (KUJ+I13);
-        objHalfIdx = 4;
-        moduleOffset = startPos.ii + 1;
-        procName->flags() = procName->flags() | Bits(25);
-    } else {
-        formReturn();
-        setObjHalf(savedHalf, sizeCount | (KUTM+SP));
-    }
-    outputObjFile();
+    cgEndRoutine(needsFrame);
 } /* defineRoutine */
 
 /* The type and the number regSysProc gives the next routine it registers. */
