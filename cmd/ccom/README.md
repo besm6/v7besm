@@ -74,7 +74,8 @@ stays where it was passed, and its name is a register pointer pinned from it rig
 (`pinFormals`), which costs a `wtc` and a `vtm`. `makeFormals` hashes the pointer's record in the
 formal's place, its value the formal until it is pinned, and chains them for `programme` as it does
 the struct-return pointer. The signature does not say `register`, so a prototype without it and a
-definition with it agree, as in C.
+definition with it agree, as in C. Assignment and `++`/`--` cost the image 127 words and formals 85;
+compiling `work` takes 1,291 words of stack.
 
 ## The text printer
 
@@ -129,12 +130,12 @@ reaches it off r1; the others pay a `utc`, in some 400 places.
 |---|--:|--:|
 | `lex` | 1,095 | 3,292 |
 | `out` | 1,151 | 3,159 |
-| `expr` | 1,598 | 4,049 |
-| `gen` | 2,534 | 3,837 |
-| `parse` | 1,078 | 3,506 |
-| `stmt` | 1,319 | 3,868 |
-| `decl` | 1,161 | 3,337 |
-| `work` | 1,742 | 4,322 |
+| `expr` | 1,617 | 4,081 |
+| `gen` | 2,603 | 3,883 |
+| `parse` | 1,098 | 3,528 |
+| `stmt` | 1,325 | 3,884 |
+| `decl` | 1,160 | 3,343 |
+| `work` | 1,823 | 4,439 |
 
 `gen`, the code generator, left `work` once its two routines nested in `programme`, `genFullExpr` and
 `formOperator`, could stand at file scope. They took the three of `programme`'s locals only they used;
@@ -361,8 +362,8 @@ of image.
 
 ## Does the compiler fit?
 
-`/usr/bin/ccom` is 21,359 words of 28,672, and its arena takes what is left: 6,272 words, of which
-compiling `work` needs 4,322, and that is the tightest thing about it. The two big files use the buffers
+`/usr/bin/ccom` is 21,557 words of 28,672, and its arena takes what is left: 6,016 words, of which
+compiling `work` needs 4,439, and that is the tightest thing about it. The two big files use the buffers
 stdio keeps for stdin and stdout (`lib/iobufs.c`), since nothing is left for malloc; a first version let
 it fail, and made a system call per character. A program of one's own starts with 6,733 of them free.
 Before the port I had estimated 28,297 in all, arena included.
