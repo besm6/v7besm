@@ -71,7 +71,7 @@ static void constExpr();
 // goes to lookUse for the whole expression and back to the caller's afterwards,
 // which is what lets a size inside a record body reach them at all.  lookup2
 // must move with lookupMode, since every inSymbol() resets lookupMode from it.
-static void parseArrSz(int *asize) {
+static void parseArrSz(register int *asize) {
 int savedLookup;
     savedLookup  =  lookup2;
     lookup2  =  lookupMode  =  lookUse;

@@ -136,7 +136,7 @@ static void parseLval() {
    callee's record, a call through a pointer (callee != NULL, a value of
    pointer-to-routine type) from the type, which carries the whole calling
    convention. */
-void parseCallArgs(irptr subroutine, eptr callee) {
+void parseCallArgs(register irptr subroutine, eptr callee) {
 int noArgs, tooMany, isVarArg;
 eptr curActual, callExpr, argList;
 sigptr curSig;

@@ -230,7 +230,7 @@ extern int isIntTyp(tptr t) {
 } /* isIntTyp */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-extern tptr parseLiteral(int *litValue, int allowSign) {
+extern tptr parseLiteral(register int *litValue, int allowSign) {
 operator sign;
 tptr ret;
     *litValue  =  curToken.i;
@@ -884,7 +884,7 @@ extern void badExpr() {
 } /* badExpr */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-static void castToReal(eptr *value) {
+static void castToReal(register eptr *value) {
     /* Fold at construction when the operand is already constant, so a mixed
        int/real constant expression collapses to a single GETENUM node (the
        one case bldArithOp routes through here). */

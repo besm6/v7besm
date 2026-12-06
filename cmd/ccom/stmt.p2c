@@ -1036,7 +1036,7 @@ L8888:      skip(skipToSet | statEndSys);
     curRout.localSize  =  stmtLocalSize;
 }//
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-void parseConstDeclValue(tptr declared, tptr *typ, int *value) {
+void parseConstDeclValue(tptr declared, register tptr *typ, int *value) {
 eptr boundary;
 int capacity, extent;
 int wasText;

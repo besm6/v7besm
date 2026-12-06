@@ -349,7 +349,7 @@ const int disNormTemplate = KNTR+7;
 } /* disableNorm */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-extern void formJump(int *arg) {
+extern void formJump(register int *arg) {
 int pos;
     if (prevOpcode != KUJ) {
         pos  =  objHalfIdx;

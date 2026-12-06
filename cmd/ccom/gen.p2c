@@ -425,7 +425,7 @@ static void negateCond() {
    reach this helper: they are lowered to pointer arithmetic and DEREF before
    code generation.  A constant-only index stays intact so genGetElt can keep
    doing compile-time bounds checking against the declared bounds. */
-static eptr stripIdx(register eptr idx, int *offset) {
+static eptr stripIdx(register eptr idx, register int *offset) {
 eptr c;
     *offset = 0;
     while ((idx->op == INTPLUS) || (idx->op == INTMINUS)) {
@@ -2073,7 +2073,7 @@ L10122:         insnList->tail->mode  =  insnMode;
 /* A condition `x != 0' is `x', and `x == 0' is `!x', when x is an integer or
    a pointer: a word is zero just when it equals 0.  Not a float, whose zero
    need not be the zero word.  Looks under the NOTOPs a do-while adds. */
-static eptr zeroTest(eptr e) {
+static eptr zeroTest(register eptr e) {
 eptr x;
     if (e->op == NOTOP) {
         e->expr1 = zeroTest(e->expr1);
