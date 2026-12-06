@@ -11,6 +11,26 @@ float fa[3];
 rec r1, r2;
 rec *ptrs[2];
 //
+// A variable index: into C with a WTC, or from the accumulator.
+int ib[6];
+rec ra[3];
+void vary(register int *p, int j) {
+    int x, i;
+    x = p[j];
+    p[j] = x + 10;
+    p[j + 1] = p[j] * 2;
+    i = 4;
+    p[i] = p[i - 1] + p[j];
+    p[i]++;
+    p[j] += 5;
+    printf(" VARY=%d %d %d %d %d %d X=%d\n", ib[0], ib[1], ib[2], ib[3], ib[4], ib[5], x);
+}
+void recs(register rec *r, int k) {
+    r[k].a = r[k - 1].a + 1;
+    r[k + 1].a = r[k].a * 3;
+    printf(" RECS=%d %d %d\n", r[0].a, r[1].a, r[2].a);
+}
+//
 // A formal: summing through it.
 int sum(register int *a, int n) {
     int s;
@@ -25,6 +45,10 @@ void main(int argc, char **argv) {
     fa[0] = 1.5; fa[1] = 2.5; fa[2] = 4.0;
     r1.a = 10; r2.a = 20; ptrs[0] = &r1; ptrs[1] = &r2;
     printf(" SUM=%d\n", sum(ia, 6));
+    for (i = 0; i < 6; i++) ib[i] = i;
+    vary(ib, 1);
+    ra[0].a = 6;
+    recs(ra, 1);
     { register int *p = &ia[1];
       *p = *p + 100;
       p[2] = p[1] + p[-1];

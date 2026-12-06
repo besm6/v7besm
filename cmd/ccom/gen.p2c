@@ -462,6 +462,19 @@ static int allocGlobalObject(register irptr arg) {
 } /* allocGlobalObject */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* The register of p in p + i, p a register pointer in r2..r6 and i not a
+   constant, else 0. */
+static int regIndex(register eptr e) {
+    if (e->op != INTPLUS || e->expr2->op == GETENUM || ! isRegPtr(e->expr1))
+        return 0;
+    { register expr *pin = e->expr1->expr1;
+        if (pin->typ.p.psize || 6 < pin->typ.p.pad)
+            return 0;
+        return pin->typ.p.pad;
+    }
+} /* regIndex */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 static int isCheapLval(register eptr e) {
 /* An lvalue whose address is reached without touching the accumulator and
    without side effects: a plain variable, a dereference of one, a field of
@@ -477,7 +490,10 @@ static int isCheapLval(register eptr e) {
 int idxOffset;
     switch (e->op) {
     case GETVAR:   return true;
-    case DEREF:    return e->expr1->op == GETVAR || isRegPtr(e->expr1);
+    case DEREF:    return e->expr1->op == GETVAR || isRegPtr(e->expr1) ||
+                          e->expr1->op == INTPLUS && isRegPtr(e->expr1->expr1) &&
+                          (e->expr1->expr2->op == GETENUM ||
+                           regIndex(e->expr1) && e->expr1->expr2->op == GETVAR);
     case GETFIELD: return isCheapLval(e->expr1);
     case GETELT:   return stripIdx(e->expr2, &idxOffset)->op == GETVAR;
     case NOOP:     return (e->typ.p.psize != 0) | has(liveRegs, e->typ.p.pad);
@@ -1864,6 +1880,32 @@ L10122:         insnList->tail->mode  =  insnMode;
                 if (isRegPtr(ptr)) {
                     genFullExpr(ptr->expr1);
                     insnList->disp += work;
+                } else if ((work = regIndex(ptr))) {
+                    /* A variable index on one in r2..r6, as genGetElt has an
+                       array's: into C by a WTC, or from the accumulator, and
+                       the register the base. */
+                    genFullExpr(ptr->expr2);
+                    if (insnList->ilm == ilCOND ||
+                        insnList->ilm == ilLVAL && insnList->st != stWORD)
+                        prepLoad();
+                    if (insnList->ilm == ilRVAL)
+                        insnList->addrmd  =  15;
+                    else {
+                        curInsnTemplate  =  KWTC;
+                        prepLoad();
+                        curInsnTemplate  =  KXTA;
+                        insnList->addrmd  =  16;
+                        /* A WTC leaves the accumulator alone. */
+                        insnList->regsused &= ~E48;
+                    }
+                    { register insnltyp *il = insnList;
+                        il->ilm  =  ilLVAL;
+                        il->st  =  stWORD;
+                        il->payload  =  indexreg[work];
+                        il->disp  =  0;
+                        il->width  =  0;
+                        il->shift  =  0;
+                    }
                 } else {
                     genFullExpr(ptr);
                     genDeref();

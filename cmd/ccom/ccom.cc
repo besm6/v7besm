@@ -4223,7 +4223,12 @@ bool isCheapLval(ExprPtr e)
     int64_t idxOffset;
     switch (e->op) {
     case GETVAR:   return true;
-    case DEREF:    return e->expr1->op == GETVAR or isRegPtr(e->expr1);
+    case DEREF:    return e->expr1->op == GETVAR or isRegPtr(e->expr1) or
+                          (e->expr1->op == INTPLUS and
+                           isRegPtr(e->expr1->expr1) and
+                           (e->expr1->expr2->op == GETENUM or
+                            (e->expr1->expr2->op == GETVAR and
+                             e->expr1->expr1->expr1->vt.typ.p.psize == 0)));
     case GETFIELD: return isCheapLval(e->expr1);
     case GETELT:   return stripIdx(e->expr2, idxOffset)->op == GETVAR;
     case NOOP:     return e->vt.typ.p.psize != 0
@@ -5634,6 +5639,33 @@ L10122:
                 if (isRegPtr(ptr)) {
                     genFullExpr(ptr->expr1);
                     insnList->disp = insnList->disp + off;
+                } else if (ptr->op == INTPLUS and isRegPtr(ptr->expr1) and
+                           ptr->expr1->expr1->vt.typ.p.psize == 0 and
+                           ptr->expr1->expr1->vt.typ.p.pad <= 6) {
+                    /* A variable index on one in r2..r6, as genGetElt has
+                       an array's: into C by a WTC, or from the accumulator,
+                       and the register the base. */
+                    genFullExpr(ptr->expr2);
+                    if (insnList->ilm == ilCOND or
+                        (insnList->ilm == ilLVAL and insnList->st != stWORD))
+                        prepLoad();
+                    if (insnList->ilm == ilRVAL)
+                        insnList->addrmd = 15;
+                    else {
+                        curInsnTemplate = InsnTemp[WTC];
+                        prepLoad();
+                        curInsnTemplate = InsnTemp[XTA];
+                        insnList->addrmd = 16;
+                        /* A WTC leaves the accumulator alone. */
+                        insnList->regsused = insnList->regsused & ~ Bits(0);
+                    }
+                    insnList->ilm = ilLVAL;
+                    insnList->st = stWORD;
+                    insnList->payload.ii =
+                        indexreg[ptr->expr1->expr1->vt.typ.p.pad];
+                    insnList->disp = 0;
+                    insnList->width = 0;
+                    insnList->shift = 0;
                 } else {
                     genFullExpr(ptr);
                     genDeref();

@@ -89,8 +89,12 @@ otherwise, `test/run/172_register_word.p2c`): a `char *` and a `void *` carry a 
 address, which no index register holds, and a pointer to a routine is called through, not
 dereferenced. `p->f` is the register and the member's offset, `*p` the register, and `p[c]` or
 `*(p + c)`, for a constant `c`, the register and `c` (in `genFullExpr`'s `DEREF` arm), so
-`p[2] = p[1] + p[-1]` is three instructions; a variable index goes the general way, through the
-pointer's value. An array initializer decays, as in an assignment. Indexing a register pointer
+`p[2] = p[1] + p[-1]` is three instructions. A variable index on one in r2..r6 is put in C, as
+`genGetElt` puts an array's: `wtc i; 4 xta` for `p[i]`, or the index worked out in the accumulator
+for `p[i + 1]` or a struct element; `p[i]++` reads and writes it so, twice, without saving the
+address (`isCheapLval`). It went through the pointer's value and M14 before, four instructions.
+That costs 77 words of the compiler's image, and it gives back 11. One in a slot still goes the
+general way: computing the index could need M14, where the slot is loaded. An array initializer decays, as in an assignment. Indexing a register pointer
 used to build the subscript on the name's own record, which generates nothing: a struct register
 pointer indexed was miscompiled all along. **A formal may be one too**, `f(register T *p)` (`test/run/170_register_formal.p2c`): it
 stays where it was passed, and its name is a register pointer pinned from it right after the entry
@@ -397,7 +401,7 @@ of image.
 
 ## Does the compiler fit?
 
-`/usr/bin/ccom` is 21,420 words of 28,672, and its arena takes what is left: 6,208 words, of which
+`/usr/bin/ccom` is 21,497 words of 28,672, and its arena takes what is left: 6,080 words, of which
 compiling `work` needs 4,420, and that is the tightest thing about it. The two big files use the buffers
 stdio keeps for stdin and stdout (`lib/iobufs.c`), since nothing is left for malloc; a first version let
 it fail, and made a system call per character. A program of one's own starts with 6,733 of them free.
