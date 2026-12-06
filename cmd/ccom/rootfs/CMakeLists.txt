@@ -13,7 +13,7 @@ add_custom_command(OUTPUT ${_out}
     COMMAND ${CMAKE_COMMAND} -E copy ${_dir}/ccom ${_out}
     COMMAND sh -c "${B6NM} -n ${_out} > ccom.nm"
     COMMAND sh -c "${B6DISASM} -c ${_out} > ccom.dis"
-    DEPENDS ${_units} ${_src}/unit.sh ${_src}/native.sh b6ccom
+    DEPENDS ${_units} ${_src}/unit.sh ${_src}/defs.awk ${_src}/native.sh b6ccom
             ${CMAKE_BINARY_DIR}/cmd/ccom/lib/libccom.a
             ${B6_LIBC_DIR}/crt0.o ${B6_LIBC_DIR}/libc.a
     WORKING_DIRECTORY ${_dir}

@@ -101,20 +101,23 @@ raw *short* opcodes and different instructions.
 
 P2C had the compiler in one module, as Dubna's linker wanted. Split, each unit is a smaller job for
 the machine. The language has no include, so `unit.sh` glues a unit from `defs.p2c`, the lines of the
-others' `.def` files that name something the unit mentions, and its own text; an unused declaration
-would cost ten words of arena. Each shared variable is defined in the unit that uses it most, which
+others' `.def` files that name something the unit mentions, and its own text. Of `defs.p2c` it keeps
+only what the unit reaches (`defs.awk`): a declaration that declares a name the unit, its `.def` lines
+or a declaration already kept mentions, and of a `const` list the constants so named. An enum stays
+whole, its values depending on their order. An unused declaration would cost arena all the same: the
+cut gave every unit 945 to 1,247 words, each unit's text the same to the byte. Each shared variable is defined in the unit that uses it most, which
 reaches it off r1; the others pay a `utc`, in some 400 places.
 
 | Unit | Text | Arena while compiling it |
 |---|--:|--:|
-| `lex` | 1,095 | 4,539 |
-| `out` | 1,151 | 4,124 |
-| `expr` | 1,598 | 5,151 |
-| `gen` | 2,534 | 4,822 |
-| `parse` | 1,078 | 4,676 |
-| `stmt` | 1,319 | 4,745 |
-| `decl` | 1,161 | 4,573 |
-| `work` | 1,742 | 5,267 |
+| `lex` | 1,095 | 3,292 |
+| `out` | 1,151 | 3,159 |
+| `expr` | 1,598 | 4,049 |
+| `gen` | 2,534 | 3,837 |
+| `parse` | 1,078 | 3,506 |
+| `stmt` | 1,319 | 3,868 |
+| `decl` | 1,161 | 3,337 |
+| `work` | 1,742 | 4,322 |
 
 `gen`, the code generator, left `work` once its two routines nested in `programme`, `genFullExpr` and
 `formOperator`, could stand at file scope. They took the three of `programme`'s locals only they used;
@@ -342,7 +345,7 @@ of image.
 ## Does the compiler fit?
 
 `/usr/bin/ccom` is 21,359 words of 28,672, and its arena takes what is left: 6,272 words, of which
-compiling `work` needs 5,267, and that is the tightest thing about it. The two big files use the buffers
+compiling `work` needs 4,322, and that is the tightest thing about it. The two big files use the buffers
 stdio keeps for stdin and stdout (`lib/iobufs.c`), since nothing is left for malloc; a first version let
 it fail, and made a system call per character. A program of one's own starts with 6,733 of them free.
 Before the port I had estimated 28,297 in all, arena included.

@@ -5,12 +5,14 @@
 #
 # The language has no include: a unit is the shared declarations, what it uses
 # of what the other units offer -- a line a name -- and its own text.  Names it
-# does not mention are left out, each taking ten words of the compiler's arena.
+# does not reach are left out, of the .def lines and of defs.p2c (defs.awk):
+# each would take words of the compiler's arena.
 cd "$(dirname "$0")" || exit 1
 case $1 in
 workmain) exec cat workmain.p2c ;;
 esac
-cat defs.p2c
+tmp=$(mktemp) || exit 2
+trap 'rm -f "$tmp"' EXIT
 for u in lex out expr gen parse stmt decl work; do
     [ "$u" = "$1" ] || cat "$u.def"
 done | awk -v unit="$1.p2c" '
@@ -28,5 +30,6 @@ done | awk -v unit="$1.p2c" '
         if (!(name in used))
             next
     }
-    { print }'
-cat "$1.p2c"
+    { print }' >"$tmp"
+awk -f defs.awk -v unit="$1.p2c" -v defs=defs.p2c <"$tmp"
+cat "$tmp" "$1.p2c"
