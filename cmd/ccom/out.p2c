@@ -631,7 +631,9 @@ int noElide, i, tempInsn, cond;
             lab->offset  =  moduleOffset;
         } else {
             curInsn -= macro;
-            curVal.i  =  curInsn & 03700000;
+            /* The opcode and the register field: VZM and V1M name a
+               register. */
+            curVal.i  =  curInsn & 077700000;
             jumpType  =  curVal.i;
             curVal.i  =  curInsn & 077777;
             lab  =  (oiptr)curVal.i;
@@ -689,6 +691,11 @@ int cond;
             switch (bufPos) {
             case 0: addJumpInsn(KUZA); break;
             case 1: addJumpInsn(KU1A); break;
+            case mcREGJUMP:
+                tempInsn  =  curInsn / 4096;
+                curInsn  =  curInsn % 4096;
+                addJumpInsn((tempInsn & 1 ? KV1M : KVZM) + indexreg[tempInsn / 2]);
+                break;
             case 2:
                 tempInsn  =  curInsn % 4096U;
                 curInsn /= 4096U;

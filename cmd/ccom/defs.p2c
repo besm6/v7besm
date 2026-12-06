@@ -43,6 +43,9 @@ const int macro = 0100000000,
           mdNoElide = 8,
           insnNoElide = 8 * macro,      // bit 27
           mcJUMP = 2,
+    /* VZM, or V1M, to a label: offset/4096 is 2*reg, plus 1 for V1M, and
+       offset%4096 the label. */
+          mcREGJUMP = 23,
           mcPOP = 4,
           mcPUSH = 5,
           mcMULTI = 7,

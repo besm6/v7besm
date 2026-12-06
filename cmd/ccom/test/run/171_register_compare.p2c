@@ -46,10 +46,26 @@ void zero(register node *p, int i) {
     if (p == NULL && i != 0) printf(" AND");
     printf("\n");
 }
+// In && and ||, and under a ?:: each a VZM or V1M on its register.
+int both(register rec *p, register rec *q, int i) {
+    int m;
+    m = 0;
+    if (p && q) m = m | 1;
+    if (p || q) m = m | 2;
+    if (!p && q) m = m | 4;
+    if (p == NULL || q != NULL) m = m | 8;
+    if (p != NULL && i == 0) m = m | 16;
+    if (!(p || q)) m = m | 32;
+    if (p && q && i) m = m | 64;
+    while (p && i) { i--; m = m + 128; }
+    return m + (q ? 1000 : 2000);
+}
 void main(int argc, char **argv) {
     q = &arr[1];
     f(&arr[1]); f(&arr[0]); f(&arr[3]); f(NULL);
     g();
     n1.v = 1; n1.next = &n2; n2.v = 2; n2.next = &n3; n3.v = 4;
     zero(&n1, 3);
+    printf(" %d %d %d %d\n", both(&arr[0], &arr[1], 0), both(&arr[0], NULL, 1),
+           both(NULL, &arr[1], 2), both(NULL, NULL, 0));
 }

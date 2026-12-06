@@ -127,6 +127,9 @@ const int64_t
     mdNoElide = 8,
     insnNoElide = 8 * macro,      /* bit 27 */
     mcJUMP = 2,
+    // VZM, or V1M, to a label: offset/4096 is 2*reg, plus 1 for V1M, and
+    // offset%4096 the label.
+    mcREGJUMP = 23,
     mcPOP = 4,
     mcPUSH = 5,
     mcMULTI = 7,
@@ -3623,7 +3626,8 @@ static void processInsn(int64_t bufPos)
         lab->offset = moduleOffset;
     } else {
         curInsn.ii = curInsn.ii - macro;
-        curVal.ii = curInsn.ii & (Bits(0, 1, 3) | BitRange(28,32));
+        // The opcode and the register field: VZM and V1M name a register.
+        curVal.ii = curInsn.ii & (Bits(0, 1, 3) | BitRange(24,32));
         jumpType = curVal.ii;
         curVal.ii = (Bits(0, 1, 3) | BitRange(33,47)) & curInsn.ii;
         lab = reinterpret_cast<OneInsn*>(ptr(curVal.ii));
@@ -3685,6 +3689,12 @@ void genOneOp() {
                 break;
             case 1:
                 addJumpInsn(InsnTemp[U1A]);
+                break;
+            case mcREGJUMP:
+                tempInsn.ii = curInsn.ii / 4096;
+                curInsn.ii = curInsn.ii % 4096;
+                addJumpInsn((tempInsn.ii & 1 ? KV1M : KVZM) +
+                            indexreg[tempInsn.ii / 2]);
                 break;
             case 2: {
                   tempInsn.ii = curInsn.ii % 4096;
@@ -4223,6 +4233,10 @@ bool isCheapLval(ExprPtr e)
     int64_t idxOffset;
     switch (e->op) {
     case GETVAR:   return true;
+    /* The INTPLUS arm lets genRMWAssign walk p[c] and p[i], p a register
+       pointer, twice rather than save the address: p[i]++ is five
+       instructions.  Dropping it costs only speed, and saves 16 words of the
+       native image (README, "Calls and frames"). */
     case DEREF:    return e->expr1->op == GETVAR or isRegPtr(e->expr1) or
                           (e->expr1->op == INTPLUS and
                            isRegPtr(e->expr1->expr1) and
@@ -4260,8 +4274,21 @@ bool omegaIsZeroTest(ExprPtr e)
    conditional jump genBoolAnd is about to emit on it.  Same two obligations
    formOperator(BRANCH) has: a load must survive the peephole, and a value
    that did not come from one needs the AEX. */
+/* The register of a register pointer that is all the list does, `ita r' with
+   r in 2..6, else 0: VZM and V1M test the register itself. */
+int64_t regAlone()
+{
+    int64_t code = insnList->head ? insnList->head->code : 0;
+    if (insnList->ilm == ilRVAL and insnList->head == insnList->tail and
+        KITA + 2 <= code and code <= KITA + 6)
+        return code - KITA;
+    return 0;
+} /* regAlone */
+
 void prepBoolArg(ExprPtr e)
 {
+    if (regAlone())
+        return;
     bool wasLval = insnList->ilm == ilLVAL;
     prepLoad();
     if (wasLval)
@@ -4360,6 +4387,18 @@ L33:        prepLoad();
     insnList->regsused = insnList->regsused | Bits(0L);
 } /* tryFlip */
 
+/* The jump on one side of && or ||, to label: on a register pointer alone,
+   `ita r', a VZM or V1M on its register in place of the load. */
+static void boolJump(bool neg, int64_t label)
+{
+    int64_t reg = regAlone();
+    if (reg) {
+        insnList->head = insnList->tail = NULL;
+        addInsnAndOffset(macro + mcREGJUMP, 010000 * (2 * reg + neg) + label);
+    } else
+        addInsnAndOffset(macro + neg, label);
+} /* boolJump */
+
 static void genBoolAnd(ExprPtr exprToGen, InsnList * otherIns)
 {
     /* A one-constant pair still takes the ordinary chain path. OROP has
@@ -4398,19 +4437,19 @@ static void genBoolAnd(ExprPtr exprToGen, InsnList * otherIns)
     }
     if (lhsLab == 0) {
         if (rhsLab == 0) {
-            addInsnAndOffset(macro + lhsNeg, joinLab);
+            boolJump(lhsNeg, joinLab);
             lhsList = insnList;
             insnList = otherIns;
-            addInsnAndOffset(macro + rhsNeg, joinLab);
+            boolJump(rhsNeg, joinLab);
         } else {
             if (rhsNeg) {
-                addInsnAndOffset(macro + lhsNeg, joinLab);
+                boolJump(lhsNeg, joinLab);
                 lhsList = insnList;
                 insnList = otherIns;
                 addInsnAndOffset(macro + mcJUMP,
                                  010000 * joinLab + rhsLab);
             } else {
-                addInsnAndOffset(macro + lhsNeg, rhsLab);
+                boolJump(lhsNeg, rhsLab);
                 joinLab = rhsLab;
                 lhsList = insnList;
                 insnList = otherIns;
@@ -4423,11 +4462,11 @@ static void genBoolAnd(ExprPtr exprToGen, InsnList * otherIns)
                                  010000 * joinLab + lhsLab);
                 lhsList = insnList;
                 insnList = otherIns;
-                addInsnAndOffset(macro + rhsNeg, joinLab);
+                boolJump(rhsNeg, joinLab);
             } else {
                 lhsList = insnList;
                 insnList = otherIns;
-                addInsnAndOffset(macro + rhsNeg, lhsLab);
+                boolJump(rhsNeg, lhsLab);
                 joinLab = lhsLab;
             }
         } else {
@@ -4499,10 +4538,7 @@ static void genCondOp(ExprPtr exprToGen)
             elseLab = insnList->payload.ii;
     } else {
         prepBoolArg(exprToGen->expr1);
-        if (has(insnList->regsused, 16))
-            addInsnAndOffset(macro + 1, elseLab);
-        else
-            addInsnAndOffset(macro + 0, elseLab);
+        boolJump(has(insnList->regsused, 16), elseLab);
     }
     forValue = true;
     condChain = insnList;
@@ -5211,6 +5247,8 @@ struct Level {
     operator bool() const { return cnt == 1; }
 };
 
+static ExprPtr zeroTest(ExprPtr e);
+
 void genFullExpr(ExprPtr exprToGen)
 {
     bool arg1Const, arg2Const;
@@ -5323,6 +5361,10 @@ L7567:
         return;
     }
     if (curOP < GETELT) {
+        if (curOP == ANDOP or curOP == OROP) {
+            exprToGen->expr1 = zeroTest(exprToGen->expr1);
+            exprToGen->expr2 = zeroTest(exprToGen->expr2);
+        }
         genFullExpr(exprToGen->expr2);
         otherIns = insnList;
         if (curOP == ASSIGNOP)
@@ -5898,7 +5940,7 @@ void formOperator(OpGen op)
     bool noTarget;
     Word spareRegs, pinBit;
     IdentRecPtr slotRec;
-    bool regTest;
+    int64_t regTest;
     int64_t & localSize = curRout.localSize;
     int64_t & sizeCount = curRout.sizeCount;
     /* BRANCH's own target: it starts as the one the caller left in jumpTarget
@@ -6029,13 +6071,9 @@ void formOperator(OpGen op)
             direction = has(insnList->regsused, 16);
             /* A register pointer alone, `ita r': VZM and V1M test the
                register itself, one instruction for the three. */
-            regTest = insnList->ilm == ilRVAL and insnList->head and
-                      insnList->head == insnList->tail and
-                      KITA + 2 <= insnList->head->code and
-                      insnList->head->code <= KITA + 6;
+            regTest = regAlone();
             if (regTest) {
-                nextInsn = (direction ? KV1M : KVZM) +
-                           indexreg[insnList->head->code - KITA];
+                nextInsn = (direction ? KV1M : KVZM) + indexreg[regTest];
                 insnList = NULL;
                 goto formBranch;
             }

@@ -84,7 +84,11 @@ that compares it with a word pointer is folded now, where it was an `xta #0` and
 time; and a branch on `x != 0` is a branch on `x`, and on `x == 0` one on `!x`, when `x` is an
 integer or a pointer (`zeroTest`; not a float, whose zero need not be the zero word). `q == NULL`
 on a plain pointer went from four instructions to `xta q; u1a`. The compiler's image fell 49
-words. **It may point to anything but a `char`, `void` or a routine** (`isWordPtr`; error 71
+words. The same holds on either side of `&&` and `||`, and in the condition of a `?:`: `p && q`
+is `5 vzm; 4 vzm`. There the jumps go to labels that `genOneOp` resolves, so a register's is a
+macro of its own (`mcREGJUMP`, the register and the sense packed above the label as `mcJUMP` packs
+a second label), and the operands of `&&` and `||` are zero-tested as a branch's condition is.
+That took 20 more words off the image. **It may point to anything but a `char`, `void` or a routine** (`isWordPtr`; error 71
 otherwise, `test/run/172_register_word.p2c`): a `char *` and a `void *` carry a byte beside the
 address, which no index register holds, and a pointer to a routine is called through, not
 dereferenced. `p->f` is the register and the member's offset, `*p` the register, and `p[c]` or
@@ -167,14 +171,14 @@ reaches it off r1; the others pay a `utc`, in some 400 places.
 
 | Unit | Text | Arena while compiling it |
 |---|--:|--:|
-| `lex` | 1,075 | 3,292 |
-| `out` | 1,140 | 3,159 |
-| `expr` | 1,604 | 4,092 |
-| `gen` | 2,669 | 3,924 |
-| `parse` | 1,091 | 3,528 |
-| `stmt` | 1,305 | 3,920 |
-| `decl` | 1,126 | 3,343 |
-| `work` | 1,789 | 4,420 |
+| `lex` | 1,072 | 3,270 |
+| `out` | 1,151 | 3,174 |
+| `expr` | 1,589 | 4,092 |
+| `gen` | 2,688 | 3,962 |
+| `parse` | 1,080 | 3,528 |
+| `stmt` | 1,300 | 3,920 |
+| `decl` | 1,122 | 3,343 |
+| `work` | 1,776 | 4,394 |
 
 `gen`, the code generator, left `work` once its two routines nested in `programme`, `genFullExpr` and
 `formOperator`, could stand at file scope. They took the three of `programme`'s locals only they used;
@@ -401,8 +405,8 @@ of image.
 
 ## Does the compiler fit?
 
-`/usr/bin/ccom` is 21,486 words of 28,672, and its arena takes what is left: 6,144 words, of which
-compiling `work` needs 4,420, and that is the tightest thing about it. The two big files use the buffers
+`/usr/bin/ccom` is 21,466 words of 28,672, and its arena takes what is left: 6,144 words, of which
+compiling `work` needs 4,394, and that is the tightest thing about it. The two big files use the buffers
 stdio keeps for stdin and stdout (`lib/iobufs.c`), since nothing is left for malloc; a first version let
 it fail, and made a system call per character. A program of one's own starts with 6,733 of them free.
 Before the port I had estimated 28,297 in all, arena included.

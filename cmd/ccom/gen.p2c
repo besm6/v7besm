@@ -199,12 +199,41 @@ static int omegaIsZeroTest(register eptr e) {
 } /* omegaIsZeroTest */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* The register of a register pointer that is all the list does, `ita r' with
+   r in 2..6, else 0: VZM and V1M test the register itself. */
+static int regAlone() {
+int code;
+    { register insnltyp *il = insnList;
+        code  =  il->head ? il->head->code : 0;
+        if (il->ilm == ilRVAL && il->head == il->tail &&
+            KITA + 2 <= code && code <= KITA + 6)
+            return code - KITA;
+    }
+    return 0;
+} /* regAlone */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* The jump on one side of && or ||, or of a ?:, to label: on a register
+   pointer alone, a VZM or V1M on its register in place of the load. */
+static void boolJump(int neg, int label) {
+int reg;
+    reg  =  regAlone();
+    if (reg) {
+        insnList->head  =  insnList->tail  =  NULL;
+        addInsnAndOffset(macro + mcREGJUMP, 010000 * (2 * reg + neg) + label);
+    } else
+        addInsnAndOffset(macro + neg, label);
+} /* boolJump */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 static void prepBoolArg(eptr e) {
 /* Load one && / || operand and leave omega meaning "is it zero", for the
    conditional jump genBoolAnd is about to emit on it.  Same two obligations
    formOperator(BRANCH) has: a load must survive the peephole, and a value
    that did not come from one needs the AEX. */
 int wasLval;
+    if (regAlone())
+        return;
     wasLval  =  insnList->ilm == ilLVAL;
     prepLoad();
     if (wasLval)
@@ -490,6 +519,10 @@ static int isCheapLval(register eptr e) {
 int idxOffset;
     switch (e->op) {
     case GETVAR:   return true;
+    /* The INTPLUS arm lets genRMWAssign walk p[c] and p[i], p a register
+       pointer, twice rather than save the address: p[i]++ is five
+       instructions.  Dropping it costs only speed, and saves 16 words of the
+       image (README, "Calls and frames"). */
     case DEREF:    return e->expr1->op == GETVAR || isRegPtr(e->expr1) ||
                           e->expr1->op == INTPLUS && isRegPtr(e->expr1->expr1) &&
                           (e->expr1->expr2->op == GETENUM ||
@@ -503,6 +536,7 @@ int idxOffset;
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 void genFullExpr(eptr exprToGen);
+static eptr zeroTest(eptr e);
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 static void genHelper(insnltyp *otherIns) {
@@ -622,19 +656,19 @@ int allRegs, oldFVal;
     }
     if (lhsLab == 0) {
         if (rhsLab == 0) {
-            addInsnAndOffset(macro + lhsNeg, joinLab);
+            boolJump(lhsNeg, joinLab);
             lhsList  =  insnList;
             insnList  =  otherIns;
-            addInsnAndOffset(macro + rhsNeg, joinLab);
+            boolJump(rhsNeg, joinLab);
         } else {
             if (rhsNeg) {
-                addInsnAndOffset(macro + lhsNeg, joinLab);
+                boolJump(lhsNeg, joinLab);
                 lhsList  =  insnList;
                 insnList  =  otherIns;
                 addInsnAndOffset(macro + mcJUMP,
                                  (joinLab << 12) + rhsLab);
             } else {
-                addInsnAndOffset(macro + lhsNeg, rhsLab);
+                boolJump(lhsNeg, rhsLab);
                 joinLab  =  rhsLab;
                 lhsList  =  insnList;
                 insnList  =  otherIns;
@@ -647,11 +681,11 @@ int allRegs, oldFVal;
                                  (joinLab << 12) + lhsLab);
                 lhsList  =  insnList;
                 insnList  =  otherIns;
-                addInsnAndOffset(macro + rhsNeg, joinLab);
+                boolJump(rhsNeg, joinLab);
             } else {
                 lhsList  =  insnList;
                 insnList  =  otherIns;
-                addInsnAndOffset(macro + rhsNeg, lhsLab);
+                boolJump(rhsNeg, lhsLab);
                 joinLab  =  lhsLab;
             }
         } else {
@@ -1362,8 +1396,7 @@ insnltyp *condChain, *thenChain;
            its value goes to ACC, with omega meaning "is it zero". Then emit a
            single deferred UZA/U1A to elseLab. */
         prepBoolArg(exprToGen->expr1);
-        addInsnAndOffset(macro +
-            ((insnList->regsused >> (47-16)) & 1), elseLab);
+        boolJump((insnList->regsused >> (47-16)) & 1, elseLab);
     }
     forValue = true;
     condChain = insnList;
@@ -1570,6 +1603,10 @@ L7567:
         return;
     }
     if (curOP < GETELT) {
+        if (curOP == ANDOP || curOP == OROP) {
+            exprToGen->expr1  =  zeroTest(exprToGen->expr1);
+            exprToGen->expr2  =  zeroTest(exprToGen->expr2);
+        }
         genFullExpr(exprToGen->expr2);
         otherIns  =  insnList;
         if (curOP == ASSIGNOP)
@@ -2272,12 +2309,8 @@ int ownTarget;
                 direction  =  (insnList->regsused >> (47-16)) & 1;
                 /* A register pointer alone, `ita r': VZM and V1M test the
                    register itself, one instruction for the three. */
-                if (insnList->ilm == ilRVAL && insnList->head &&
-                    insnList->head == insnList->tail &&
-                    KITA + 2 <= insnList->head->code &&
-                    insnList->head->code <= KITA + 6) {
-                    nextInsn  =  (direction ? KV1M : KVZM) +
-                                 indexreg[insnList->head->code - KITA];
+                if ((pinReg = regAlone())) {
+                    nextInsn  =  (direction ? KV1M : KVZM) + indexreg[pinReg];
                     insnList  =  NULL;
                     goto LregTst;
                 }
