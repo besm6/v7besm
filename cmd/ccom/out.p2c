@@ -1,4 +1,5 @@
 /* Writing the assembly text: instructions, literals, symbols, data. */
+int objHalfIdx;
 int jumpType;
 int symTabPos;
 int prevOpcode;
@@ -846,7 +847,8 @@ int cond;
 } /* genOneOp */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-extern void finalize() {
+/* exports: the n variables the file exports, which the parser lists. */
+extern void finalize(irptr *exports, int n) {
 int cnt, entry, where;
 irptr id;
     // The rest of the text: names used before their value was known, the rest
@@ -882,15 +884,14 @@ irptr id;
         fprintf(asmOut, "    .data\n");
     if (moduleDataSize != dataPos)
         fprintf(asmOut, "    . = . + %d\n", moduleDataSize - dataPos);
-    for (cnt = 0; cnt <= 127; ++cnt)
-        for (id = symHash[cnt]; id; id = id->pck.p.next)
-            if (id->pck.p.cl == VARID && id->value < 074000) {
-                fprintf(asmOut, "    .globl ");
-                putName(id->id);
-                fputc('\n', asmOut);
-                putName(id->id);
-                fprintf(asmOut, " = .Lglob");
-                putOffset(id->value);
-                fputc('\n', asmOut);
-            }
+    for (cnt = 0; cnt < n; ++cnt) {
+        id  =  exports[cnt];
+        fprintf(asmOut, "    .globl ");
+        putName(id->id);
+        fputc('\n', asmOut);
+        putName(id->id);
+        fprintf(asmOut, " = .Lglob");
+        putOffset(id->value);
+        fputc('\n', asmOut);
+    }
 } /* finalize */

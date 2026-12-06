@@ -10,7 +10,8 @@ int printf(char *, ...);
 extern void programme(int *retSizePtr, void *procName, int bodyBlock);
 extern void initOptions();
 extern void initTables();
-extern void finalize();
+extern void finalize(void *exports, int n);
+extern int fileExports(void *ids);
 //
 extern int curInsnTemplate;
 extern void *hashTravPtr;
@@ -40,6 +41,8 @@ int ccarena = -8;
 void main(int argc, char **argv) {
 int verbose, base;
 char *outName;
+void *exports;
+int nExports;
     verbose  =  false;
     while (argc > 1 && argv[1][0] == '-' && argv[1][1]) {
         if (argv[1][1] == 'V')
@@ -81,7 +84,8 @@ L9999:  printf(" IN %d LINES %d ERRORS\n", lineCnt-1, totalErrors);
         unlink(outName);
         exit(1);
     }
-    finalize();
+    nExports  =  fileExports(&exports);
+    finalize(exports, nExports);
     fclose(asmOut);
     if (verbose)
         printf("arena %d of %d words\n", maxHeap - base, heaptop() - base);

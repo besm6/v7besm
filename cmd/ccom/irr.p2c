@@ -1,0 +1,669 @@
+/*
+ * ccom2, the second pass: it reads the intermediate representation ccom1
+ * wrote and makes the calls into the code generator that its records
+ * describe.  README, "Two passes", is the account; b6ccom -2 reads the same.
+ *
+ *      ccom2 [-V] infile [outfile]
+ */
+const int IR_LINE = 1, IR_TYPE = 2, IR_ID = 3, IR_END = 4,
+    IR_SETUP = 5, IR_MODULE = 6, IR_DECLS = 7, IR_FLUSH = 8, IR_STRING = 9,
+    IR_CALLSEEN = 10, IR_EXTERN = 11, IR_ROUTINE = 12, IR_ENDROUTINE = 13,
+    IR_INIT = 14, IR_STMT = 15, IR_ENDSTMT = 16, IR_EXPR = 17, IR_COND = 18,
+    IR_ELSE = 19, IR_ENDIF = 20, IR_WHILE = 21, IR_ENDWHILE = 22, IR_DO = 23,
+    IR_DOBODY = 24, IR_DOCOND = 25, IR_FOR = 26, IR_FORCOND = 27,
+    IR_ENDFOR = 28, IR_JUMPOUT = 29, IR_LABEL = 30, IR_GOTO = 31,
+    IR_SWITCH = 32, IR_DEFAULT = 33, IR_CASE = 34, IR_ENDSWITCH = 35,
+    IR_BLOCK = 36, IR_PIN = 37, IR_ENDBLOCK = 38, IR_RETURN = 39,
+    IR_BESMWORD = 40, IR_BESMOP = 41, IR_ENDBESM = 42;
+/* What the parser knew and the code generator reads: the records carry it,
+   or this pass makes it as the parser's set-up does. */
+tptr boolType, intType, uintType, charType, realType, voidType, voidPtr,
+    flatMemType;
+irptr flatMemVar;
+routState curRout;
+int curProcNesting, curFrameRegTemplate, moduleDataSize, strWords, lineCnt,
+    errors, totalErrors, maxHeap, checkTypes;
+int frameRegTemplate = 04000000;
+word curVal;
+eptr curExpr;
+int strBuf[21];
+//
+int printf(char *, ...);
+int *fopen(char *, char *);
+int fclose(int *);
+int unlink(char *);
+void perror(char *);
+void exit(int);
+void iobufs(int *, int *);
+char *errline(int n);
+//
+static int *irIn;
+static int irRec[1024];             /* the record being read */
+static int irLen, irPos;
+/* The objects by number: an address, and irDef once it has been defined. */
+const int irDef = 0200000;
+static int irObjs[1024];
+static int *irPool;
+static int irPoolLeft;
+static int irStrOff[1024], irExtSym[256];
+static eptr irNodes[512];
+static int irNodeCnt;
+/* The parser's frames, which lived on its stack. */
+static cgframe irFrames[64];
+static int irFrameTop;
+static int irMarks[64];
+static int irMarkTop;
+static irptr *irExports;
+static int irNExports;
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+static void irFail(char *what) {
+    printf("ccom2: IR: %s\n", what);
+    exit(1);
+} /* irFail */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* An error the code generator finds: there is no source to show, so the line
+   its record came from. */
+extern void error(int errno) {
+char *p;
+    errors  =  true;
+    ++totalErrors;
+    printf("Error %d: ", errno);
+    if (errno >= 200)
+        printf("Internal error %d", errno);
+    else {
+        p  =  errline(errno);
+        printf("%s ", p ? p : "Dunno");
+    }
+    if (errno != 86 && errno != 78 && errno != 79)
+        putchar('\n');
+    printf(" IN LINE %d\n", lineCnt);
+} /* error */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* A word of the machine, six bytes, the high first; false at the end. */
+static int irWord(int *w) {
+int i, c;
+    *w  =  0;
+    for (i = 0; i < 6; ++i) {
+        c  =  fgetc(irIn);
+        if (c < 0)
+            return false;
+        *w  =  *w << 8 | c;
+    }
+    return true;
+} /* irWord */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+static int irR() {
+    if (irPos >= irLen)
+        irFail("a record ends early");
+    ++irPos;
+    return irRec[irPos - 1];
+} /* irR */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* Words of the pool, which no statement gives back. */
+static int *irAlloc(int words) {
+int *p;
+int i;
+    if (irPoolLeft < words)
+        irFail("the pool is full");
+    p  =  irPool;
+    irPool  =  irPool + words;
+    irPoolLeft -= words;
+    for (i = 0; i < words; ++i)
+        p[i]  =  0;
+    return p;
+} /* irAlloc */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* The object a number names, made blank, words long, the first time it is
+   met: a type's record is 4, an identifier at most 8. */
+static int *irObjSized(int num, int words) {
+    if (num == 0)
+        return NULL;
+    if (num >= 1024)
+        irFail("too many objects");
+    if ((irObjs[num] & 077777) == 0)
+        irObjs[num] |= (int)irAlloc(words);
+    return (int *)(irObjs[num] & 077777);
+} /* irObjSized */
+//
+static int *irObjOf(int num) {
+    return irObjSized(num, 8);
+} /* irObjOf */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+static tptr irTypeIn(int w) {
+tptr t;
+    t.rep  =  NULL;
+    t.p.bits  =  w >> 15 & 077;
+    t.p.psize  =  w >> 21 & 077777;
+    t.p.pad  =  w >> 36 & 0377;
+    t.p.pk  =  w >> 44 & 7;
+    if (w & 077777)
+        t.p.rep  =  (typptr)irObjSized(w & 077777, 4);
+    return t;
+} /* irTypeIn */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+static sigptr irSigIn() {
+int n;
+sigptr first, last, s;
+    n  =  irR();
+    first  =  NULL;
+    last  =  NULL;
+    while (n > 0) {
+        s  =  (sigptr)irAlloc(sizeof(sigrec) / 6);
+        s->s1.w  =  irR();
+        s->ptyp  =  irTypeIn(irR());
+        s->next  =  NULL;
+        if (last)
+            last->next  =  s;
+        else
+            first  =  s;
+        last  =  s;
+        --n;
+    }
+    return first;
+} /* irSigIn */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* A record's object is defined: whether for the first time. */
+static int irFresh(int num) {
+int fresh;
+    fresh  =  (irObjs[num] & irDef) == 0;
+    irObjs[num] |= irDef;
+    return fresh;
+} /* irFresh */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+static void irDefType() {
+int num, k, fresh, n, start;
+typptr r;
+irptr m, last;
+    num  =  irR();
+    k  =  irR();
+    fresh  =  irFresh(num);
+    r  =  (typptr)irObjSized(num, 4);
+    switch (k) {
+    case kindArray:
+        r->abase  =  irTypeIn(irR());
+        r->perword  =  irR();
+        r->asize  =  irR();
+        break;
+    case kindScalar:
+        n  =  irR();
+        last  =  NULL;
+        r->enums  =  NULL;
+        while (n > 0) {
+            m  =  (irptr)irObjOf(irR());
+            m->list  =  NULL;
+            if (last)
+                last->list  =  m;
+            else
+                r->enums  =  m;
+            last  =  m;
+            --n;
+        }
+        r->numen  =  irR();
+        start  =  irR();
+        /* A dense name table's offset is the code generator's, once it lays
+           one out; -1 says there is none. */
+        if (fresh || start == -1)
+            r->start  =  start;
+        break;
+    case kindPtr:
+        r->base  =  irTypeIn(irR());
+        break;
+    case kindStruct:
+        r->variants  =  irTypeIn(irR());
+        r->flag  =  irR();
+        r->lsbord  =  irR();
+        break;
+    case kindRoutine:
+        r->rresult  =  irTypeIn(irR());
+        r->rparams  =  irSigIn();
+        r->rflags  =  irR();
+        break;
+    }
+} /* irDefType */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+static void irDefId() {
+int num, fresh, v, fl;
+irptr id;
+    num  =  irR();
+    fresh  =  irFresh(num);
+    id  =  (irptr)irObjOf(num);
+    id->pck.p.cl  =  irR();
+    id->id  =  irR();
+    id->pck.p.offset  =  irR();
+    id->typ  =  irTypeIn(irR());
+    switch (id->pck.p.cl) {
+    case VARID: case STATICID:
+        v  =  irR();
+        /* An external's value is the symbol this pass allocated for it. */
+        if (v >= 074000 && v < 074400 && irExtSym[v - 074000])
+            v  =  irExtSym[v - 074000];
+        id->value  =  v;
+        break;
+    case FIELDID:
+        id->uptype  =  irTypeIn(irR());
+        id->fpk.w  =  irR();
+        break;
+    case ENUMID:
+        id->value  =  irR();
+        break;
+    case ROUTINEID:
+        fl  =  irR();
+        /* The registers it uses and that it has no frame are the code
+           generator's to say, once it has said them. */
+        if (fresh)
+            id->flags  =  fl;
+        else
+            id->flags  =  fl & ~[0:15, 25] | id->flags & [0:15, 25];
+        id->r1.sig  =  irSigIn();
+        break;
+    }
+} /* irDefId */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+static eptr irTreeIn();
+//
+static eptr irArgsIn() {
+int n;
+eptr first, last, a;
+    n  =  irR();
+    first  =  NULL;
+    last  =  NULL;
+    while (n > 0) {
+        a  =  malloc(sizeof(expr));
+        a->typ.rep  =  NULL;
+        a->op  =  NOOP;
+        a->expr1  =  NULL;
+        a->expr2  =  irTreeIn();
+        if (last)
+            last->expr1  =  a;
+        else
+            first  =  a;
+        last  =  a;
+        --n;
+    }
+    return first;
+} /* irArgsIn */
+//
+static eptr irTreeIn() {
+int w, has1, has2;
+eptr e;
+    w  =  irR();
+    if (w == 0)
+        return NULL;
+    if (w >> 16 == 2)
+        return irNodes[w & 0177777];
+    e  =  malloc(sizeof(expr));
+    if (irNodeCnt >= 512)
+        irFail("a tree too big");
+    irNodes[irNodeCnt]  =  e;
+    ++irNodeCnt;
+    e->op  =  w & 0377;
+    has1  =  w >> 8 & 1;
+    has2  =  w >> 9 & 1;
+    e->typ  =  irTypeIn(irR());
+    e->expr1  =  NULL;
+    e->expr2  =  NULL;
+    switch (e->op) {
+    case GETVAR:
+        e->id1  =  (irptr)irObjOf(irR());
+        break;
+    case GETENUM:
+        e->num1  =  irR();
+        e->num2  =  irR();
+        /* A string wider than a word: its place in this pass's pool. */
+        if (e->typ.p.pk == kindArray && typeSize(e->typ) > 1)
+            e->num1  =  irStrOff[e->num1];
+        break;
+    case PROCADDR:
+        e->id2  =  (irptr)irObjOf(irR());
+        break;
+    case GETFIELD:
+        e->expr1  =  irTreeIn();
+        e->id2  =  (irptr)irObjOf(irR());
+        break;
+    case STANDPROC:
+        e->expr1  =  irTreeIn();
+        e->num2  =  irR();
+        break;
+    case ALNUM:
+        e->id2  =  (irptr)irObjOf(irR());
+        e->expr1  =  irArgsIn();
+        break;
+    case INDCALL:
+        e->expr2  =  irTreeIn();
+        e->expr1  =  irArgsIn();
+        break;
+    default:
+        if (has1)
+            e->expr1  =  irTreeIn();
+        if (has2)
+            e->expr2  =  irTreeIn();
+    }
+    return e;
+} /* irTreeIn */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+static cgframe *irTopFrame() {
+    if (irFrameTop == 0)
+        irFail("no statement open");
+    return &irFrames[irFrameTop - 1];
+} /* irTopFrame */
+//
+static cgframe *irPushFrame() {
+cgframe *f;
+    if (irFrameTop >= 64)
+        irFail("statements nested too deep");
+    f  =  &irFrames[irFrameTop];
+    ++irFrameTop;
+    f->a  =  0;
+    f->b  =  0;
+    f->c  =  0;
+    f->d  =  0;
+    f->e  =  0;
+    return f;
+} /* irPushFrame */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+static void irRoutine() {
+int n;
+irptr first, last, r;
+    curRout.procName  =  (irptr)irObjOf(irR());
+    curRout.localSize  =  irR();
+    curProcNesting  =  irR();
+    curFrameRegTemplate  =  irR();
+    n  =  irR();
+    first  =  NULL;
+    last  =  NULL;
+    while (n > 0) {
+        r  =  (irptr)irObjOf(irR());
+        r->value  =  (int)irObjOf(irR());
+        r->list  =  NULL;
+        if (last)
+            last->list  =  r;
+        else
+            first  =  r;
+        last  =  r;
+        --n;
+    }
+    curRout.regFormals  =  first;
+    cgRoutine();
+} /* irRoutine */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+static void irInit() {
+irptr var;
+int off, size, n;
+inititem *items, *last, *it;
+    var  =  (irptr)irObjOf(irR());
+    off  =  irR();
+    size  =  irR();
+    n  =  irR();
+    items  =  NULL;
+    last  =  NULL;
+    while (n > 0) {
+        it  =  malloc(sizeof(inititem));
+        it->value  =  irR();
+        it->count  =  irR();
+        it->where  =  irR();
+        it->next  =  NULL;
+        if (last)
+            last->next  =  it;
+        else
+            items  =  it;
+        last  =  it;
+        --n;
+    }
+    cgInit(var, off, size, items);
+} /* irInit */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* The calls the records describe, in their order, to the end. */
+static void irReadAll() {
+int h, kind, i, k, top;
+irptr var;
+eptr e1;
+    for (;;) {
+        if (! irWord(&h))
+            irFail("no END record");
+        kind  =  h >> 42;
+        irLen  =  h & 077777;
+        if (irLen > 1024)
+            irFail("a record too long");
+        for (i = 0; i < irLen; ++i)
+            if (! irWord(&irRec[i]))
+                irFail("the file ends in a record");
+        irPos  =  0;
+        irNodeCnt  =  0;
+        switch (kind) {
+        case IR_LINE: lineCnt  =  irR(); break;
+        case IR_TYPE: irDefType(); break;
+        case IR_ID: irDefId(); break;
+        case IR_END:
+            moduleDataSize  =  irR();
+            irNExports  =  irR();
+            irExports  =  malloc((irNExports + 1) * sizeof(irptr));
+            for (i = 0; i < irNExports; ++i)
+                irExports[i]  =  (irptr)irObjOf(irR());
+            return;
+        case IR_SETUP:
+            checkTypes  =  irR();
+            cgSetup();
+            break;
+        case IR_MODULE: cgModule(); break;
+        case IR_DECLS: cgDecls(); break;
+        case IR_FLUSH: cgFlush(); break;
+        case IR_STRING:
+            strWords  =  irR();
+            for (i = 0; i < strWords; ++i)
+                strBuf[i]  =  irR();
+            k  =  irR();
+            if (k >= 1024)
+                irFail("too many strings");
+            irStrOff[k]  =  cgString();
+            break;
+        case IR_CALLSEEN: cgCallSeen((irptr)irObjOf(irR())); break;
+        case IR_EXTERN:
+            var  =  (irptr)irObjOf(irR());
+            k  =  irR();
+            if (k >= 256)
+                irFail("too many externals");
+            cgExtern(var);
+            irExtSym[k]  =  var->value;
+            break;
+        case IR_ROUTINE: irRoutine(); break;
+        case IR_ENDROUTINE:
+            k  =  irR();
+            curRout.procName  =  (irptr)irObjOf(irR());
+            cgEndRoutine(k);
+            break;
+        case IR_INIT: irInit(); break;
+        case IR_STMT:
+            if (irMarkTop >= 64)
+                irFail("statements nested too deep");
+            irMarks[irMarkTop]  =  setup();
+            ++irMarkTop;
+            cgStmt(irPushFrame());
+            break;
+        case IR_ENDSTMT:
+            top  =  setup();
+            if (top > maxHeap)
+                maxHeap  =  top;
+            --irMarkTop;
+            rollup(irMarks[irMarkTop]);
+            cgEndStmt(irTopFrame());
+            --irFrameTop;
+            break;
+        case IR_EXPR: cgExpr(irTreeIn()); break;
+        case IR_COND: cgCond(irTopFrame(), irTreeIn()); break;
+        case IR_ELSE: cgElse(irTopFrame()); break;
+        case IR_ENDIF: cgEndIf(irTopFrame(), irR()); break;
+        case IR_WHILE: cgWhile(irTopFrame()); break;
+        case IR_ENDWHILE: cgEndWhile(irTopFrame()); break;
+        case IR_DO: cgDo(irTopFrame()); break;
+        case IR_DOBODY: cgDoBody(); break;
+        case IR_DOCOND: cgDoCond(irTopFrame(), irTreeIn()); break;
+        case IR_FOR: cgFor(irPushFrame(), irTreeIn()); break;
+        case IR_FORCOND: cgForCond(irTopFrame(), irTreeIn()); break;
+        case IR_ENDFOR:
+            cgEndFor(irTopFrame(), irTreeIn());
+            --irFrameTop;
+            break;
+        case IR_JUMPOUT: cgJumpOut(irR()); break;
+        case IR_LABEL:
+            k  =  irR();
+            cgLabel(k, irR());
+            break;
+        case IR_GOTO:
+            k  =  irR();
+            cgGoto(k, irR());
+            break;
+        case IR_SWITCH: cgSwitch(irTreeIn()); break;
+        case IR_DEFAULT: cgDefault(); break;
+        case IR_CASE: cgCase(irR()); break;
+        case IR_ENDSWITCH:
+            k  =  irR();
+            cgEndSwitch(irTypeIn(k), irR());
+            break;
+        case IR_BLOCK: cgBlock(irTopFrame()); break;
+        case IR_PIN:
+            var  =  (irptr)irObjOf(irR());
+            cgPin(irTopFrame(), var, irTreeIn());
+            break;
+        case IR_ENDBLOCK: cgEndBlock(irTopFrame(), irR()); break;
+        case IR_RETURN:
+            e1  =  irTreeIn();
+            cgReturn(e1, irTreeIn());
+            break;
+        case IR_BESMWORD: cgBesmWord(irR()); break;
+        case IR_BESMOP:
+            k  =  irR();
+            e1  =  irTreeIn();
+            cgBesmOp(k, e1, irR());
+            break;
+        case IR_ENDBESM: cgEndBesm(); break;
+        default:
+            irFail("a record of an unknown kind");
+        }
+        if (irPos != irLen)
+            irFail("a record not read through");
+    }
+} /* irReadAll */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* The objects the code generator knows by identity, made as the parser's
+   set-up makes them: numbers 1 to 7.  What else they hold, the records say. */
+static void irBuiltins() {
+    boolType.rep  =  malloc(offsetof(types, szScalar));
+    boolType.p.psize  =  1;
+    boolType.p.bits  =  1;
+    boolType.p.pk  =  kindScalar;
+    intType.rep  =  malloc(offsetof(types, szScalar));
+    intType.p.psize  =  1;
+    intType.p.bits  =  48;
+    intType.p.pk  =  kindScalar;
+    uintType.rep  =  malloc(offsetof(types, szScalar));
+    uintType.p.psize  =  1;
+    uintType.p.bits  =  48;
+    uintType.p.pk  =  kindScalar;
+    charType.rep  =  malloc(offsetof(types, szScalar));
+    charType.p.psize  =  1;
+    charType.p.bits  =  8;
+    charType.p.pk  =  kindScalar;
+    realType.rep  =  NULL;
+    realType.p.psize  =  1;
+    realType.p.bits  =  48;
+    realType.p.pk  =  kindReal;
+    voidType.rep  =  NULL;
+    voidType.p.psize  =  1;
+    voidType.p.bits  =  48;
+    voidType.p.pk  =  kindVoid;
+    voidPtr.rep  =  malloc(offsetof(types, szPtr));
+    voidPtr.rep->base  =  voidType;
+    voidPtr.p.psize  =  1;
+    voidPtr.p.bits  =  48;
+    voidPtr.p.pk  =  kindPtr;
+    flatMemType.rep  =  malloc(offsetof(types, szArray));
+    flatMemType.p.psize  =  32767;
+    flatMemType.p.bits  =  48;
+    flatMemType.p.pad  =  8;
+    flatMemType.p.pk  =  kindArray;
+    flatMemVar  =  malloc(offsetof(identrec, szIdent));
+    flatMemVar->pck.next  =  NULL;
+    flatMemVar->pck.p.cl  =  VARID;
+    flatMemVar->typ  =  flatMemType;
+    irObjs[1]  =  (int)boolType.p.rep;
+    irObjs[2]  =  (int)intType.p.rep;
+    irObjs[3]  =  (int)uintType.p.rep;
+    irObjs[4]  =  (int)charType.p.rep;
+    irObjs[5]  =  (int)voidPtr.p.rep;
+    irObjs[6]  =  (int)flatMemType.p.rep;
+    irObjs[7]  =  (int)flatMemVar;
+} /* irBuiltins */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* The arena is all the memory there is: see lib/arena.c. */
+int ccarena = -8;
+//
+void main(int argc, char **argv) {
+int verbose, base, words;
+char *outName;
+    verbose  =  false;
+    while (argc > 1 && argv[1][0] == '-' && argv[1][1]) {
+        if (argv[1][1] == 'V')
+            verbose  =  true;
+        else {
+            printf("usage: ccom2 [-V] infile [outfile]\n");
+            exit(1);
+        }
+        --argc;
+        ++argv;
+    }
+    if (argc < 2 || argc > 3) {
+        printf("usage: ccom2 [-V] infile [outfile]\n");
+        exit(1);
+    }
+    outName  =  argc > 2 ? argv[2] : "a.s";
+    irIn  =  fopen(argv[1], "r");
+    if (irIn == (int *)0) {
+        perror(argv[1]);
+        exit(1);
+    }
+    unlink(outName);
+    asmOut  =  fopen(outName, "w");
+    if (asmOut == (int *)0) {
+        perror(outName);
+        exit(1);
+    }
+    iobufs(irIn, asmOut);
+    base  =  setup();
+    fprintf(asmOut, "    .text\n");
+    irBuiltins();
+    /* Two thirds of what is left keep the types and identifiers; the
+       statements take and give back the rest. */
+    words  =  (heaptop() - setup()) / 3 * 2;
+    irPool  =  malloc(words * sizeof(int));
+    irPoolLeft  =  words;
+    maxHeap  =  setup();
+    irReadAll();
+    if (errors) {
+        printf(" IN %d LINES %d ERRORS\n", lineCnt - 1, totalErrors);
+        unlink(outName);
+        exit(1);
+    }
+    finalize(irExports, irNExports);
+    fclose(asmOut);
+    if (verbose)
+        printf("arena %d of %d words, %d left in the pool\n",
+               maxHeap - base, heaptop() - base, irPoolLeft);
+}

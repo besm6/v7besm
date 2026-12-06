@@ -9608,6 +9608,7 @@ void cgSetup()
     }
     clearLits();
     initInsnTemplates();
+    heapCallsCnt = 0;
     objHalfIdx = 2;
     moduleOffset = 040000;
     condLabCnt = 1;
@@ -12189,7 +12190,6 @@ void initTables()
     internHead = NULL;
     numLabTop = 0;
     totalErrors = 0;
-    heapCallsCnt = 0;
     readNext = true;
     curFrameRegTemplate = frameRegTemplate;
     curProcNesting = 1;

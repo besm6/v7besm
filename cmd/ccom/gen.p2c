@@ -1,4 +1,6 @@
 /* The code generator: expression trees to instruction lists. */
+int jumpTarget;
+int heapCallsCnt;
 int forValue;
 int curInsnTemplate;
 int condLabCnt;

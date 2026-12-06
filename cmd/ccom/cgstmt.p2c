@@ -8,6 +8,21 @@
 /* The break and continue targets of the statements now open, innermost first:
    a chain of jumps waiting for its address, or, for a while's continue, the
    loop head itself. */
+/* Pointers pinned in index registers by the register declarations of the
+   blocks now open, innermost first; genEntry reloads a spilled one after a
+   call that clobbers its register. */
+eptr pinList;
+int moduleOffset;
+/* Known accumulator normalization state: 0 is unknown, 1 is normalization
+   disabled (NTR 7, integer arithmetic), and 2 is normalization enabled
+   (bare NTR, real arithmetic). */
+int arithMode;
+int usedRegs;
+int liveRegs;
+/* The registers of 2..6 that pin a pointer now: live for the pin's whole block. */
+int pinRegs;
+int freeRegs;
+int auxRegs;
 strLabel *strLabList;
 /* Each goto label's: 0, a chain of jumps to it, or its offset. */
 static int labOff[20];
@@ -713,6 +728,7 @@ int idx;
     for (idx = 1; idx < 16; ++idx)
         indexreg[idx]  =  idx << 20;
     jumpType  =  KUJ;
+    heapCallsCnt  =  0;
     objHalfIdx  =  2;
     moduleOffset  =  040000;
     condLabCnt  =  1;

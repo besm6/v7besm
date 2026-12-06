@@ -1,7 +1,7 @@
 #!/bin/sh
 # One of the compiler's own compilation units, as a single source.
 #
-#   unit.sh lex|out|expr|gen|parse|stmt|cgstmt|decl|work|workmain|irw|main1 >file.p2c
+#   unit.sh lex|out|types|expr|gen|parse|stmt|cgstmt|decl|work|workmain|irw|irr|main1 >file.p2c
 #
 # The language has no include: a unit is the shared declarations, what it uses
 # of what the other units offer -- a line a name -- and its own text.  Names it
@@ -13,7 +13,11 @@ workmain|main1) exec cat $1.p2c ;;
 esac
 tmp=$(mktemp) || exit 2
 trap 'rm -f "$tmp"' EXIT
-for u in lex out expr gen parse stmt cgstmt decl work; do
+# irr, the second pass's reader, sees the code generator's units alone: it
+# defines what the parser's would.
+units="lex out types expr gen parse stmt cgstmt decl work"
+[ "$1" = irr ] && units="out types gen cgstmt"
+for u in $units; do
     # irw stands in for cgstmt, whose routines it defines itself.
     [ "$u" = "$1" ] || [ "$1.$u" = irw.cgstmt ] || cat "$u.def"
 done | awk -v unit="$1.p2c" '

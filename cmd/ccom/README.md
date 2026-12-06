@@ -7,9 +7,10 @@ uses this tree's C ABI and links with `libc.a`. Real C is still ahead.
 | File | What it is |
 |---|---|
 | `ccom.cc` | **`b6ccom`**, the host cross-compiler: P2C source in, `b6as` text out |
-| `lex.p2c` `out.p2c` `expr.p2c` `gen.p2c` `parse.p2c` `stmt.p2c` `cgstmt.p2c` `decl.p2c` `work.p2c` `workmain.p2c` | **`ccom`**, the same compiler in its own language |
+| `lex.p2c` `out.p2c` `types.p2c` `expr.p2c` `gen.p2c` `parse.p2c` `stmt.p2c` `cgstmt.p2c` `decl.p2c` `work.p2c` `workmain.p2c` | **`ccom`**, the same compiler in its own language |
+| `irw.p2c` `main1.p2c`, `irr.p2c` | the writer and the reader of the IR: with the units, **`ccom1`** and **`ccom2`**, its two passes |
 | `defs.p2c`, `*.def` | what those units share, and what each offers the others |
-| `unit.sh`, `native.sh` | put a unit together; build `ccom` with `b6ccom` |
+| `unit.sh`, `native.sh` | put a unit together; build `ccom`, `ccom1` and `ccom2` with `b6ccom` |
 | `lib/` | `libccom.a`, the support library |
 | `test/` | the tests, below |
 
@@ -174,15 +175,18 @@ reaches it off r1; the others pay a `utc`, in some 400 places.
 
 | Unit | Text | Arena while compiling it |
 |---|--:|--:|
-| `lex` | 1,072 | 3,281 |
-| `out` | 1,151 | 3,174 |
-| `expr` | 1,572 | 4,044 |
-| `gen` | 2,695 | 3,962 |
-| `parse` | 1,078 | 3,524 |
-| `stmt` | 1,031 | 3,801 |
-| `cgstmt` | 826 | 3,555 |
-| `decl` | 1,122 | 3,343 |
-| `work` | 1,595 | 4,037 |
+| `lex` | 1,054 | 3,281 |
+| `out` | 1,133 | 3,167 |
+| `types` | 279 | 1,906 |
+| `expr` | 1,332 | 3,971 |
+| `gen` | 2,688 | 3,960 |
+| `parse` | 1,046 | 3,513 |
+| `stmt` | 1,036 | 3,805 |
+| `cgstmt` | 893 | 3,597 |
+| `decl` | 1,123 | 3,343 |
+| `work` | 1,638 | 3,958 |
+| `irw` | 902 | 3,311 |
+| `irr` | 1,057 | 3,388 |
 
 `gen`, the code generator, left `work` once its two routines nested in `programme`, `genFullExpr` and
 `formOperator`, could stand at file scope. They took the three of `programme`'s locals only they used;
@@ -314,6 +318,18 @@ native, words the native left as the arena had them (a routine type's parameter 
 a wide result's pointer, the module record's class), and the two reading the token after a block's
 brace at different points. `ccom1` is 21,217 words, most of what it saves on the code generator spent
 on the writer's tables; compiling `work` takes 3,412 of its 6,400 words of arena.
+
+**The native second pass.** `ccom2` is `irr.p2c` with `cgstmt`, `gen`, `out` and `types`, the
+type helpers the code generator shares with the parser, moved out of `expr` for it. The parser's
+facts the code generator reads -- the built-in types, `curRout`, the nesting and frame template,
+`curVal`, `curExpr`, the string buffer -- `irr` defines again, as `work` does in `ccom1`; the code
+generator's own state (`liveRegs`, `pinList`, `objHalfIdx` ...) moved from `work` into its units, and
+`finalize` takes the exported variables as a list, the parser's in `ccom` and the END record's in
+`ccom2`. From `b6ccom -1`'s IR it writes what `b6ccom -2` writes, of every case and unit
+(`test/pass2.sh`, ctest `ccom_pass2`). Its types and identifiers live in a pool of two thirds of the
+arena, a type's record 4 words and an identifier's 8; the statements take and give back the rest.
+`ccom2` is 18,591 words with 9,024 of arena; compiling `gen`'s IR leaves 1,914 words of the pool and
+uses 1,362 of the statements' 3,008.
 
 The IR of `work` is 18,598 words in 4,464 records: expression trees 7,540, the 381 identifier records
 3,085, conditions 2,222, line records 1,958. Its text is 42,411 bytes.
@@ -517,8 +533,8 @@ of image.
 
 ## Does the compiler fit?
 
-`/usr/bin/ccom` is 21,896 words of 28,672, and its arena takes what is left: 5,696 words, of which
-compiling `expr` needs 4,055, and that is the tightest thing about it. The two big files use the buffers
+`/usr/bin/ccom` is 21,920 words of 28,672, and its arena takes what is left: 5,696 words, of which
+compiling `expr` needs 3,971, and that is the tightest thing about it. The two big files use the buffers
 stdio keeps for stdin and stdout (`lib/iobufs.c`), since nothing is left for malloc; a first version let
 it fail, and made a system call per character. A program of one's own starts with 6,733 of them free.
 Before the port I had estimated 28,297 in all, arena included.

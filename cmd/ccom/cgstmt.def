@@ -1,4 +1,12 @@
 /* What cgstmt.p2c offers the others. */
+extern eptr pinList;
+extern int moduleOffset;
+extern int arithMode;
+extern int usedRegs;
+extern int liveRegs;
+extern int pinRegs;
+extern int freeRegs;
+extern int auxRegs;
 extern strLabel *strLabList;
 extern void cgCond(cgframe *f, eptr cond);
 extern void cgElse(cgframe *f);

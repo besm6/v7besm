@@ -14,85 +14,12 @@ extern int isCharArray(tptr arg) {
 } /* isCharArray */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-static int isCompactP(tptr t) {
-/* An ordinary pointer type encoded wholly in the tptr word: rep, psize
- * and bits carry the ultimate non-pointer base, pad packs depth*8 plus
- * the base kind.  Base kind 0 is never encoded (pointer-to-void is the
- * voidPtr singleton), so a heap-allocated pointer descriptor, whose pad
- * is 0, is not mistaken for a compact pointer. */
-    return t.p.pk == kindPtr && (t.p.pad & 7) != 0;
-} /* isCompactP */
-//
-//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-extern int typeBits(tptr typtr) {
-    if (isCompactP(typtr))
-        return 15;
-    return typtr.p.bits;
-} /* typeBits */
-//
-//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-extern unsigned typeSize(tptr typtr) {
-    if (isCompactP(typtr))
-        return 1;
-    return typtr.p.psize;
-} /* typeSize */
-//
-//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 /* An integer with a width, int:N or a typedef of one: what packs, in a record
    and in an array, without being told.  bool has the shape and is not one. */
 extern int isNarrowInt(tptr t) {
     return t.p.pk == kindScalar && t.p.bits < 48 && t != boolType &&
            t != charType && t.rep->enums == NULL;
 } /* isNarrowInt */
-//
-//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-/* A type made of chars all the way down: a char, or an array of them, or of
-   rows of them. */
-extern int isCharBased(tptr t) {
-    while (t.p.pk == kindArray)
-        t  =  t.rep->base;
-    return t == charType;
-} /* isCharBased */
-//
-//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-/* What sizeof says: bytes, as b6cc counts them.  A char is one, an array of
-   chars, rows of them included, its length, and anything else its words, six
-   bytes each. */
-extern int byteSize(tptr t) {
-tptr b;
-    b  =  t;
-    while (b.p.pk == kindArray)
-        b  =  b.rep->base;
-    if (b != charType)
-        return typeSize(t) * 6;
-    if (t.p.pk == kindArray)
-        return t.rep->asize * byteSize(t.rep->base);
-    return 1;
-} /* byteSize */
-//
-//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-extern tptr ptrBase(tptr t) {
-/* Pointee of a pointer type: compact words reconstruct it in place,
- * heap-allocated descriptors read the record. */
-tptr b;
-    if (!isCompactP(t))
-        return t.rep->base;
-    b = t;
-    if (t.p.pad >= 020) {
-        b.p.pad = t.p.pad - 010;
-    } else {
-        b.p.pk = (kind)(t.p.pad & 7);
-        b.p.pad = 0;
-    }
-    return b;
-} /* ptrBase */
-//
-//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-extern int isCharPtr(tptr arg) {
-    return arg.p.pk == kindPtr && typeSize(arg) == 1 &&
-           ptrBase(arg) == charType;
-} /* isCharPtr */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 /* A pointer to a routine, i.e. a function pointer.  getPtrType always
@@ -327,20 +254,6 @@ irptr cur, prev;
 } /* hash */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-/* The argument slots a signature claims.  A formal wider than a word occupies
-   that many consecutive slots, so the count is in words, not in formals: it is
-   what the caller must reserve and what the callee unwinds. */
-extern int argWords(sigptr it) {
-int i;
-    i  =  0;
-    while (it) {
-        i += typeSize(it->ptyp);
-        it  =  it->next;
-    }
-    return i;
-} /* argWords */
-//
-//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 /* The routine type proper: a result type and a parameter signature.  The
    whole-word assignment to .rep clears the descriptor metadata, so pad comes
    out 0 and getPtrType can compact-encode a pointer to this type. */
@@ -508,19 +421,6 @@ L1:     return true;
 } /* typeCheck */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-extern eptr mkExpr(operator oper, tptr resTyp, eptr e1, eptr e2) {
-    eptr n;
-    n = malloc(sizeof(expr));
-    { register expr *ex = n;
-        ex->typ = resTyp;
-        ex->op = oper;
-        ex->expr1 = e1;
-        ex->expr2 = e2;
-    }
-    return n;
-} /* mkExpr */
-//
-//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 extern eptr mkIntLit(int val) {
     eptr n;
     n = malloc(sizeof(expr));
@@ -597,22 +497,6 @@ extern eptr mkUnaryFold(operator op, tptr resTyp, register eptr e) {
     return mkExpr(op, resTyp, e, NULL);
 } /* mkUnaryFold */
 //
-//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-/* The byte a char pointer points at.  flatMemVar stands for memory; the
-   `index' is a fat pointer, the word address below and the byte's shift in the
-   exponent. */
-extern eptr flatMemAt(eptr idx) {
-    return mkExpr(GETELT, charType,
-                  mkExpr(GETVAR, flatMemType, (eptr)flatMemVar, NULL), idx);
-} /* flatMemAt */
-//
-//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-/* A fat pointer: the types that carry a byte offset, and the whole of void*,
-   which may have to. */
-extern int isFatPtr(tptr t) {
-    return t.p.pk == kindPtr && (t == voidPtr || isCharPtr(t));
-} /* isFatPtr */
-//
 /* What a register pointer may be: one that an index register holds whole,
    to anything but a routine. */
 extern int isWordPtr(tptr t) {
@@ -639,19 +523,6 @@ extern eptr mkByteAdd(eptr ptr, eptr cnt) {
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 eptr mkRef(eptr lval, tptr typ);
 eptr scaleIdx(eptr n, int step);
-//
-/* Whether an lvalue that is an array of chars begins a word: a whole object
-   does, a member does where it is the first thing in its word, and a row does
-   where it is whole words long and the array it is a row of begins one.  An
-   array member's first byte is kept in its shift, which nothing else of an
-   unpacked member uses. */
-extern int charAligned(register eptr e) {
-    if (e->op == GETFIELD)
-        return e->id2->fpk.p.pckfield || e->id2->fpk.p.shift == 0;
-    if (e->op == GETELT && e->expr1->typ.p.pk == kindArray)
-        return byteSize(e->typ) % 6 == 0 && charAligned(e->expr1);
-    return true;
-} /* charAligned */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 /* The char pointer to the first byte of an array of chars, which need not be
@@ -703,24 +574,10 @@ extern eptr mkRef(eptr lval, tptr typ) {
     return mkExpr(ADDROF, typ, lval, NULL);
 } /* mkRef */
 //
-/* A bare register pointer: the address of its pinList entry, which nothing
-   else takes. */
-extern int isRegPtr(eptr e) {
-    return e->op == ADDROF && e->expr1->op == NOOP;
-} /* isRegPtr */
-//
 /* A register pointer's name, as the parser leaves it in a tree. */
 extern int isRegName(eptr e) {
     return e->op == GETVAR && e->id1->pck.p.cl == REGID;
 } /* isRegName */
-//
-/* A register pointer as the target of `=', `++' or `--': the register, or
-   the frame slot it lives in when it got none, an ordinary variable. */
-extern eptr regPtrLval(eptr e) {
-    if (isRegPtr(e) && e->expr1->typ.p.psize)
-        return e->expr1->expr2->expr1;
-    return e;
-} /* regPtrLval */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 /* An index or offset in pointee units, converted to words. */
@@ -729,33 +586,6 @@ extern eptr scaleIdx(eptr n, int step) {
         return n;
     return mkExprFold(IMULOP, intType, n, mkIntLit(step));
 } /* scaleIdx */
-//
-//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-extern tptr getPtrType(tptr toType) {
-tptr t;
-    if (toType == voidType)
-        return voidPtr;
-    if (isCompactP(toType)) {
-        t = toType;
-        if (t.p.pad < 0370) {
-            t.p.pad = t.p.pad + 010;
-            return t;
-        }
-    } else if (toType.p.pad == 0) {
-        t = toType;
-        t.p.pad = 010 + (int)toType.p.pk;
-        t.p.pk = kindPtr;
-        return t;
-    }
-    /* Fallback: heap-allocated pointer descriptor, for bases the compact
-       form cannot carry, i.e. pointer depth overflowing the pad field. */
-    t.rep = malloc(offsetof(types, szPtr));
-    t.rep->base = toType;
-    t.p.psize = 1;
-    t.p.bits = 15;
-    t.p.pk = kindPtr;
-    return t;
-} /* getPtrType */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 /* An array used as a value is the address of its first element, as in C.
@@ -808,18 +638,6 @@ int step;
         return rmw;
     return mkExpr(INTPLUS + INTMINUS - op, t, rmw, one);
 } /* bldIncDec */
-//
-//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-/* Where an expression's value is discarded, a constant added to the result of
-   an assignment is dead code: which is how bldIncDec spells p++ and p--. */
-extern eptr dropValue(register eptr e) {
-    if (e->op == COMMAOP)
-        e->expr2  =  dropValue(e->expr2);
-    else if ((e->op == INTPLUS || e->op == INTMINUS) &&
-             e->expr1->op == RMWASSIGN && e->expr2->op == GETENUM)
-        return e->expr1;
-    return e;
-} /* dropValue */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 /* Extract the value of a constant expression into curVal.  With folding at

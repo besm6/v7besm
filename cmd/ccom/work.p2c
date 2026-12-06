@@ -7,13 +7,7 @@ static int statBegSys = [IDENT, EXPROP, LPAREN, INTCONST, REALCONST,
                   BREAKSY, CONTSY, RETURNSY, SEMICOLON];
 int skipToSet;
 int needsFrame;
-int jumpTarget;
 symbol SY;
-/* Pointers pinned in index registers by the register declarations of the
-   blocks now open, innermost first; genEntry reloads a spilled one after a
-   call that clobbers its register. */
-eptr pinList;
-int moduleOffset;
 int curFrameRegTemplate;
 int curProcNesting;
 // Module-lifetime globals use this high-water mark; routine locals use
@@ -24,13 +18,7 @@ routState curRout;
 int lineCnt;
 int bucket;
 int strWords;
-int heapCallsCnt;
-/* Known accumulator normalization state: 0 is unknown, 1 is normalization
-   disabled (NTR 7, integer arithmetic), and 2 is normalization enabled
-   (bare NTR, real arithmetic). */
-int arithMode;
 pextf curExternFile;
-int objHalfIdx;
 int lookup2;
 int lookupMode;
 int isDefined;
@@ -58,12 +46,6 @@ numLabel numLabs[20];
 int numLabTop;
 word curVal;
 int curIdent;
-int usedRegs;
-int liveRegs;
-/* The registers of 2..6 that pin a pointer now: live for the pin's whole block. */
-int pinRegs;
-int freeRegs;
-int auxRegs;
 int frameRegTemplate = 04000000;
 hashArray symHash = NULL:128;
 hashArray fieldHash = NULL:128;
@@ -159,9 +141,26 @@ irptr it;
 } /* knownInType */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-extern int isMain(irptr rout) {
-    return rout->id == t'main' && curProcNesting == 2;
-} /* isMain */
+/* The variables the file exports, in the order the symbol table holds them,
+   in an array of the arena's: their count. */
+extern int fileExports(irptr **ids) {
+int b, n;
+irptr id;
+    n  =  0;
+    for (b = 0; b <= 127; ++b)
+        for (id = symHash[b]; id; id = id->pck.p.next)
+            if (id->pck.p.cl == VARID && id->value < 074000)
+                ++n;
+    *ids  =  malloc((n + 1) * sizeof(irptr));
+    n  =  0;
+    for (b = 0; b <= 127; ++b)
+        for (id = symHash[b]; id; id = id->pck.p.next)
+            if (id->pck.p.cl == VARID && id->value < 074000) {
+                (*ids)[n]  =  id;
+                ++n;
+            }
+    return n;
+} /* fileExports */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 static void parseDecls(int declKind) {
@@ -1358,7 +1357,6 @@ extern void initTables() { /* initTables */
     internHead  =  NULL;
     numLabTop  =  0;
     totalErrors  =  0;
-    heapCallsCnt  =  0;
     readNext  =  true;
     curFrameRegTemplate  =  frameRegTemplate;
     curProcNesting  =  1;
