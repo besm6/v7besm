@@ -33,3 +33,7 @@ foreach(_c ${_cases})
                 ${_stem})
     set_tests_properties(ccom_${_n} PROPERTIES LABELS ccom)
 endforeach()
+
+# The two passes: -1 then -2 write what one pass writes, of every case and unit.
+add_test(NAME ccom_twopass COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/twopass.sh)
+set_tests_properties(ccom_twopass PROPERTIES LABELS ccom)

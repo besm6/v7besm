@@ -24,6 +24,7 @@
 #include <cassert>
 #include <set>
 #include <functional>
+#include <algorithm>
 
 // The six-bit code of a character of a name: digits, capitals, small letters,
 // '_' and '$', in that order, from 0; -1 for any other character.
@@ -523,6 +524,12 @@ std::string Real::print() const
 }
 
 int64_t heap[32768];
+// The IR (see "The intermediate representation"): which pass this is, and the
+// records set-up makes, which both passes number alike.
+static int irPass;                  // 0: one pass; 1: writes the IR; 2: reads it
+static bool irRecording;
+static std::vector<int64_t> irBuiltin;
+static void irForget(int64_t idx);
 int64_t heapBase = 100, heapLimit = 074000;
 int64_t avail = 100, maxHeap;
 // The source line being read when the arena reached maxHeap, for -V.
@@ -540,6 +547,8 @@ void * besm6_alloc_words(size_t words)
         throw std::bad_alloc();
     }
     int64_t * result = heap + avail;
+    if (irRecording)
+        irBuiltin.push_back(avail);
     avail += words;
     return result;
 }
@@ -621,6 +630,8 @@ void rollup(void * p)
         maxHeapLine = lineCnt;
     }
     avail = reinterpret_cast<int64_t*>(p) - heap;
+    if (irPass == 1)
+        irForget(avail);
     if (heap + avail != p) {
         fprintf(stderr, "Cannot rollup to unaligned pointer %p\n", p);
         exit(1);
@@ -3095,6 +3106,14 @@ void error(int64_t errNo)
 {
     errors = true;
     bailOut = true;
+    if (irPass == 2) {
+        // No source to show: the line its record came from.
+        totalErrors = totalErrors + 1;
+        printf("Error %ld:", errNo);
+        printErrMsg(errNo);
+        printf(" IN LINE %ld\n", lineCnt);
+        return;
+    }
     if (((linePos != prevErrPos) and (9 >= errsInLine))
         or (errNo == 52)) {
         totalErrors = totalErrors + 1;
@@ -8338,6 +8357,348 @@ void fullExpression()
     parsePrc(precComma);
 } /* fullExpression */
 
+// ---- The intermediate representation: b6ccom -1 and -2 -------------------
+// -1 runs the front end, and where it would call into the code generator
+// writes a record of the call instead; -2 reads the records back and makes
+// the calls, on types, identifiers and trees of its own.  README, "Two
+// passes", is the account of the format.
+
+enum IrKind {
+    IR_LINE = 1, IR_TYPE, IR_ID, IR_END,
+    IR_SETUP, IR_MODULE, IR_DECLS, IR_FLUSH, IR_STRING, IR_CALLSEEN,
+    IR_EXTERN, IR_ROUTINE, IR_ENDROUTINE, IR_INIT,
+    IR_STMT, IR_ENDSTMT, IR_EXPR, IR_COND, IR_ELSE, IR_ENDIF,
+    IR_WHILE, IR_ENDWHILE, IR_DO, IR_DOBODY, IR_DOCOND,
+    IR_FOR, IR_FORCOND, IR_ENDFOR, IR_JUMPOUT, IR_LABEL, IR_GOTO,
+    IR_SWITCH, IR_DEFAULT, IR_CASE, IR_ENDSWITCH,
+    IR_BLOCK, IR_PIN, IR_ENDBLOCK, IR_RETURN,
+    IR_BESMWORD, IR_BESMOP, IR_ENDBESM
+};
+
+static FILE * irFile;
+
+// Records and objects.  An object -- a type's record or an identifier -- is
+// known by a number; the ones made before the source is read are numbered in
+// the order they are made, the same in both passes, and the rest as they are
+// first named.  A number's record is sent again whenever what it says has
+// changed since it was last sent.
+static std::map<int64_t, int64_t> irNum;    // arena index -> number
+static std::map<int64_t, std::vector<int64_t>> irSent;
+static std::set<int64_t> irBusy;
+static int64_t irNext;
+static std::vector<std::vector<int64_t>> irBuf;    // records being built
+static int64_t irLine = -1;
+static int64_t irStrings, irExterns;
+static std::map<ExprPtr, int64_t> irSeen;  // a record's nodes, for sharing
+static int64_t irNodes;
+
+// A word as the host has it, eight bytes, the high first.
+static void irPut(int64_t w)
+{
+    for (int i = 56; i >= 0; i -= 8)
+        putc(int((w >> i) & 0377), irFile);
+}
+
+static void irW(int64_t w)
+{
+    irBuf.back().push_back(w);
+}
+
+static void irOpen(int64_t kind)
+{
+    if (kind != IR_TYPE and kind != IR_ID) {
+        if (lineCnt != irLine) {
+            irLine = lineCnt;
+            irPut(int64_t(IR_LINE) << 42 | 1);
+            irPut(lineCnt);
+        }
+        irSeen.clear();
+        irNodes = 0;
+    }
+    irBuf.emplace_back();
+    irBuf.back().push_back(kind);
+}
+
+static void irClose()
+{
+    std::vector<int64_t> r = std::move(irBuf.back());
+    irBuf.pop_back();
+    size_t n = r.size() - 1;
+    if (n >= 0100000) {
+        fprintf(stderr, "%s: IR record of %zu words\n", progname, n);
+        exit(1);
+    }
+    irPut(r[0] << 42 | int64_t(n));
+    for (size_t i = 1; i <= n; ++i)
+        irPut(r[i]);
+}
+
+// A definition goes out only if it says something new about its number.
+static void irCloseDef(int64_t num)
+{
+    std::vector<int64_t> & r = irBuf.back();
+    std::vector<int64_t> body(r.begin() + 1, r.end());
+    auto it = irSent.find(num);
+    if (it != irSent.end() and it->second == body) {
+        irBuf.pop_back();
+        return;
+    }
+    irSent[num] = body;
+    irClose();
+}
+
+static int64_t irNumber(void * p)
+{
+    int64_t idx = reinterpret_cast<int64_t *>(p) - heap;
+    auto it = irNum.find(idx);
+    if (it != irNum.end())
+        return it->second;
+    return irNum[idx] = ++irNext;
+}
+
+// Set-up is over: what it made is numbered.
+static void irBuiltinsDone()
+{
+    irRecording = false;
+    for (size_t i = 0; i < irBuiltin.size(); ++i)
+        irNum[irBuiltin[i]] = int64_t(i) + 1;
+    irNext = int64_t(irBuiltin.size());
+}
+
+// The arena rolled back to idx: what lay above is gone, and a record made
+// there later is another object.
+static void irForget(int64_t idx)
+{
+    for (auto it = irNum.lower_bound(idx); it != irNum.end(); ) {
+        irSent.erase(it->second);
+        it = irNum.erase(it);
+    }
+}
+
+static int64_t irId(IdentRecPtr id);
+
+// The kind of the record a type word points to: its own, except for a pointer
+// carried in the word, whose record is its base's.
+static int64_t irRepKind(TPtr t)
+{
+    while (t.p.pk == kindPtr and isCompactP(t))
+        t = ptrBase(t);
+    return t.p.pk;
+}
+
+static int64_t irDefType(TypesPtr r, int64_t kind);
+
+// A type word with the record's number in place of its arena index.
+static int64_t irType(TPtr t)
+{
+    if (t.p.rep == 0)
+        return t.word;
+    TPtr e = t;
+    e.p.rep = uint64_t(irDefType(t.rep(), irRepKind(t)));
+    return e.word;
+}
+
+static void irSig(SigPtr s)
+{
+    int64_t n = 0;
+    for (SigPtr q = s; q; q = q->next)
+        ++n;
+    irW(n);
+    for (; s; s = s->next) {
+        irW(s->s1.s1word);
+        irW(irType(s->ptyp));
+    }
+}
+
+static int64_t irDefType(TypesPtr r, int64_t kind)
+{
+    int64_t num = irNumber(r);
+    if (irBusy.count(num))
+        return num;
+    irBusy.insert(num);
+    irOpen(IR_TYPE);
+    irW(num);
+    irW(kind);
+    switch (kind) {
+    case kindArray:
+        irW(irType(r->base));
+        irW(r->perword);
+        irW(r->asize);
+        break;
+    case kindScalar:
+        irW(irId(r->enums));
+        irW(r->numen);
+        irW(r->start);
+        break;
+    case kindPtr:
+        irW(irType(r->sbase));
+        break;
+    case kindStruct:
+        irW(irType(r->variants));
+        irW(r->flag);
+        irW(r->lsbord);
+        break;
+    case kindRoutine:
+        irW(irType(r->rresult));
+        irSig(r->rparams);
+        irW(r->rflags);
+        break;
+    default:
+        fprintf(stderr, "%s: IR: a record of type kind %ld\n", progname,
+                (long)kind);
+        exit(1);
+    }
+    irCloseDef(num);
+    irBusy.erase(num);
+    return num;
+}
+
+static int64_t irId(IdentRecPtr id)
+{
+    if (id == NULL)
+        return 0;
+    int64_t num = irNumber(id);
+    if (irBusy.count(num))
+        return num;
+    irBusy.insert(num);
+    irOpen(IR_ID);
+    irW(num);
+    irW(id->pck.cl);
+    irW(id->id);
+    irW(id->pck.offset);
+    irW(irType(id->typ));
+    switch (id->pck.cl) {
+    case VARID:
+    case STATICID:
+        irW(id->value());
+        break;
+    case FIELDID:
+        irW(irType(id->uptype()));
+        irW(id->fpk.fpkword);
+        break;
+    case ENUMID:
+        irW(id->value());
+        irW(irId(id->list()));
+        break;
+    case ROUTINEID:
+        irW(id->flags());
+        irW(id->low_);
+        irW(id->high_);
+        irSig(id->sig());
+        break;
+    default:                        // TYPEID, REGID: nothing more
+        break;
+    }
+    irCloseDef(num);
+    irBusy.erase(num);
+    return num;
+}
+
+// A tree, in prefix order: a node's word says what it is and which of its
+// two children follow, then its type, then what its operator carries.  A
+// node met again within the record is named by its place.
+enum { IR_NULL = 0, IR_NODE = 1, IR_AGAIN = 2 };
+
+static void irTree(ExprPtr e);
+
+static void irArgs(ExprPtr a)
+{
+    int64_t n = 0;
+    for (ExprPtr q = a; q; q = q->expr1)
+        ++n;
+    irW(n);
+    for (; a; a = a->expr1) {
+        irW(a->vt.ii);
+        irW(a->op);
+        irTree(a->expr2);
+    }
+}
+
+static void irTree(ExprPtr e)
+{
+    if (e == NULL) {
+        irW(IR_NULL);
+        return;
+    }
+    auto it = irSeen.find(e);
+    if (it != irSeen.end()) {
+        irW(int64_t(IR_AGAIN) << 16 | it->second);
+        return;
+    }
+    irSeen[e] = irNodes++;
+    bool has1 = false, has2 = false;
+    switch (e->op) {
+    case GETVAR: case GETENUM: case PROCADDR: case GETFIELD:
+    case STANDPROC: case ALNUM: case INDCALL:
+        break;
+    case NOOP: case STKLVAL:
+        fprintf(stderr, "%s: IR: a code generator's node in a tree\n",
+                progname);
+        exit(1);
+    default:
+        has1 = e->expr1 != NULL;
+        has2 = e->expr2 != NULL;
+    }
+    irW(int64_t(IR_NODE) << 16 | int64_t(has2) << 9 | int64_t(has1) << 8 |
+        e->op);
+    irW(irType(e->vt.typ));
+    switch (e->op) {
+    case GETVAR:
+        irW(irId(e->id1));
+        break;
+    case GETENUM:
+        irW(e->num1);
+        irW(e->num2);
+        break;
+    case PROCADDR:
+        irW(irId(e->id2));
+        break;
+    case GETFIELD:
+        irTree(e->expr1);
+        irW(irId(e->id2));
+        break;
+    case STANDPROC:
+        irTree(e->expr1);
+        irW(e->num2);
+        break;
+    case ALNUM:
+        irW(irId(e->id2));
+        irArgs(e->expr1);
+        break;
+    case INDCALL:
+        irTree(e->expr2);
+        irArgs(e->expr1);
+        break;
+    default:
+        if (has1)
+            irTree(e->expr1);
+        if (has2)
+            irTree(e->expr2);
+    }
+}
+
+// The shorthand of the calls' records.
+static void irRec(int64_t kind)
+{
+    irOpen(kind);
+    irClose();
+}
+
+static void irRecTree(int64_t kind, ExprPtr e)
+{
+    irOpen(kind);
+    irTree(e);
+    irClose();
+}
+
+static void irRecWord(int64_t kind, int64_t w)
+{
+    irOpen(kind);
+    irW(w);
+    irClose();
+}
+// ----------------------------------------------------------------------------
+
 // ---- The statements' code (cgstmt.p2c) ------------------------------------
 // What the parser calls once it has read a statement's parts.  Nothing here
 // reads a token, and the parser keeps no code position: an open statement's
@@ -8417,6 +8778,10 @@ static void brContTarget()
    for a condition that was in error. */
 void cgCond(CgFrame &f, ExprPtr cond)
 {
+    if (irPass == 1) {
+        irRecTree(IR_COND, cond);
+        return;
+    }
     disableNorm();
     f.a = 0;
     if (cond) {
@@ -8429,6 +8794,10 @@ void cgCond(CgFrame &f, ExprPtr cond)
 
 void cgElse(CgFrame &f)
 {
+    if (irPass == 1) {
+        irRec(IR_ELSE);
+        return;
+    }
     f.b = 0;
     formJump(f.b);
     fixup(0, f.a);
@@ -8438,6 +8807,10 @@ void cgElse(CgFrame &f)
 
 void cgEndIf(CgFrame &f, bool hadElse)
 {
+    if (irPass == 1) {
+        irRecWord(IR_ENDIF, hadElse);
+        return;
+    }
     if (hadElse) {
         fixup(0, f.b);
         // f.c is the mode the then arm left, arithMode the else arm's; where
@@ -8454,6 +8827,10 @@ void cgEndIf(CgFrame &f, bool hadElse)
 /* A while: a continue knows where it goes, the loop head. */
 void cgWhile(CgFrame &f)
 {
+    if (irPass == 1) {
+        irRec(IR_WHILE);
+        return;
+    }
     liveRegs = pinRegs;
     setBrCont();
     strLabList->target = moduleOffset;
@@ -8462,6 +8839,10 @@ void cgWhile(CgFrame &f)
 
 void cgEndWhile(CgFrame &f)
 {
+    if (irPass == 1) {
+        irRec(IR_ENDWHILE);
+        return;
+    }
     disableNorm();
     form1Insn(InsnTemp[UJ] + f.c);
     fixup(0, f.a);
@@ -8472,6 +8853,10 @@ void cgEndWhile(CgFrame &f)
 
 void cgDo(CgFrame &f)
 {
+    if (irPass == 1) {
+        irRec(IR_DO);
+        return;
+    }
     liveRegs = pinRegs;
     setBrCont();
     f.c = moduleOffset;
@@ -8480,12 +8865,20 @@ void cgDo(CgFrame &f)
 /* The body is done: continue comes here. */
 void cgDoBody()
 {
+    if (irPass == 1) {
+        irRec(IR_DOBODY);
+        return;
+    }
     brContTarget();
 } /* cgDoBody */
 
 /* back: the condition negated, so the branch goes back on true. */
 void cgDoCond(CgFrame &f, ExprPtr back)
 {
+    if (irPass == 1) {
+        irRecTree(IR_DOCOND, back);
+        return;
+    }
     disableNorm();
     if (back) {
         jumpTarget = f.c;
@@ -8497,6 +8890,10 @@ void cgDoCond(CgFrame &f, ExprPtr back)
 
 void cgFor(CgFrame &f, ExprPtr init)
 {
+    if (irPass == 1) {
+        irRecTree(IR_FOR, init);
+        return;
+    }
     liveRegs = pinRegs;
     if (init) {
         curExpr = regRes(init);
@@ -8509,6 +8906,10 @@ void cgFor(CgFrame &f, ExprPtr init)
 
 void cgForCond(CgFrame &f, ExprPtr cond)
 {
+    if (irPass == 1) {
+        irRecTree(IR_FORCOND, cond);
+        return;
+    }
     if (cond) {
         curExpr = regRes(cond);
         jumpTarget = 0;
@@ -8520,6 +8921,10 @@ void cgForCond(CgFrame &f, ExprPtr cond)
 
 void cgEndFor(CgFrame &f, ExprPtr step)
 {
+    if (irPass == 1) {
+        irRecTree(IR_ENDFOR, step);
+        return;
+    }
     brContTarget(); /* removing continue */
     if (step) {
         curExpr = regRes(step);
@@ -8536,6 +8941,10 @@ void cgEndFor(CgFrame &f, ExprPtr step)
 /* break or continue, by its name: the innermost statement that has one. */
 void cgJumpOut(int64_t ident)
 {
+    if (irPass == 1) {
+        irRecWord(IR_JUMPOUT, ident);
+        return;
+    }
     StrLabel * curLab = strLabList;
     while (curLab and curLab->ident.ii != ident)
         curLab = curLab->next;
@@ -8555,6 +8964,10 @@ static int64_t labOff[20];
 /* A goto label defined: idx is its slot, or -1 when it was in error. */
 void cgLabel(int64_t idx, bool isNew)
 {
+    if (irPass == 1) {
+        irOpen(IR_LABEL); irW(idx); irW(isNew); irClose();
+        return;
+    }
     liveRegs = pinRegs;
     disableNorm();
     padToLeft();
@@ -8575,6 +8988,10 @@ void cgLabel(int64_t idx, bool isNew)
 
 void cgGoto(int64_t idx, bool isNew)
 {
+    if (irPass == 1) {
+        irOpen(IR_GOTO); irW(idx); irW(isNew); irClose();
+        return;
+    }
     disableNorm();
     if (idx < 0)
         return;
@@ -8602,6 +9019,10 @@ static CgSwitch *curCgSw;
    continue. */
 void cgSwitch(ExprPtr subject)
 {
+    if (irPass == 1) {
+        irRecTree(IR_SWITCH, subject);
+        return;
+    }
     setStrLab(toText("break"));
     int64_t top = heaptop();
     CgSwitch *sw = reinterpret_cast<CgSwitch *>(
@@ -8632,6 +9053,10 @@ static void cgArm()
 
 void cgDefault()
 {
+    if (irPass == 1) {
+        irRec(IR_DEFAULT);
+        return;
+    }
     cgArm();
     curCgSw->otherSeen = true;
     curCgSw->otherOffset = moduleOffset;
@@ -8640,6 +9065,10 @@ void cgDefault()
 /* A case label: its clause goes in value order, ahead of an equal one. */
 void cgCase(Word value)
 {
+    if (irPass == 1) {
+        irRecWord(IR_CASE, value.ii);
+        return;
+    }
     CaseChainPtr cl, cur, prev = NULL;
     cgArm();
     cl = reinterpret_cast<CaseChainPtr>(
@@ -8662,6 +9091,10 @@ void cgCase(Word value)
    labelType is the labels' type, whose range bounds the chain of compares. */
 void cgEndSwitch(TPtr labelType, bool ok)
 {
+    if (irPass == 1) {
+        irOpen(IR_ENDSWITCH); irW(irType(labelType)); irW(ok); irClose();
+        return;
+    }
     const int64_t caseTabMin = 9; // clause count from which a switch indexes
     bool itemsEnded;
     int64_t itemSpan;
@@ -8776,17 +9209,29 @@ L16220:
    given back when it ends. */
 void cgStmt(CgFrame &f)
 {
+    if (irPass == 1) {
+        irRec(IR_STMT);
+        return;
+    }
     f.d = curRout.localSize;
 } /* cgStmt */
 
 void cgEndStmt(CgFrame &f)
 {
+    if (irPass == 1) {
+        irRec(IR_ENDSTMT);
+        return;
+    }
     curRout.localSize = f.d;
 } /* cgEndStmt */
 
 /* A block: what its register declarations pin is released at its end. */
 void cgBlock(CgFrame &f)
 {
+    if (irPass == 1) {
+        irRec(IR_BLOCK);
+        return;
+    }
     f.a = reinterpret_cast<int64_t>(pinList);
     f.b = freeRegs;
     f.c = pinRegs;
@@ -8797,6 +9242,10 @@ void cgBlock(CgFrame &f)
    value.  name stands for the pinList entry from here on. */
 void cgPin(CgFrame &f, IdentRecPtr name, ExprPtr target)
 {
+    if (irPass == 1) {
+        irOpen(IR_PIN); irW(irId(name)); irTree(target); irClose();
+        return;
+    }
     curExpr = regRes(target);
     (void) formOperator(SETREG);
     f.e = (f.e | Bits(curVal.ii)) & auxRegs;
@@ -8805,6 +9254,10 @@ void cgPin(CgFrame &f, IdentRecPtr name, ExprPtr target)
 
 void cgEndBlock(CgFrame &f, bool pinned)
 {
+    if (irPass == 1) {
+        irRecWord(IR_ENDBLOCK, pinned);
+        return;
+    }
     if (pinned) {
         pinList = reinterpret_cast<ExprPtr>(f.a);
         curRout.localSize = f.d;
@@ -8822,6 +9275,10 @@ void formReturn();
    value to the accumulator; either may be NULL. */
 void cgReturn(ExprPtr store, ExprPtr value)
 {
+    if (irPass == 1) {
+        irOpen(IR_RETURN); irTree(store); irTree(value); irClose();
+        return;
+    }
     if (store) {
         curExpr = regRes(store);
         (void) formOperator(DOIT);
@@ -8838,6 +9295,10 @@ void cgReturn(ExprPtr store, ExprPtr value)
    half cursor alone, so successive operands fill successive halves. */
 void cgBesmWord(int64_t insn)
 {
+    if (irPass == 1) {
+        irRecWord(IR_BESMWORD, insn);
+        return;
+    }
     prevOpcode = 0;
     form1Insn(insn);
 } /* cgBesmWord */
@@ -8847,6 +9308,10 @@ void cgBesmWord(int64_t insn)
    its register and address fields kept. */
 void cgBesmOp(int64_t opcode, ExprPtr e, bool isLval)
 {
+    if (irPass == 1) {
+        irOpen(IR_BESMOP); irW(opcode); irTree(e); irW(isLval); irClose();
+        return;
+    }
     prevOpcode = 0;
     curExpr = regRes(e);
     if (isLval)
@@ -8858,6 +9323,10 @@ void cgBesmOp(int64_t opcode, ExprPtr e, bool isLval)
 
 void cgEndBesm()
 {
+    if (irPass == 1) {
+        irRec(IR_ENDBESM);
+        return;
+    }
     padToLeft();
     prevOpcode = 1;
 } /* cgEndBesm */
@@ -8929,6 +9398,23 @@ static int64_t pinFormals()
    1, where nothing is generated, the entry and the register formals. */
 void cgRoutine()
 {
+    if (irPass == 1) {
+        irOpen(IR_ROUTINE);
+        irW(irId(curRout.procName));
+        irW(curRout.localSize);
+        irW(curProcNesting);
+        irW(curFrameRegTemplate);
+        int64_t nf = 0;
+        for (IdentRecPtr r = curRout.regFormals; r; r = r->list())
+            ++nf;
+        irW(nf);
+        for (IdentRecPtr r = curRout.regFormals; r; r = r->list()) {
+            irW(irId(r));
+            irW(irId(reinterpret_cast<IdentRecPtr>(r->value())));
+        }
+        irClose();
+        return;
+    }
     objHalfIdx = 2;
     objBuffer[1] = 0;
     curInsnTemplate = InsnTemp[XTA];
@@ -8953,6 +9439,10 @@ void outputObjFile();
    calls, or is reached from elsewhere. */
 void cgEndRoutine(bool framed)
 {
+    if (irPass == 1) {
+        irOpen(IR_ENDROUTINE); irW(framed); irW(irId(curRout.procName)); irClose();
+        return;
+    }
     IdentRecPtr &procName = curRout.procName;
     int64_t &sizeCount = curRout.sizeCount;
     int64_t k;
@@ -8983,6 +9473,10 @@ void cgEndRoutine(bool framed)
 /* An expression statement. */
 void cgExpr(ExprPtr e)
 {
+    if (irPass == 1) {
+        irRecTree(IR_EXPR, e);
+        return;
+    }
     curExpr = regRes(e);
     (void) formOperator(DOIT);
 } /* cgExpr */
@@ -9025,6 +9519,23 @@ static void emitInit(int64_t off, int64_t size, InitItem *items)
    for. */
 void cgInit(IdentRecPtr var, int64_t off, int64_t size, InitItem *items)
 {
+    if (irPass == 1) {
+        irOpen(IR_INIT);
+        irW(irId(var));
+        irW(off);
+        irW(size);
+        int64_t ni = 0;
+        for (InitItem * it = items; it; it = it->next)
+            ++ni;
+        irW(ni);
+        for (InitItem * it = items; it; it = it->next) {
+            irW(it->value);
+            irW(it->count);
+            irW(it->where);
+        }
+        irClose();
+        return;
+    }
     emitInit(off, size, items);
     if (var->value() >= 074000) {
         int64_t sym = var->value() - 074000;
@@ -9058,6 +9569,10 @@ static void initInsnTemplates()
 /* The code generator's tables, once. */
 void cgSetup()
 {
+    if (irPass == 1) {
+        irRec(IR_SETUP);
+        return;
+    }
     clearLits();
     initInsnTemplates();
     objHalfIdx = 2;
@@ -9070,6 +9585,10 @@ void cgSetup()
 /* The module begins: its symbol table, its name first. */
 void cgModule()
 {
+    if (irPass == 1) {
+        irRec(IR_MODULE);
+        return;
+    }
     symTabPos = 074004;
     symTab[0] = toText("pascompl");
     asmRtnStart = 040000;
@@ -9080,18 +9599,35 @@ void cgModule()
 /* Declarations begin: the code buffer starts empty. */
 void cgDecls()
 {
+    if (irPass == 1) {
+        irRec(IR_DECLS);
+        return;
+    }
     objHalfIdx = 2;
 } /* cgDecls */
 
 /* What code is pending goes out. */
 void cgFlush()
 {
+    if (irPass == 1) {
+        irRec(IR_FLUSH);
+        return;
+    }
     outputObjFile();
 } /* cgFlush */
 
 /* A string literal wider than a word, in the constant pool: returns where. */
 int64_t cgString()
 {
+    if (irPass == 1) {
+        irOpen(IR_STRING);
+        irW(strWords);
+        for (int64_t i = 0; i < strWords; ++i)
+            irW(strBuf[i]);
+        irW(++irStrings);
+        irClose();
+        return irStrings;
+    }
     return strToPool();
 } /* cgString */
 
@@ -9099,6 +9635,10 @@ int64_t cgString()
    it clobbers hold nothing any longer. */
 void cgCallSeen(IdentRecPtr routine)
 {
+    if (irPass == 1) {
+        irRecWord(IR_CALLSEEN, irId(routine));
+        return;
+    }
     liveRegs = liveRegs & ~ (routine->flags() & ~ calleeSaved);
 } /* cgCallSeen */
 
@@ -9108,9 +9648,449 @@ void cgCallSeen(IdentRecPtr routine)
    parser only tells it from an offset in the module's data. */
 void cgExtern(IdentRecPtr var)
 {
+    if (irPass == 1) {
+        // A stand-in above 074000, which pass 2 replaces with the symbol.
+        var->value() = 074000 + ++irExterns;
+        irOpen(IR_EXTERN);
+        irW(irId(var));
+        irW(irExterns);
+        irClose();
+        return;
+    }
     curVal.ii = var->id;
     var->value() = allocExtSymbol(extSymMask);
 } /* cgExtern */
+// ----------------------------------------------------------------------------
+
+// ---- Reading the IR back (-2) ----------------------------------------------
+// Pass 2's types and identifiers are its own, in a pool the statements'
+// rollbacks never reach; its trees are in the arena, which each statement
+// gives back as it does in pass 1.  It keeps its own stack of the frames the
+// parser kept on its stack.
+
+static std::map<int64_t, int64_t> irObj;   // number -> arena index
+static std::set<int64_t> irDefined;
+static int64_t * irPool;
+static int64_t irPoolUsed;
+static const int64_t irPoolWords = 16000;
+static std::map<int64_t, int64_t> irStrOff, irExtSym;
+static std::vector<int64_t> irRec2;        // the record being read
+static size_t irPos;
+static std::vector<ExprPtr> irNodes2;
+static std::vector<IdentRecPtr> irExports;
+
+static int64_t irGetWord(bool & eof)
+{
+    int64_t w = 0;
+    for (int i = 0; i < 8; ++i) {
+        int c = getc(irFile);
+        if (c == EOF) {
+            eof = true;
+            return 0;
+        }
+        w = w << 8 | c;
+    }
+    return w;
+}
+
+static int64_t irR()
+{
+    if (irPos >= irRec2.size()) {
+        fprintf(stderr, "%s: IR: a record ends early\n", progname);
+        exit(1);
+    }
+    return irRec2[irPos++];
+}
+
+static void * irAlloc(int64_t words)
+{
+    if (irPoolUsed + words > irPoolWords) {
+        fprintf(stderr, "%s: IR: the pool is full\n", progname);
+        exit(1);
+    }
+    int64_t * p = irPool + irPoolUsed;
+    irPoolUsed += words;
+    memset(p, 0, words * sizeof(int64_t));
+    return p;
+}
+
+// The object a number names, made blank the first time it is met.
+static void * irObjOf(int64_t num)
+{
+    if (num == 0)
+        return NULL;
+    auto it = irObj.find(num);
+    if (it != irObj.end())
+        return heap + it->second;
+    const int64_t words = (std::max(sizeof(Types), sizeof(IdentRec)) +
+                           sizeof(int64_t) - 1) / sizeof(int64_t);
+    void * p = irAlloc(words);
+    irObj[num] = reinterpret_cast<int64_t *>(p) - heap;
+    return p;
+}
+
+static IdentRecPtr irIdIn(int64_t num)
+{
+    return reinterpret_cast<IdentRecPtr>(irObjOf(num));
+}
+
+static TPtr irTypeIn(int64_t w)
+{
+    TPtr t;
+    t.word = w;
+    if (t.p.rep)
+        t.setRep(reinterpret_cast<TypesPtr>(irObjOf(int64_t(t.p.rep))));
+    return t;
+}
+
+static SigPtr irSigIn()
+{
+    int64_t n = irR();
+    SigPtr first = NULL, last = NULL;
+    while (n--) {
+        SigPtr s = reinterpret_cast<SigPtr>(
+            irAlloc((sizeof(SigRec) + 7) / 8));
+        s->s1.s1word = irR();
+        s->ptyp = irTypeIn(irR());
+        s->next = NULL;
+        if (last)
+            last->next = s;
+        else
+            first = s;
+        last = s;
+    }
+    return first;
+}
+
+// The bits of a routine's flags the code generator writes: the registers it
+// uses, and that it has no frame.
+static int64_t irCgFlags()
+{
+    return BitRange(0, 15) | Bits(25);
+}
+
+static void irDefTypeIn()
+{
+    int64_t num = irR(), kind = irR();
+    bool fresh = irDefined.insert(num).second;
+    TypesPtr r = reinterpret_cast<TypesPtr>(irObjOf(num));
+    switch (kind) {
+    case kindArray:
+        r->base = irTypeIn(irR());
+        r->perword = irR();
+        r->asize = irR();
+        break;
+    case kindScalar: {
+        r->enums = irIdIn(irR());
+        r->numen = irR();
+        int64_t start = irR();
+        // A dense name table's offset is the code generator's, once it lays
+        // one out; -1 says there is none.
+        if (fresh or start == -1)
+            r->start = start;
+    } break;
+    case kindPtr:
+        r->sbase = irTypeIn(irR());
+        break;
+    case kindStruct:
+        r->variants = irTypeIn(irR());
+        r->flag = irR();
+        r->lsbord = irR();
+        break;
+    case kindRoutine:
+        r->rresult = irTypeIn(irR());
+        r->rparams = irSigIn();
+        r->rflags = irR();
+        break;
+    }
+}
+
+static void irDefIdIn()
+{
+    int64_t num = irR();
+    bool fresh = irDefined.insert(num).second;
+    IdentRecPtr id = irIdIn(num);
+    id->pck.cl = irR();
+    id->id = irR();
+    id->pck.offset = irR();
+    id->typ = irTypeIn(irR());
+    switch (id->pck.cl) {
+    case VARID:
+    case STATICID: {
+        int64_t v = irR();
+        // An external's value is its symbol, which this pass allocated.
+        if (v >= 074000 and irExtSym.count(v - 074000))
+            v = irExtSym[v - 074000];
+        id->value() = v;
+    } break;
+    case FIELDID:
+        id->uptype() = irTypeIn(irR());
+        id->fpk.fpkword = irR();
+        break;
+    case ENUMID:
+        id->value() = irR();
+        id->list() = irIdIn(irR());
+        break;
+    case ROUTINEID: {
+        int64_t fl = irR();
+        id->flags() = fresh ? fl : (fl & ~irCgFlags()) |
+                                   (id->flags() & irCgFlags());
+        id->low_ = irR();
+        id->high_ = irR();
+        id->setSig(irSigIn());
+    } break;
+    default:
+        break;
+    }
+}
+
+static ExprPtr irTreeIn();
+
+static ExprPtr irArgsIn()
+{
+    int64_t n = irR();
+    ExprPtr first = NULL, last = NULL;
+    while (n--) {
+        ExprPtr a = new Expr;
+        a->vt.ii = irR();
+        a->op = Operator(irR());
+        a->expr1 = NULL;
+        a->expr2 = irTreeIn();
+        if (last)
+            last->expr1 = a;
+        else
+            first = a;
+        last = a;
+    }
+    return first;
+}
+
+static ExprPtr irTreeIn()
+{
+    int64_t w = irR();
+    if (w == IR_NULL)
+        return NULL;
+    if (w >> 16 == IR_AGAIN)
+        return irNodes2.at(size_t(w & 0177777));
+    ExprPtr e = new Expr;
+    irNodes2.push_back(e);
+    e->op = Operator(w & 0377);
+    bool has1 = (w >> 8) & 1, has2 = (w >> 9) & 1;
+    e->vt.typ = irTypeIn(irR());
+    e->expr1 = NULL;
+    e->expr2 = NULL;
+    switch (e->op) {
+    case GETVAR:
+        e->id1 = irIdIn(irR());
+        break;
+    case GETENUM:
+        e->num1 = irR();
+        e->num2 = irR();
+        // A string wider than a word: its place in this pass's pool.
+        if (e->vt.typ.p.pk == kindArray and typeSize(e->vt.typ) > 1)
+            e->num1 = irStrOff.at(e->num1);
+        break;
+    case PROCADDR:
+        e->id2 = irIdIn(irR());
+        break;
+    case GETFIELD:
+        e->expr1 = irTreeIn();
+        e->id2 = irIdIn(irR());
+        break;
+    case STANDPROC:
+        e->expr1 = irTreeIn();
+        e->num2 = irR();
+        break;
+    case ALNUM:
+        e->id2 = irIdIn(irR());
+        e->expr1 = irArgsIn();
+        break;
+    case INDCALL:
+        e->expr2 = irTreeIn();
+        e->expr1 = irArgsIn();
+        break;
+    default:
+        if (has1)
+            e->expr1 = irTreeIn();
+        if (has2)
+            e->expr2 = irTreeIn();
+    }
+    return e;
+}
+
+// Pass 2: the calls the records describe, in their order.
+static void irReadAll()
+{
+    std::vector<CgFrame *> frames;
+    std::vector<ExprPtr> marks;
+    for (;;) {
+        bool eof = false;
+        int64_t h = irGetWord(eof);
+        if (eof) {
+            fprintf(stderr, "%s: IR: no END record\n", progname);
+            exit(1);
+        }
+        int64_t kind = h >> 42, n = h & 077777;
+        irRec2.resize(size_t(n));
+        for (int64_t i = 0; i < n; ++i)
+            irRec2[size_t(i)] = irGetWord(eof);
+        if (eof) {
+            fprintf(stderr, "%s: IR: the file ends in a record\n", progname);
+            exit(1);
+        }
+        irPos = 0;
+        irNodes2.clear();
+        switch (kind) {
+        case IR_LINE: lineCnt = irR(); break;
+        case IR_TYPE: irDefTypeIn(); break;
+        case IR_ID: irDefIdIn(); break;
+        case IR_END: {
+            moduleDataSize = irR();
+            int64_t ne = irR();
+            while (ne--)
+                irExports.push_back(irIdIn(irR()));
+        } return;
+        case IR_SETUP: cgSetup(); break;
+        case IR_MODULE: cgModule(); break;
+        case IR_DECLS: cgDecls(); break;
+        case IR_FLUSH: cgFlush(); break;
+        case IR_STRING: {
+            strWords = irR();
+            for (int64_t i = 0; i < strWords; ++i)
+                strBuf[i] = irR();
+            int64_t k = irR();
+            irStrOff[k] = cgString();
+        } break;
+        case IR_CALLSEEN: cgCallSeen(irIdIn(irR())); break;
+        case IR_EXTERN: {
+            IdentRecPtr var = irIdIn(irR());
+            int64_t k = irR();
+            cgExtern(var);
+            irExtSym[k] = var->value();
+        } break;
+        case IR_ROUTINE: {
+            curRout.procName = irIdIn(irR());
+            curRout.localSize = irR();
+            curProcNesting = irR();
+            curFrameRegTemplate = irR();
+            int64_t nf = irR();
+            IdentRecPtr first = NULL, last = NULL;
+            while (nf--) {
+                IdentRecPtr r = irIdIn(irR());
+                r->value() = reinterpret_cast<int64_t>(irIdIn(irR()));
+                r->list() = NULL;
+                if (last)
+                    last->list() = r;
+                else
+                    first = r;
+                last = r;
+            }
+            curRout.regFormals = first;
+            cgRoutine();
+        } break;
+        case IR_ENDROUTINE: {
+            bool framed = irR();
+            curRout.procName = irIdIn(irR());
+            cgEndRoutine(framed);
+        } break;
+        case IR_INIT: {
+            IdentRecPtr var = irIdIn(irR());
+            int64_t off = irR(), size = irR(), ni = irR();
+            InitItem * items = NULL;
+            InitItem ** tail = &items;
+            while (ni--) {
+                InitItem * it = new InitItem;
+                it->value = irR();
+                it->count = irR();
+                it->where = irR();
+                it->next = NULL;
+                *tail = it;
+                tail = &it->next;
+            }
+            cgInit(var, off, size, items);
+        } break;
+        case IR_STMT: {
+            frames.push_back(new CgFrame());
+            ExprPtr mark;
+            setup(mark);
+            marks.push_back(mark);
+            cgStmt(*frames.back());
+        } break;
+        case IR_ENDSTMT:
+            myrollup(marks.back());
+            marks.pop_back();
+            cgEndStmt(*frames.back());
+            delete frames.back();
+            frames.pop_back();
+            break;
+        case IR_EXPR: cgExpr(irTreeIn()); break;
+        case IR_COND: cgCond(*frames.back(), irTreeIn()); break;
+        case IR_ELSE: cgElse(*frames.back()); break;
+        case IR_ENDIF: cgEndIf(*frames.back(), irR()); break;
+        case IR_WHILE: cgWhile(*frames.back()); break;
+        case IR_ENDWHILE: cgEndWhile(*frames.back()); break;
+        case IR_DO: cgDo(*frames.back()); break;
+        case IR_DOBODY: cgDoBody(); break;
+        case IR_DOCOND: cgDoCond(*frames.back(), irTreeIn()); break;
+        case IR_FOR:
+            frames.push_back(new CgFrame());
+            cgFor(*frames.back(), irTreeIn());
+            break;
+        case IR_FORCOND: cgForCond(*frames.back(), irTreeIn()); break;
+        case IR_ENDFOR:
+            cgEndFor(*frames.back(), irTreeIn());
+            delete frames.back();
+            frames.pop_back();
+            break;
+        case IR_JUMPOUT: cgJumpOut(irR()); break;
+        case IR_LABEL: {
+            int64_t idx = irR();
+            cgLabel(idx, irR());
+        } break;
+        case IR_GOTO: {
+            int64_t idx = irR();
+            cgGoto(idx, irR());
+        } break;
+        case IR_SWITCH: cgSwitch(irTreeIn()); break;
+        case IR_DEFAULT: cgDefault(); break;
+        case IR_CASE: {
+            Word v;
+            v.ii = irR();
+            cgCase(v);
+        } break;
+        case IR_ENDSWITCH: {
+            TPtr t = irTypeIn(irR());
+            cgEndSwitch(t, irR());
+        } break;
+        case IR_BLOCK: cgBlock(*frames.back()); break;
+        case IR_PIN: {
+            IdentRecPtr name = irIdIn(irR());
+            cgPin(*frames.back(), name, irTreeIn());
+        } break;
+        case IR_ENDBLOCK: cgEndBlock(*frames.back(), irR()); break;
+        case IR_RETURN: {
+            ExprPtr store = irTreeIn();
+            cgReturn(store, irTreeIn());
+        } break;
+        case IR_BESMWORD: cgBesmWord(irR()); break;
+        case IR_BESMOP: {
+            int64_t opcode = irR();
+            ExprPtr e = irTreeIn();
+            cgBesmOp(opcode, e, irR());
+        } break;
+        case IR_ENDBESM: cgEndBesm(); break;
+        default:
+            fprintf(stderr, "%s: IR: a record of kind %ld\n", progname,
+                    (long)kind);
+            exit(1);
+        }
+        if (irPos != irRec2.size()) {
+            fprintf(stderr, "%s: IR: record of kind %ld not read through\n",
+                    progname, (long)kind);
+            exit(1);
+        }
+    }
+}
 // ----------------------------------------------------------------------------
 
 void forStatement()
@@ -10042,11 +11022,11 @@ static void regSysProc(int64_t procId)
     sysProcNum = sysProcNum + 1;
 } /* registerSysProc */
 
-void initScalars()
+// The types and routines every source starts with.  Under -1 and -2 both
+// passes make them alike, and number them in the order they are made.
+static void initBuiltins()
 {
-    Word savedIdent;
-    int64_t topSize;
-    IdentRecPtr programObj;
+    irRecording = irPass != 0;
     BooleanType.setRep(
         besm6_alloc_record<Types>(offsetof(Types, szScalar)));
     BooleanType.rep()->numen = 2;
@@ -10174,6 +11154,18 @@ void initScalars()
     temptype = IntegerType;
     regSysProc(toText("card"));
     regSysProc(toText("minel"));
+    irRecording = false;
+} /* initBuiltins */
+
+void initScalars()
+{
+    Word savedIdent;
+    int64_t topSize;
+    IdentRecPtr programObj;
+
+    initBuiltins();
+    if (irPass == 1)
+        irBuiltinsDone();
     // The first token of the source is read here, not by the caller: sources
     // usually open with a type keyword (int, void), so the predefined type
     // names must already be registered.  lookupMode is still lookUse.
@@ -10941,7 +11933,7 @@ void programme(int64_t & argRetSizePtr, IdentRecPtr const argProcName,
                 }
             } else /*23167*/ {
                 formalWords = hashTravPtr->r2.level;
-                curFrameRegTemplate = curFrameRegTemplate + indexreg[1];
+                curFrameRegTemplate = curFrameRegTemplate + frameRegTemplate;
                 curProcNesting = curProcNesting + 1;
                 if (curRout.preDefHead == hashTravPtr) {
                     curRout.preDefHead = hashTravPtr->preDefLink();
@@ -11000,7 +11992,7 @@ L23301:
                only by makeFormals, above the scope mark, and exitScope has
                already dropped it.  A declaration without a body never made
                one at all. */
-            curFrameRegTemplate = curFrameRegTemplate - indexreg[1];
+            curFrameRegTemplate = curFrameRegTemplate - frameRegTemplate;
             curProcNesting = curProcNesting - 1;
         }
         markTypeSym();
@@ -11147,10 +12139,21 @@ void initTables()
     curProcNesting = 1;
 } /* initTables */
 
-void finalize()
+// The file's own variables, which it exports: the parser's to say, in the
+// order its symbol table holds them.
+static std::vector<IdentRecPtr> fileExports()
+{
+    std::vector<IdentRecPtr> v;
+    for (int64_t cnt = 0; cnt <= 127; ++cnt)
+        for (IdentRecPtr id = symHash[cnt]; id; id = id->next())
+            if (id->pck.cl == VARID and id->value() < 074000)
+                v.push_back(id);
+    return v;
+} /* fileExports */
+
+void finalize(const std::vector<IdentRecPtr> & exports)
 {
     int64_t cnt, entry;
-    IdentRecPtr id;
 
     // The rest of the text: names used before their value was known, the rest
     // of the module's data with the names it exports, and the shared commons.
@@ -11184,17 +12187,15 @@ void finalize()
         fprintf(asmOut, "    .data\n");
     if (moduleDataSize != dataPos)
         fprintf(asmOut, "    . = . + %ld\n", (long)(moduleDataSize - dataPos));
-    for (cnt = 0; cnt <= 127; ++cnt)
-        for (id = symHash[cnt]; id; id = id->next())
-            if (id->pck.cl == VARID and id->value() < 074000) {
-                fprintf(asmOut, "    .globl ");
-                putName(id->id);
-                putc('\n', asmOut);
-                putName(id->id);
-                fprintf(asmOut, " = .Lglob");
-                putOffset(id->value());
-                putc('\n', asmOut);
-            }
+    for (IdentRecPtr id : exports) {
+        fprintf(asmOut, "    .globl ");
+        putName(id->id);
+        putc('\n', asmOut);
+        putName(id->id);
+        fprintf(asmOut, " = .Lglob");
+        putOffset(id->value());
+        putc('\n', asmOut);
+    }
 } /* finalize */
 
 void usage ()
@@ -11205,6 +12206,8 @@ void usage ()
     printf("Options:\n");
     printf("    -c- -c+             Disable/enable checking of data types\n");
     printf("    -V                  Say how much of the heap was used\n");
+    printf("    -1                  Parse only: outfile is the IR\n");
+    printf("    -2                  Generate only: infile is the IR\n");
     printf("    -v                  Output version information and exit\n");
     printf("    -h                  Display this help and exit\n");
     exit(0);
@@ -11229,7 +12232,7 @@ void initOptions(int argc, char **argv)
     progname = progname ? progname+1 : argv[0];
 
     for (;;) {
-        switch (getopt(argc, argv, "vVhc:")) {
+        switch (getopt(argc, argv, "vVhc:12")) {
         case EOF:
             break;
         case 'c':
@@ -11240,6 +12243,12 @@ void initOptions(int argc, char **argv)
             exit(0);
         case 'V':
             ++verbose;
+            continue;
+        case '1':
+            irPass = 1;
+            continue;
+        case '2':
+            irPass = 2;
             continue;
         default:
             usage();
@@ -11372,20 +12381,38 @@ int main(int argc, char **argv)
     // Main program starts here
 
     initOptions(argc, argv);
-    asmOut = fopen(outFileName, "w");
-    if (asmOut == NULL) {
-        fprintf(stderr, "%s: Cannot open output file\n", progname);
-        perror(outFileName);
-        exit(-1);
+    if (irPass == 1) {
+        irFile = fopen(outFileName, "wb");
+        if (irFile == NULL) {
+            fprintf(stderr, "%s: Cannot open output file\n", progname);
+            perror(outFileName);
+            exit(-1);
+        }
+    } else {
+        asmOut = fopen(outFileName, "w");
+        if (asmOut == NULL) {
+            fprintf(stderr, "%s: Cannot open output file\n", progname);
+            perror(outFileName);
+            exit(-1);
+        }
+        fprintf(asmOut, "    .text\n");
     }
-    fprintf(asmOut, "    .text\n");
     curInsnTemplate = 0;
     initTables();
-    PASINPUT = getc(pasinput);
-    try {
-        programme(curInsnTemplate, hashTravPtr);
-    } catch (int foo) {
-        if (foo == 9999) goto L9999;
+    if (irPass == 2) {
+        irFile = stdin;
+        initBuiltins();
+        for (size_t i = 0; i < irBuiltin.size(); ++i)
+            irObj[int64_t(i) + 1] = irBuiltin[i];
+        irPool = reinterpret_cast<int64_t *>(besm6_alloc_words(irPoolWords));
+        irReadAll();
+    } else {
+        PASINPUT = getc(pasinput);
+        try {
+            programme(curInsnTemplate, hashTravPtr);
+        } catch (int foo) {
+            if (foo == 9999) goto L9999;
+        }
     }
     if (errors) {
 L9999:  printf(" IN %ld LINES %ld ERRORS\n", lineCnt-1, totalErrors);
@@ -11394,9 +12421,23 @@ L9999:  printf(" IN %ld LINES %ld ERRORS\n", lineCnt-1, totalErrors);
             asmOut = NULL;
             unlink(outFileName);
         }
+        if (irPass == 1) {
+            fclose(irFile);
+            unlink(outFileName);
+        }
         exit(1);
+    } else if (irPass == 1) {
+        std::vector<IdentRecPtr> exports = fileExports();
+        irOpen(IR_END);
+        irW(moduleDataSize);
+        irW(int64_t(exports.size()));
+        for (IdentRecPtr id : exports)
+            irW(irId(id));
+        irClose();
+        fclose(irFile);
+        exit(0);
     } else {
-        finalize();
+        finalize(irPass == 2 ? irExports : fileExports());
         if (verbose)
             fprintf(stderr, "arena %ld words, most at line %ld\n",
                     (long)maxHeap, (long)maxHeapLine);

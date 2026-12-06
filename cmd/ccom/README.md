@@ -252,6 +252,51 @@ routine, whose flags' low half the code generator writes, and a routine's type n
 half. File scope's size comes back from `programme` as the parser laid it out, not as the code
 generator's high-water mark, which it equalled there (63 more).
 
+## Two passes
+
+`b6ccom -1 x.p2c x.ir` parses and writes the intermediate representation; `b6ccom -2 x.ir x.s`
+generates from it. Each call the parser makes into `cgstmt` is a record written where the call would
+be made, and pass 2 makes the call when it reads the record, so the two passes write exactly what one
+pass writes: `test/twopass.sh` (ctest `ccom_twopass`) compares them on every case and unit.
+`tools/irdump.py` prints an IR file. For now only `b6ccom` has the two passes, with tables of its own
+in each: `/usr/bin/ccom` would not have the room for a writer and a reader in one image, and it gets
+them as two programs.
+
+**Records.** A header word, the kind from bit 42 up and the count of the words that follow in the low
+15 bits, and those words. The host's words are its own 64-bit integers, eight bytes, the high first.
+`LINE` gives the source line of what follows, for the code generator's errors, which pass 2 reports
+with that line and without the text. `END` ends the file with the size of the module's data and the
+variables the file exports, in the order the parser's symbol table holds them.
+
+**Types and identifiers** are numbered objects. The ones made before the source is read (the
+predefined types and routines, `flatMemVar`) are numbered in the order they are made, which is the
+same in both passes, since both run the same set-up; the rest take numbers as they are first named.
+A `TYPE` or `ID` record defines a number from the fields the code generator reads, and is written
+again whenever they change, which is how a routine's flags set after its first call, or an array
+sized by its initializer, reach pass 2. Numbers are not reused: an object the parser's arena gives
+back is forgotten, and whatever is made in its place later is a new number. In a type word the
+number takes the record's arena index; a pointer carried in the word refers to its base's record.
+What the code generator writes into an object stays its own: a routine's register flags, its
+symbol, an enumeration's name table. Pass 2 keeps its objects in a pool the statements' rollbacks
+never reach, and its trees in the arena, which each statement gives back as in pass 1.
+
+**Trees** are written in prefix order: a node's word (its operator, and which children follow), its
+type, then what the operator carries, a number, an identifier or the arguments of a call. A node met
+again within a record is named by its place, so a shared subtree stays shared.
+
+**Numbers only pass 2 knows.** A string wider than a word is a `STRING` record at the point it is
+pooled; the parser's tree holds its ordinal, and pass 2 puts the pool offset in its place. An
+external variable's value is a stand-in above 074000 in pass 1, whose `EXTERN` record allocates the
+symbol in pass 2; the parser only tells the range from an offset in the data. A register pointer's
+name stays in the tree, as it does in one pass now, and its `PIN` record says what it stands for.
+
+**Frames.** The parser's `cgframe`s live on its stack, which the IR cannot carry: pass 2 pushes one
+for each `STMT` and `FOR` and pops it at `ENDSTMT` and `ENDFOR`, and the records in between act on
+the innermost.
+
+The IR of `work` is 18,598 words in 4,464 records: expression trees 7,540, the 381 identifier records
+3,085, conditions 2,222, line records 1,958. Its text is 42,411 bytes.
+
 ## The support library
 
 `cmd/ccom/lib/` builds `libccom.a`, linked ahead of `-lc`. It holds only what neither libc nor

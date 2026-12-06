@@ -1159,7 +1159,7 @@ routState saved;
             } else {
                 { register identrec *ir = hashTravPtr;
                     formalWords  =  ir->r2.level;
-                    curFrameRegTemplate += indexreg[1];
+                    curFrameRegTemplate += frameRegTemplate;
                     ++curProcNesting;
                     if (curRout.preDefHead == hashTravPtr) {
                         curRout.preDefHead  =  ir->r2.preDefLink;
@@ -1221,7 +1221,7 @@ routState saved;
                already dropped it.  A declaration without a body never made
                one at all. */
 L23301:     ;
-            curFrameRegTemplate -= indexreg[1];
+            curFrameRegTemplate -= frameRegTemplate;
             --curProcNesting;
         }
         markTypeSym();
