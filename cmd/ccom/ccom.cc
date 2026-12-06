@@ -8607,11 +8607,8 @@ static void irArgs(ExprPtr a)
     for (ExprPtr q = a; q; q = q->expr1)
         ++n;
     irW(n);
-    for (; a; a = a->expr1) {
-        irW(a->vt.ii);
-        irW(a->op);
+    for (; a; a = a->expr1)         // a link carries only its actual
         irTree(a->expr2);
-    }
 }
 
 static void irTree(ExprPtr e)
@@ -9570,7 +9567,7 @@ static void initInsnTemplates()
 void cgSetup()
 {
     if (irPass == 1) {
-        irRec(IR_SETUP);
+        irRecWord(IR_SETUP, checkTypes);    // -c is pass 1's option
         return;
     }
     clearLits();
@@ -9852,8 +9849,8 @@ static ExprPtr irArgsIn()
     ExprPtr first = NULL, last = NULL;
     while (n--) {
         ExprPtr a = new Expr;
-        a->vt.ii = irR();
-        a->op = Operator(irR());
+        a->vt.ii = 0;
+        a->op = NOOP;
         a->expr1 = NULL;
         a->expr2 = irTreeIn();
         if (last)
@@ -9950,7 +9947,10 @@ static void irReadAll()
             while (ne--)
                 irExports.push_back(irIdIn(irR()));
         } return;
-        case IR_SETUP: cgSetup(); break;
+        case IR_SETUP:
+            checkTypes = irR();
+            cgSetup();
+            break;
         case IR_MODULE: cgModule(); break;
         case IR_DECLS: cgDecls(); break;
         case IR_FLUSH: cgFlush(); break;

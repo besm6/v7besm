@@ -263,7 +263,10 @@ in each: `/usr/bin/ccom` would not have the room for a writer and a reader in on
 them as two programs.
 
 **Records.** A header word, the kind from bit 42 up and the count of the words that follow in the low
-15 bits, and those words. The host's words are its own 64-bit integers, eight bytes, the high first.
+15 bits, and those words. The host's words are its own 64-bit integers, eight bytes, the high first,
+for now: the native passes will write 48-bit words, and the host must then write the same bytes for
+the two to be compared. `SETUP` carries `-c`, the one option the code generator reads; pass 2 takes
+none of its own.
 `LINE` gives the source line of what follows, for the code generator's errors, which pass 2 reports
 with that line and without the text. `END` ends the file with the size of the module's data and the
 variables the file exports, in the order the parser's symbol table holds them.
