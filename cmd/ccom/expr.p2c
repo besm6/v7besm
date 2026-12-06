@@ -656,9 +656,9 @@ extern eptr charArrFat(register eptr e) {
 } /* charArrFat */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-/* The address in a pointer, without its byte. */
+/* The address in a pointer, without its byte; folded, so null is 0. */
 static eptr thinPtr(eptr e, tptr typ) {
-    return mkExpr(SETAND, typ, e, mkIntLit(077777));
+    return mkExprFold(SETAND, typ, e, mkIntLit(077777));
 } /* thinPtr */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%

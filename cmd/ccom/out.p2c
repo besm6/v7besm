@@ -165,7 +165,7 @@ static int insnNames[56] = {
     'rte', 'yta', 0,     'ext', 'e+n', 'e-n', 'asn', 'ntr',
     'ati', 'sti', 'ita', 'its', 'mtj', 'j+m', 0,     0,
     0,     0,     'utc', 'wtc', 'vtm', 'utm', 'uza', 'u1a',
-    'uj',  'vjm', 0,     0,     'vzm', 0,     0,     'vlm' };
+    'uj',  'vjm', 0,     0,     'vzm', 'v1m', 0,     'vlm' };
     insn &= halfWord;
     m  =  insn >> 20;
     if (insn & 02000000) {

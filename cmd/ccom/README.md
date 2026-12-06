@@ -77,7 +77,14 @@ path, through M14, three instructions in a register and five in a slot. It is th
 in place of the M14 round trip: written as a branch of its own in `genFullExpr`'s chain of `else
 if`s, the same code took `gen` 265 more words of arena, the chain being one statement whose trees
 the compiler holds whole, and as a routine of its own it cost 17 words of image, which every unit's
-arena pays. **A formal may be one too**, `f(register T *p)` (`test/run/170_register_formal.p2c`): it
+arena pays. Tested, `if (p)`, `if (!p)`, `p != NULL` or `p == NULL`, a register pointer is one
+`vzm` or `v1m`, which test the register itself, where it was `ita r`, an `aex` and a `uza`. Two
+things get it there, and both serve any pointer: null, `(void *)0`, is a fat pointer, and the mask
+that compares it with a word pointer is folded now, where it was an `xta #0` and an `aax` at run
+time; and a branch on `x != 0` is a branch on `x`, and on `x == 0` one on `!x`, when `x` is an
+integer or a pointer (`zeroTest`; not a float, whose zero need not be the zero word). `q == NULL`
+on a plain pointer went from four instructions to `xta q; u1a`. The compiler's image fell 49
+words. **A formal may be one too**, `f(register T *p)` (`test/run/170_register_formal.p2c`): it
 stays where it was passed, and its name is a register pointer pinned from it right after the entry
 (`pinFormals`), which costs a `wtc` and a `vtm`. `makeFormals` hashes the pointer's record in the
 formal's place, its value the formal until it is pinned, and chains them for `programme` as it does
@@ -148,14 +155,14 @@ reaches it off r1; the others pay a `utc`, in some 400 places.
 
 | Unit | Text | Arena while compiling it |
 |---|--:|--:|
-| `lex` | 1,095 | 3,292 |
-| `out` | 1,151 | 3,159 |
-| `expr` | 1,605 | 4,081 |
-| `gen` | 2,532 | 3,903 |
-| `parse` | 1,098 | 3,528 |
-| `stmt` | 1,318 | 3,884 |
-| `decl` | 1,145 | 3,343 |
-| `work` | 1,817 | 4,439 |
+| `lex` | 1,086 | 3,292 |
+| `out` | 1,141 | 3,159 |
+| `expr` | 1,593 | 4,081 |
+| `gen` | 2,577 | 3,913 |
+| `parse` | 1,082 | 3,528 |
+| `stmt` | 1,309 | 3,873 |
+| `decl` | 1,129 | 3,343 |
+| `work` | 1,793 | 4,409 |
 
 `gen`, the code generator, left `work` once its two routines nested in `programme`, `genFullExpr` and
 `formOperator`, could stand at file scope. They took the three of `programme`'s locals only they used;
@@ -382,8 +389,8 @@ of image.
 
 ## Does the compiler fit?
 
-`/usr/bin/ccom` is 21,446 words of 28,672, and its arena takes what is left: 6,144 words, of which
-compiling `work` needs 4,439, and that is the tightest thing about it. The two big files use the buffers
+`/usr/bin/ccom` is 21,397 words of 28,672, and its arena takes what is left: 6,208 words, of which
+compiling `work` needs 4,409, and that is the tightest thing about it. The two big files use the buffers
 stdio keeps for stdin and stdout (`lib/iobufs.c`), since nothing is left for malloc; a first version let
 it fail, and made a system call per character. A program of one's own starts with 6,733 of them free.
 Before the port I had estimated 28,297 in all, arena included.

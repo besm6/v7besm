@@ -2055,6 +2055,30 @@ L10122:         insnList->tail->mode  =  insnMode;
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* A condition `x != 0' is `x', and `x == 0' is `!x', when x is an integer or
+   a pointer: a word is zero just when it equals 0.  Not a float, whose zero
+   need not be the zero word.  Looks under the NOTOPs a do-while adds. */
+static eptr zeroTest(eptr e) {
+eptr x;
+    if (e->op == NOTOP) {
+        e->expr1 = zeroTest(e->expr1);
+        return e;
+    }
+    if (e->op != EQOP && e->op != NEOP)
+        return e;
+    if (e->expr1->op == GETENUM && e->expr1->num1 == 0)
+        x = e->expr2;
+    else if (e->expr2->op == GETENUM && e->expr2->num1 == 0)
+        x = e->expr1;
+    else
+        return e;
+    if (x->typ.p.pk != kindScalar && x->typ.p.pk != kindPtr ||
+        typeSize(x->typ) != 1)
+        return e;
+    return e->op == NEOP ? x : mkExpr(NOTOP, boolType, x, NULL);
+} /* zeroTest */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 void formOperator(opgen what) { /* formOperator */
 int pinReg;
 eptr helpExpr;
@@ -2068,6 +2092,8 @@ int ownTarget;
     rhsMode  =  true;
     if (errors && what != SETREG || curExpr == NULL)
         return;
+    if (what == BRANCH)
+        curExpr = zeroTest(curExpr);
     if (what == DOIT) {
         curExpr = dropValue(curExpr);
         regPtrNoValue = curExpr->op == RMWASSIGN && isRegPtr(curExpr->expr1);
@@ -2186,9 +2212,20 @@ int ownTarget;
                    NOTOP first: a do-while wraps its condition in one to branch
                    back on true, and NOTOP only flips the polarity bit -- what
                    the accumulator holds is decided by what is under it. */
+                direction  =  (insnList->regsused >> (47-16)) & 1;
+                /* A register pointer alone, `ita r': VZM and V1M test the
+                   register itself, one instruction for the three. */
+                if (insnList->ilm == ilRVAL && insnList->head &&
+                    insnList->head == insnList->tail &&
+                    KITA + 2 <= insnList->head->code &&
+                    insnList->head->code <= KITA + 6) {
+                    nextInsn  =  (direction ? KV1M : KVZM) +
+                                 indexreg[insnList->head->code - KITA];
+                    insnList  =  NULL;
+                    goto LregTst;
+                }
                 if (! omegaIsZeroTest(curExpr))
                     addToInsnList(KAEX);
-                direction  =  (insnList->regsused >> (47-16)) & 1;
                 if (insnList->ilm == ilCOND &&
                     insnList->payload) {
                     genOneOp();
@@ -2222,7 +2259,7 @@ int ownTarget;
                     }
                     genOneOp();
                     nextInsn  =  direction ? KU1A : KUZA;
-                    if (noTarget) {
+LregTst:            if (noTarget) {
                         jumpType  =  nextInsn;
                         formJump(&ownTarget);
                         jumpType  =  KUJ;

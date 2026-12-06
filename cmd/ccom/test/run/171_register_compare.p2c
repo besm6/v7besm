@@ -5,8 +5,10 @@
 int printf(char *, ...);
 const void *NULL = (void *)0;
 typedef struct { int a; } rec;
+typedef struct { int v; node *next; } node;
 rec arr[4];
 rec *q;
+node n1, n2, n3;
 void f(register rec *p) {
     if (p == q) printf(" EQ");
     if (p != NULL) printf(" NN");
@@ -29,8 +31,25 @@ void g() {
       printf(" %d\n", p0 == p3);
     }
 }
+// Against zero: a branch on the value itself, under a do-while's NOTOP too.
+void zero(register node *p, int i) {
+    int n;
+    n = 0;
+    do { n = n + p->v; p = p->next; } while (p != NULL);
+    printf(" DO=%d", n);
+    if (p == NULL) printf(" END");
+    while (i != 0) { i--; n++; }
+    if (i == 0) printf(" I0");
+    if (n == 0) printf(" WRONG");
+    do i++; while (i == 0);
+    printf(" N=%d I=%d", n, i);
+    if (p == NULL && i != 0) printf(" AND");
+    printf("\n");
+}
 void main(int argc, char **argv) {
     q = &arr[1];
     f(&arr[1]); f(&arr[0]); f(&arr[3]); f(NULL);
     g();
+    n1.v = 1; n1.next = &n2; n2.v = 2; n2.next = &n3; n3.v = 4;
+    zero(&n1, 3);
 }

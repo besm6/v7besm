@@ -191,7 +191,7 @@ const int64_t
     KUJ =       03000000,
     KVJM =      03100000,
     KVZM =      03400000,
-//  KV1M =      03500000,
+    KV1M =      03500000,
     KVLM =      03700000,
 
     I1 =        04000000,       /* the module's data */
@@ -1269,7 +1269,7 @@ static const int64_t insnNames[56] = {
 /*020*/ 0, 0, M3('u','t','c'), M3('w','t','c'),
         M3('v','t','m'), M3('u','t','m'), M3('u','z','a'), M3('u','1','a'),
 /*030*/ M3(0,'u','j'), M3('v','j','m'), 0, 0,
-        M3('v','z','m'), 0, 0, M3('v','l','m')
+        M3('v','z','m'), M3('v','1','m'), 0, M3('v','l','m')
 };
 
 void printAsmHalf(int64_t insn);
@@ -1875,6 +1875,8 @@ ExprPtr charArrFat(ExprPtr e)
 /* An implicit or explicit conversion between a thin pointer and a fat one.
    A constant is null, and malloc's value is a word address whatever its type
    says. */
+ExprPtr mkExprFold(Operator op, TPtr resTyp, ExprPtr e1, ExprPtr e2);
+
 void convPtr(TPtr dest, ExprPtr & value)
 {
     TPtr src = value->vt.typ;
@@ -1888,7 +1890,7 @@ void convPtr(TPtr dest, ExprPtr & value)
         if (thin)
             value = mkFat(value, dest, false);
         else
-            value = mkExpr(SETAND, dest, value, mkIntLit(077777));
+            value = mkExprFold(SETAND, dest, value, mkIntLit(077777));
     }
 } /* convPtr */
 
@@ -1896,7 +1898,7 @@ void convPtr(TPtr dest, ExprPtr & value)
 ExprPtr condVal(ExprPtr e)
 {
     if (isFatPtr(e->vt.typ))
-        return mkExpr(SETAND, IntegerType, e, mkIntLit(077777));
+        return mkExprFold(SETAND, IntegerType, e, mkIntLit(077777));
     return e;
 } /* condVal */
 
@@ -5810,6 +5812,30 @@ L10122:
     /* 10656 */
 } /* genFullExpr */
 
+/* A condition `x != 0' is `x', and `x == 0' is `!x', when x is an integer or
+   a pointer: a word is zero just when it equals 0.  Not a float, whose zero
+   need not be the zero word.  Looks under the NOTOPs a do-while adds. */
+static ExprPtr zeroTest(ExprPtr e)
+{
+    ExprPtr x;
+    if (e->op == NOTOP) {
+        e->expr1 = zeroTest(e->expr1);
+        return e;
+    }
+    if (e->op != EQOP and e->op != NEOP)
+        return e;
+    if (e->expr1->op == GETENUM and e->expr1->num1 == 0)
+        x = e->expr2;
+    else if (e->expr2->op == GETENUM and e->expr2->num1 == 0)
+        x = e->expr1;
+    else
+        return e;
+    if ((x->vt.typ.p.pk != kindScalar and x->vt.typ.p.pk != kindPtr) or
+        typeSize(x->vt.typ) != 1)
+        return e;
+    return e->op == NEOP ? x : mkExpr(NOTOP, BooleanType, x, NULL);
+} /* zeroTest */
+
 void formOperator(OpGen op)
 { /* formOperator */
     int64_t pinReg;
@@ -5818,6 +5844,7 @@ void formOperator(OpGen op)
     bool noTarget;
     Word spareRegs, pinBit;
     IdentRecPtr slotRec;
+    bool regTest;
     int64_t & localSize = curRout.localSize;
     int64_t & sizeCount = curRout.sizeCount;
     /* BRANCH's own target: it starts as the one the caller left in jumpTarget
@@ -5828,6 +5855,8 @@ void formOperator(OpGen op)
     rhsMode = true;
     if ((errors and (op != SETREG)) or curExpr == NULL)
         return;
+    if (op == BRANCH)
+        curExpr = zeroTest(curExpr);
     if (op == DOIT) {
         curExpr = dropValue(curExpr);
         regPtrNoValue = curExpr->op == RMWASSIGN and isRegPtr(curExpr->expr1);
@@ -5943,9 +5972,21 @@ void formOperator(OpGen op)
             // do-while wraps its condition in one to branch back on true, and
             // NOTOP only flips the polarity bit -- what the accumulator holds
             // is decided by what is under it.
+            direction = has(insnList->regsused, 16);
+            /* A register pointer alone, `ita r': VZM and V1M test the
+               register itself, one instruction for the three. */
+            regTest = insnList->ilm == ilRVAL and insnList->head and
+                      insnList->head == insnList->tail and
+                      KITA + 2 <= insnList->head->code and
+                      insnList->head->code <= KITA + 6;
+            if (regTest) {
+                nextInsn = (direction ? KV1M : KVZM) +
+                           indexreg[insnList->head->code - KITA];
+                insnList = NULL;
+                goto formBranch;
+            }
             if (not omegaIsZeroTest(curExpr))
                 addToInsnList(KAEX);
-            direction = has(insnList->regsused, 16);
             if ((insnList->ilm == ilCOND) and
                 (insnList->payload.ii)) {
                 genOneOp();
@@ -5981,6 +6022,7 @@ void formOperator(OpGen op)
                     nextInsn = InsnTemp[U1A];
                 else
                     nextInsn = InsnTemp[UZA];
+              formBranch:
                 if (noTarget) {
                     jumpType = nextInsn;
                     formJump(ownTarget);
@@ -7568,10 +7610,10 @@ void bldRelOp(Operator oper, ExprPtr ex2)
        null, whose marker may be there or not. */
     if (isFatPtr(arg1Type) and
         (curExpr->op == GETENUM or not isFatPtr(arg2Type)))
-        ex2 = mkExpr(SETAND, IntegerType, ex2, mkIntLit(077777));
+        ex2 = mkExprFold(SETAND, IntegerType, ex2, mkIntLit(077777));
     else if (isFatPtr(arg2Type) and
              (ex2->op == GETENUM or not isFatPtr(arg1Type)))
-        curExpr = mkExpr(SETAND, IntegerType, curExpr, mkIntLit(077777));
+        curExpr = mkExprFold(SETAND, IntegerType, curExpr, mkIntLit(077777));
     if (oper == GTOP or oper == LEOP) {
         if (oper == GTOP)
             resOp = LTOP;
