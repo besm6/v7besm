@@ -426,6 +426,7 @@ int top;
 //        printf(" maxHeap incr line %d\n", lineCnt);
     }
     rollup(addr);
+    cgRollup(addr);
 }
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%

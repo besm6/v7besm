@@ -191,9 +191,9 @@ int regOk;
 // pinned is released here, at the closing brace.
 static void blockStatement(cgframe *f) {
 irptr blockDecls, nextDecl, unlinked;
+    cgBlock(f);
     inSymbol();
     blockDecls  =  NULL;
-    cgBlock(f);
     registerDecls(&blockDecls, f);
     while ((SY != ENDSY) && (CH != '\0')) {
         statement();

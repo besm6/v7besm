@@ -530,6 +530,13 @@ static int irPass;                  // 0: one pass; 1: writes the IR; 2: reads i
 static bool irRecording;
 static std::vector<int64_t> irBuiltin;
 static void irForget(int64_t idx);
+/* The parser's arena rolled back to idx: the IR's writer forgets what lay
+   above. */
+static void cgRollup(int64_t idx)
+{
+    if (irPass == 1)
+        irForget(idx);
+}
 int64_t heapBase = 100, heapLimit = 074000;
 int64_t avail = 100, maxHeap;
 // The source line being read when the arena reached maxHeap, for -V.
@@ -630,8 +637,7 @@ void rollup(void * p)
         maxHeapLine = lineCnt;
     }
     avail = reinterpret_cast<int64_t*>(p) - heap;
-    if (irPass == 1)
-        irForget(avail);
+    cgRollup(avail);
     if (heap + avail != p) {
         fprintf(stderr, "Cannot rollup to unaligned pointer %p\n", p);
         exit(1);
@@ -1600,7 +1606,6 @@ static void freshState()
     typedefPending = false;
     retSeen = false;
     bodyStatSys = statBegSys;
-    strLabList = NULL;
     switchDepth = 0;
     loopDepth = 0;
 } /* freshState */
@@ -1984,6 +1989,7 @@ TPtr getPtrType(TPtr toType)
     }
     /* Fallback: heap-allocated pointer descriptor, for bases the compact
        form cannot carry, i.e. pointer depth overflowing the pad field. */
+    t = TPtr();
     t.setRep(besm6_alloc_record<Types>(offsetof(Types, szPtr)));
     t.rep()->base = toType;
     t.p.psize = 1;
@@ -2369,6 +2375,9 @@ TPtr mkIntScl(int64_t bitWid)
             return res;
         icand = icand->inext;
     }
+    // A new descriptor: nothing of the interned ones looked at above stays,
+    // as the whole-word store clears it in work.p2c.
+    res = TPtr();
     res.setRep(besm6_alloc_record<Types>(offsetof(Types, szScalar)));
     res.rep()->start = -1;
     res.rep()->enums = NULL;
@@ -8539,10 +8548,17 @@ static int64_t irDefType(TypesPtr r, int64_t kind)
         irW(r->perword);
         irW(r->asize);
         break;
-    case kindScalar:
-        irW(irId(r->enums));
+    case kindScalar: {
+        // The members by number, so that none nests in the one before.
+        int64_t n = 0;
+        for (IdentRecPtr m = r->enums; m; m = m->list())
+            ++n;
+        irW(n);
+        for (IdentRecPtr m = r->enums; m; m = m->list())
+            irW(irId(m));
         irWP(r->numen);                 // 2^40 values for an unsigned type
         irW(r->start);
+    } break;
         break;
     case kindPtr:
         irWP(irType(r->sbase));
@@ -8592,7 +8608,6 @@ static int64_t irId(IdentRecPtr id)
         break;
     case ENUMID:
         irWP(id->value());              // in the machine's form already
-        irW(irId(id->list()));
         break;
     case ROUTINEID:
         irWP(id->flags());
@@ -9427,6 +9442,7 @@ void cgRoutine()
     objHalfIdx = 2;
     objBuffer[1] = 0;
     curInsnTemplate = InsnTemp[XTA];
+    strLabList = NULL;
     rtStart = moduleOffset;
     pinList = NULL;
     arithMode = 1;
@@ -9802,7 +9818,18 @@ static void irDefTypeIn()
         r->asize = irR();
         break;
     case kindScalar: {
-        r->enums = irIdIn(irR());
+        int64_t n = irR();
+        IdentRecPtr last = NULL;
+        r->enums = NULL;
+        while (n--) {
+            IdentRecPtr m = irIdIn(irR());
+            m->list() = NULL;
+            if (last)
+                last->list() = m;
+            else
+                r->enums = m;
+            last = m;
+        }
         r->numen = irRP();
         int64_t start = irR();
         // A dense name table's offset is the code generator's, once it lays
@@ -9850,7 +9877,6 @@ static void irDefIdIn()
         break;
     case ENUMID:
         id->value() = irRP();
-        id->list() = irIdIn(irR());
         break;
     case ROUTINEID: {
         int64_t fl = irRP();
@@ -10770,7 +10796,6 @@ void Statement()
                         goto L_exit_begin;
                     goto L_rep;
                 }
-                inSymbol();
               L_exit_begin:
                 cgEndBlock(f, blockDecls != NULL);
                 while (blockDecls) {
@@ -10779,6 +10804,10 @@ void Statement()
                     hash(unlinked, blockDecls);
                     blockDecls = nextDecl;
                 }
+                // The token after the brace is read with the block's names
+                // gone.
+                if (SY == ENDSY)
+                    inSymbol();
             } else if (SY == GOTOSY) {
                 inSymbol();
                 if (SY != IDENT) {
@@ -11099,7 +11128,7 @@ static void initBuiltins()
     voidPtr.setRep(besm6_alloc_record<Types>(offsetof(Types, szPtr)));
     voidPtr.rep()->base = voidType;
     voidPtr.p.psize = 1;
-    voidPtr.p.bits = 15;
+    voidPtr.p.bits = 48;
     voidPtr.p.pk = kindPtr;
 
 

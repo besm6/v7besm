@@ -138,7 +138,6 @@ static void freshState() {
     inTypeDef  =  false;
     retSeen  =  false;
     bodyStatSys  =  statBegSys;
-    strLabList  =  NULL;
     switchDepth  =  0;
     loopDepth  =  0;
 } /* freshState */
@@ -261,6 +260,7 @@ static void regSysProc(int procId) {
 static void mainProgram() { /* mainProgram */
 int topSize, savedIdent;
 irptr programObj;
+    cgBuiltins(true);
     boolType.rep = malloc(offsetof(types, szScalar));
     { register types *ty = (boolType.rep);
         ty->numen  =  2;
@@ -382,12 +382,14 @@ irptr programObj;
     temptype  =  intType;
     regSysProc(t'card');
     regSysProc(t'minel');
+    cgBuiltins(false);
     /* The first token of the source is read here, not by the caller: sources
        usually open with a type keyword (int, void), so the predefined type
        names must already be registered.  lookupMode is still lookUse. */
     inSymbol();
     programObj = malloc(offsetof(identrec, szRoutine));
     { register identrec *ir = programObj;
+        ir->pck.p.cl  =  ROUTINEID;
         ir->id  =  t'pascompl';
         ir->r1.pos  =  0;
     }
@@ -689,6 +691,7 @@ int ii;
     if (typeSize(curIdRec->typ) > 1) {
         sretRec = malloc(offsetof(identrec, szIdent));
         { register identrec *ir = sretRec;
+            ir->id  =  0;               /* nameless: it is never looked up */
             ir->pck.p.offset  =  curFrameRegTemplate;
             ir->pck.p.cl  =  VARID;
             ir->typ  =  getPtrType(curIdRec->typ);

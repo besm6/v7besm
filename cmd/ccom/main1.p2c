@@ -1,0 +1,89 @@
+/*
+ * The driver of ccom1, the first pass: it reads a source and writes its
+ * intermediate representation, the records irw.p2c makes of the calls the
+ * parser makes into the code generator.
+ *
+ *      ccom1 [-V] infile [outfile]
+ */
+const int false = 0U, true = 1U;
+//
+int printf(char *, ...);
+extern void programme(int *retSizePtr, void *procName, int bodyBlock);
+extern void initOptions();
+extern void initTables();
+extern void irEnd();
+//
+/* The size programme hands back, which file scope starts from. */
+static int topSize;
+extern void *hashTravPtr;
+extern int errors;
+extern int totalErrors;
+extern int lineCnt;
+extern int maxHeap;
+extern int jb9999[8];
+extern int *srcIn, *irOut;
+//
+int setjmp(int *jmpbuf);
+int setup();
+int heaptop();
+int *fopen(char *, char *);
+int fclose(int *);
+int fprintf(int *, char *, ...);
+int strcmp(char *, char *);
+int unlink(char *);
+void perror(char *);
+void exit(int);
+void iobufs(int *, int *);
+//
+/* The arena is all the memory there is: see lib/arena.c.  Nothing else may ask
+   malloc for any, hence iobufs(). */
+int ccarena = -8;
+//
+void main(int argc, char **argv) {
+int verbose, base;
+char *outName;
+    verbose  =  false;
+    while (argc > 1 && argv[1][0] == '-' && argv[1][1]) {
+        if (argv[1][1] == 'V')
+            verbose  =  true;
+        else {
+            printf("usage: ccom1 [-V] infile [outfile]\n");
+            exit(1);
+        }
+        --argc;
+        ++argv;
+    }
+    if (argc < 2 || argc > 3) {
+        printf("usage: ccom1 [-V] infile [outfile]\n");
+        exit(1);
+    }
+    outName  =  argc > 2 ? argv[2] : "a.ir";
+    srcIn  =  fopen(argv[1], "r");
+    if (srcIn == (int *)0) {
+        perror(argv[1]);
+        exit(1);
+    }
+    unlink(outName);
+    irOut  =  fopen(outName, "w");
+    if (irOut == (int *)0) {
+        perror(outName);
+        exit(1);
+    }
+    iobufs(srcIn, irOut);
+    base  =  setup();
+    maxHeap  =  0;
+    if (setjmp(jb9999)) goto L9999;
+    initOptions();
+    topSize  =  0;
+    initTables();
+    programme(&topSize, hashTravPtr, false);
+    if (errors) {
+L9999:  printf(" IN %d LINES %d ERRORS\n", lineCnt-1, totalErrors);
+        unlink(outName);
+        exit(1);
+    }
+    irEnd();
+    fclose(irOut);
+    if (verbose)
+        printf("arena %d of %d words\n", maxHeap - base, heaptop() - base);
+}

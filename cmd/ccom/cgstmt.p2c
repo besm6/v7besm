@@ -600,6 +600,7 @@ extern void cgRoutine() {
     objHalfIdx  =  2;
     objBuffer.words[1]  =  0U;
     curInsnTemplate  =  KXTA;
+    strLabList  =  NULL;
     rtStart  =  moduleOffset;
     pinList  =  NULL;
     arithMode  =  1;
@@ -763,3 +764,15 @@ extern void cgExtern(irptr var) {
     curVal.i  =  var->id;
     var->value  =  allocExtSymbol(extSymMask);
 } /* cgExtern */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* The parser's arena rolled back to addr.  Nothing here: the IR's writer
+   forgets what lay above. */
+extern void cgRollup(int addr) {
+} /* cgRollup */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* Set-up begins (on) or is over.  Nothing here: the IR's writer numbers what
+   it makes. */
+extern void cgBuiltins(int on) {
+} /* cgBuiltins */

@@ -308,6 +308,7 @@ int noComma, flags;
                 sigDecl.typ  =  getPtrType(sigDecl.typ.rep->base);
             cur = malloc(sizeof(sigrec));
             { register sigrec *sg = cur;
+                sg->s1.w  =  0;         /* a type has no frame: offset 0 */
                 sg->s1.p.pclass  =  VARID;
                 sg->ptyp  =  sigDecl.typ;
                 sg->next  =  NULL;

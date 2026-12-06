@@ -39,3 +39,5 @@ extern int cgString();
 extern void cgCallSeen(irptr routine);
 extern void cgExtern(irptr var);
 extern void cgDecls();
+extern void cgRollup(int addr);
+extern void cgBuiltins(int on);

@@ -1,0 +1,568 @@
+/*
+ * The IR's writer.  In ccom1 it stands where cgstmt, gen and out stand in
+ * ccom: each call the parser makes into the code generator is written as a
+ * record of the call, with the types, identifiers and trees it names.  README,
+ * "Two passes", is the account; b6ccom -1 writes the same bytes.
+ */
+const int IR_LINE = 1, IR_TYPE = 2, IR_ID = 3, IR_END = 4,
+    IR_SETUP = 5, IR_MODULE = 6, IR_DECLS = 7, IR_FLUSH = 8, IR_STRING = 9,
+    IR_CALLSEEN = 10, IR_EXTERN = 11, IR_ROUTINE = 12, IR_ENDROUTINE = 13,
+    IR_INIT = 14, IR_STMT = 15, IR_ENDSTMT = 16, IR_EXPR = 17, IR_COND = 18,
+    IR_ELSE = 19, IR_ENDIF = 20, IR_WHILE = 21, IR_ENDWHILE = 22, IR_DO = 23,
+    IR_DOBODY = 24, IR_DOCOND = 25, IR_FOR = 26, IR_FORCOND = 27,
+    IR_ENDFOR = 28, IR_JUMPOUT = 29, IR_LABEL = 30, IR_GOTO = 31,
+    IR_SWITCH = 32, IR_DEFAULT = 33, IR_CASE = 34, IR_ENDSWITCH = 35,
+    IR_BLOCK = 36, IR_PIN = 37, IR_ENDBLOCK = 38, IR_RETURN = 39,
+    IR_BESMWORD = 40, IR_BESMOP = 41, IR_ENDBESM = 42;
+const int irBufSize = 1024, irEntries = 800;
+int *irOut;
+/* The records being built, innermost last. */
+static int irBuf[1024];
+static int irTop, irDepth;
+static int irStart[32];
+static int irLine = -1;
+static int irStrings, irExterns, irNext;
+/* The numbered objects -- a type's record or an identifier -- by address,
+   chained from 256 buckets: the number, flags that it has been sent and is
+   being written, and a checksum of what was last sent for it. */
+const int irSent = 0100000, irBusy = 0200000;
+static int irHead[256];
+static int irKey[800], irNum[800], irSum[800], irLink[800];
+static int irFree, irUsed, irMaxKey;
+/* A record's nodes, for the ones met again. */
+static int irSeen[1024];
+static int irNodes;
+/* The blocks set-up makes, which lib/arena.c logs while cclog is set. */
+extern int *cclog;
+extern int cclogn;
+static int irLog[400];
+void exit(int);
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+static void irFail(char *what) {
+    printf("ccom1: IR: %s\n", what);
+    exit(1);
+} /* irFail */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* A word of the machine, six bytes, the high first. */
+static void irPut(int w) {
+int i;
+    for (i = 40; i >= 0; i -= 8)
+        fputc(w >> i & 0377, irOut);
+} /* irPut */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+static void irW(int w) {
+    if (irTop >= irBufSize)
+        irFail("a record too long");
+    irBuf[irTop]  =  w;
+    ++irTop;
+} /* irW */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+static void irOpen(int kind) {
+    if (kind != IR_TYPE && kind != IR_ID) {
+        if (lineCnt != irLine) {
+            irLine  =  lineCnt;
+            irPut(IR_LINE << 42 | 1);
+            irPut(lineCnt);
+        }
+        irNodes  =  0;
+    }
+    if (irDepth >= 32)
+        irFail("definitions nested too deep");
+    irStart[irDepth]  =  irTop;
+    ++irDepth;
+    irW(kind);
+} /* irOpen */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+static void irClose() {
+int s, i;
+    --irDepth;
+    s  =  irStart[irDepth];
+    irPut(irBuf[s] << 42 | irTop - s - 1);
+    for (i = s + 1; i < irTop; ++i)
+        irPut(irBuf[i]);
+    irTop  =  s;
+} /* irClose */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* A definition goes out only if it says something new about its object. */
+static void irCloseDef(int e) {
+int s, i, sum;
+    s  =  irStart[irDepth - 1];
+    sum  =  0;
+    for (i = s + 1; i < irTop; ++i)
+        sum  =  (sum << 7 | sum >> 41) ^ irBuf[i];
+    if ((irNum[e] & irSent) && irSum[e] == sum) {
+        --irDepth;
+        irTop  =  s;
+        return;
+    }
+    irNum[e] |= irSent;
+    irSum[e]  =  sum;
+    irClose();
+} /* irCloseDef */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+static int irBucket(int addr) {
+    return (addr ^ addr >> 8) & 0377;
+} /* irBucket */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* The entry of the object at addr, made with a new number if there is none. */
+static int irEntry(int addr) {
+int e, b;
+    b  =  irBucket(addr);
+    for (e = irHead[b]; e; e = irLink[e])
+        if (irKey[e] == addr)
+            return e;
+    if (irFree) {
+        e  =  irFree;
+        irFree  =  irLink[e];
+    } else {
+        ++irUsed;
+        if (irUsed >= irEntries)
+            irFail("too many objects");
+        e  =  irUsed;
+    }
+    irKey[e]  =  addr;
+    ++irNext;
+    irNum[e]  =  irNext;
+    irSum[e]  =  0;
+    irLink[e]  =  irHead[b];
+    irHead[b]  =  e;
+    if (addr > irMaxKey)
+        irMaxKey  =  addr;
+    return e;
+} /* irEntry */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* The arena rolled back to addr: what lay above is gone, and what is made
+   there later is another object. */
+extern void cgRollup(int addr) {
+int b, e, prev, next;
+    if (irMaxKey < addr)
+        return;
+    irMaxKey  =  0;
+    for (b = 0; b < 256; ++b) {
+        prev  =  0;
+        for (e = irHead[b]; e; e = next) {
+            next  =  irLink[e];
+            if (irKey[e] >= addr) {
+                if (prev)
+                    irLink[prev]  =  next;
+                else
+                    irHead[b]  =  next;
+                irLink[e]  =  irFree;
+                irFree  =  e;
+            } else {
+                if (irKey[e] > irMaxKey)
+                    irMaxKey  =  irKey[e];
+                prev  =  e;
+            }
+        }
+    }
+} /* cgRollup */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* Set-up begins, or is over: what it made is numbered in the order made. */
+extern void cgBuiltins(int on) {
+int i;
+    if (on) {
+        cclog  =  irLog;
+        cclogn  =  0;
+        return;
+    }
+    cclog  =  NULL;
+    if (cclogn > 400)
+        irFail("too many objects at set-up");
+    for (i = 0; i < cclogn; ++i)
+        irEntry(irLog[i]);
+} /* cgBuiltins */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+static int irId(irptr id);
+static int irDefType(typptr r, int k);
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* A type word, laid out as pckrep is, with the record's number in place of
+   its address.  A pointer carried in the word names its base's record. */
+static int irType(tptr t) {
+int num;
+tptr b;
+    num  =  0;
+    if (t.p.rep) {
+        b  =  t;
+        while (b.p.pk == kindPtr && (b.p.pad & 7) != 0)
+            b  =  ptrBase(b);
+        num  =  irDefType(t.p.rep, b.p.pk);
+    }
+    return num | t.p.bits << 15 | t.p.psize << 21 | t.p.pad << 36 |
+           t.p.pk << 44;
+} /* irType */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+static void irSig(sigptr s) {
+int n;
+sigptr q;
+    n  =  0;
+    for (q = s; q; q = q->next)
+        ++n;
+    irW(n);
+    for (; s; s = s->next) {
+        irW(s->s1.w & 0777777777);
+        irW(irType(s->ptyp));
+    }
+} /* irSig */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+static int irDefType(typptr r, int k) {
+int e, num, n;
+irptr m;
+    e  =  irEntry((int)r);
+    num  =  irNum[e] & 077777;
+    if (irNum[e] & irBusy)
+        return num;
+    irNum[e] |= irBusy;
+    irOpen(IR_TYPE);
+    irW(num);
+    irW(k);
+    switch (k) {
+    case kindArray:
+        irW(irType(r->abase));
+        irW(r->perword);
+        irW(r->asize);
+        break;
+    case kindScalar:
+        /* The members by number, so that none nests in the one before. */
+        n  =  0;
+        for (m = r->enums; m; m = m->list)
+            ++n;
+        irW(n);
+        for (m = r->enums; m; m = m->list)
+            irW(irId(m));
+        irW(r->numen);
+        irW(r->start);
+        break;
+    case kindPtr:
+        irW(irType(r->base));
+        break;
+    case kindStruct:
+        irW(irType(r->variants));
+        irW(r->flag);
+        irW(r->lsbord);
+        break;
+    case kindRoutine:
+        irW(irType(r->rresult));
+        irSig(r->rparams);
+        irW(r->rflags);
+        break;
+    default:
+        irFail("a record of that kind of type");
+    }
+    irCloseDef(e);
+    irNum[e] &= ~irBusy;
+    return num;
+} /* irDefType */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+static int irId(irptr id) {
+int e, num;
+    if (id == NULL)
+        return 0;
+    e  =  irEntry((int)id);
+    num  =  irNum[e] & 077777;
+    if (irNum[e] & irBusy)
+        return num;
+    irNum[e] |= irBusy;
+    irOpen(IR_ID);
+    irW(num);
+    irW(id->pck.p.cl);
+    irW(id->id);
+    irW(id->pck.p.offset);
+    irW(irType(id->typ));
+    switch (id->pck.p.cl) {
+    case VARID: case STATICID:
+        irW(id->value);
+        break;
+    case FIELDID:
+        irW(irType(id->uptype));
+        irW(id->fpk.w & 017777);
+        break;
+    case ENUMID:
+        irW(id->value);
+        break;
+    case ROUTINEID:
+        irW(id->flags);
+        irSig(id->r1.sig);
+        break;
+    }
+    irCloseDef(e);
+    irNum[e] &= ~irBusy;
+    return num;
+} /* irId */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* A tree, in prefix order: a node's word says what it is and which of its two
+   children follow, then its type, then what its operator carries.  A node met
+   again within the record is named by its place. */
+static void irTree(eptr e);
+//
+static void irArgs(eptr a) {
+int n;
+eptr q;
+    n  =  0;
+    for (q = a; q; q = q->expr1)
+        ++n;
+    irW(n);
+    for (; a; a = a->expr1)
+        irTree(a->expr2);
+} /* irArgs */
+//
+static void irTree(eptr e) {
+int i, has1, has2;
+    if (e == NULL) {
+        irW(0);
+        return;
+    }
+    for (i = 0; i < irNodes; ++i)
+        if (irSeen[i] == (int)e) {
+            irW(2 << 16 | i);
+            return;
+        }
+    if (irNodes >= 1024)
+        irFail("a tree too big");
+    irSeen[irNodes]  =  (int)e;
+    ++irNodes;
+    has1  =  false;
+    has2  =  false;
+    switch (e->op) {
+    case GETVAR: case GETENUM: case PROCADDR: case GETFIELD:
+    case STANDPROC: case ALNUM: case INDCALL:
+        break;
+    case NOOP: case STKLVAL:
+        irFail("a code generator's node in a tree");
+    default:
+        has1  =  e->expr1 != NULL;
+        has2  =  e->expr2 != NULL;
+    }
+    irW(1 << 16 | has2 << 9 | has1 << 8 | e->op);
+    irW(irType(e->typ));
+    switch (e->op) {
+    case GETVAR:
+        irW(irId(e->id1));
+        break;
+    case GETENUM:
+        irW(e->num1);
+        irW(e->num2);
+        break;
+    case PROCADDR:
+        irW(irId(e->id2));
+        break;
+    case GETFIELD:
+        irTree(e->expr1);
+        irW(irId(e->id2));
+        break;
+    case STANDPROC:
+        irTree(e->expr1);
+        irW(e->num2);
+        break;
+    case ALNUM:
+        irW(irId(e->id2));
+        irArgs(e->expr1);
+        break;
+    case INDCALL:
+        irTree(e->expr2);
+        irArgs(e->expr1);
+        break;
+    default:
+        if (has1)
+            irTree(e->expr1);
+        if (has2)
+            irTree(e->expr2);
+    }
+} /* irTree */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+static void irRec(int kind) {
+    irOpen(kind);
+    irClose();
+} /* irRec */
+//
+static void irRecTree(int kind, eptr e) {
+    irOpen(kind);
+    irTree(e);
+    irClose();
+} /* irRecTree */
+//
+static void irRecWord(int kind, int w) {
+    irOpen(kind);
+    irW(w);
+    irClose();
+} /* irRecWord */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+//   The parser's calls, as records.
+extern void cgCond(cgframe *f, eptr cond) { irRecTree(IR_COND, cond); }
+extern void cgElse(cgframe *f) { irRec(IR_ELSE); }
+extern void cgEndIf(cgframe *f, int hadElse) { irRecWord(IR_ENDIF, hadElse); }
+extern void cgWhile(cgframe *f) { irRec(IR_WHILE); }
+extern void cgEndWhile(cgframe *f) { irRec(IR_ENDWHILE); }
+extern void cgDo(cgframe *f) { irRec(IR_DO); }
+extern void cgDoBody() { irRec(IR_DOBODY); }
+extern void cgDoCond(cgframe *f, eptr back) { irRecTree(IR_DOCOND, back); }
+extern void cgFor(cgframe *f, eptr init) { irRecTree(IR_FOR, init); }
+extern void cgForCond(cgframe *f, eptr cond) { irRecTree(IR_FORCOND, cond); }
+extern void cgEndFor(cgframe *f, eptr step) { irRecTree(IR_ENDFOR, step); }
+extern void cgJumpOut(int ident) { irRecWord(IR_JUMPOUT, ident); }
+extern void cgSwitch(eptr subject) { irRecTree(IR_SWITCH, subject); }
+extern void cgDefault() { irRec(IR_DEFAULT); }
+extern void cgCase(int value) { irRecWord(IR_CASE, value); }
+extern void cgStmt(cgframe *f) { irRec(IR_STMT); }
+extern void cgEndStmt(cgframe *f) { irRec(IR_ENDSTMT); }
+extern void cgBlock(cgframe *f) { irRec(IR_BLOCK); }
+extern void cgEndBlock(cgframe *f, int pinned) { irRecWord(IR_ENDBLOCK, pinned); }
+extern void cgBesmWord(int insn) { irRecWord(IR_BESMWORD, insn); }
+extern void cgEndBesm() { irRec(IR_ENDBESM); }
+extern void cgExpr(eptr e) { irRecTree(IR_EXPR, e); }
+extern void cgSetup() { irRecWord(IR_SETUP, checkTypes); }
+extern void cgModule() { irRec(IR_MODULE); }
+extern void cgDecls() { irRec(IR_DECLS); }
+extern void cgFlush() { irRec(IR_FLUSH); }
+extern void cgCallSeen(irptr routine) { irRecWord(IR_CALLSEEN, irId(routine)); }
+//
+extern void cgLabel(int idx, int isNew) {
+    irOpen(IR_LABEL);
+    irW(idx);
+    irW(isNew);
+    irClose();
+} /* cgLabel */
+//
+extern void cgGoto(int idx, int isNew) {
+    irOpen(IR_GOTO);
+    irW(idx);
+    irW(isNew);
+    irClose();
+} /* cgGoto */
+//
+extern void cgEndSwitch(tptr labelType, int ok) {
+    irOpen(IR_ENDSWITCH);
+    irW(irType(labelType));
+    irW(ok);
+    irClose();
+} /* cgEndSwitch */
+//
+extern void cgPin(cgframe *f, irptr name, eptr target) {
+    irOpen(IR_PIN);
+    irW(irId(name));
+    irTree(target);
+    irClose();
+} /* cgPin */
+//
+extern void cgReturn(eptr store, eptr value) {
+    irOpen(IR_RETURN);
+    irTree(store);
+    irTree(value);
+    irClose();
+} /* cgReturn */
+//
+extern void cgBesmOp(int opcode, eptr e, int isLval) {
+    irOpen(IR_BESMOP);
+    irW(opcode);
+    irTree(e);
+    irW(isLval);
+    irClose();
+} /* cgBesmOp */
+//
+extern void cgRoutine() {
+int n;
+irptr r;
+    irOpen(IR_ROUTINE);
+    irW(irId(curRout.procName));
+    irW(curRout.localSize);
+    irW(curProcNesting);
+    irW(curFrameRegTemplate);
+    n  =  0;
+    for (r = curRout.regFormals; r; r = r->list)
+        ++n;
+    irW(n);
+    for (r = curRout.regFormals; r; r = r->list) {
+        irW(irId(r));
+        irW(irId((irptr)r->value));
+    }
+    irClose();
+} /* cgRoutine */
+//
+extern void cgEndRoutine(int framed) {
+    irOpen(IR_ENDROUTINE);
+    irW(framed);
+    irW(irId(curRout.procName));
+    irClose();
+} /* cgEndRoutine */
+//
+extern void cgInit(irptr var, int off, int size, inititem *items) {
+int n;
+inititem *it;
+    irOpen(IR_INIT);
+    irW(irId(var));
+    irW(off);
+    irW(size);
+    n  =  0;
+    for (it = items; it; it = it->next)
+        ++n;
+    irW(n);
+    for (it = items; it; it = it->next) {
+        irW(it->value);
+        irW(it->count);
+        irW(it->where);
+    }
+    irClose();
+} /* cgInit */
+//
+/* A string wider than a word: pass 2 pools it, and the tree holds its
+   ordinal till then. */
+extern int cgString() {
+int i;
+    irOpen(IR_STRING);
+    irW(strWords);
+    for (i = 0; i < strWords; ++i)
+        irW(strBuf[i]);
+    ++irStrings;
+    irW(irStrings);
+    irClose();
+    return irStrings;
+} /* cgString */
+//
+/* An external variable: a stand-in above 074000, which pass 2 replaces
+   with the symbol it allocates. */
+extern void cgExtern(irptr var) {
+    ++irExterns;
+    var->value  =  074000 + irExterns;
+    irOpen(IR_EXTERN);
+    irW(irId(var));
+    irW(irExterns);
+    irClose();
+} /* cgExtern */
+//
+/* The end: the size of the module's data, and the variables the file
+   exports, in the order the symbol table holds them. */
+extern void irEnd() {
+int b, n;
+irptr id;
+    n  =  0;
+    for (b = 0; b <= 127; ++b)
+        for (id = symHash[b]; id; id = id->pck.p.next)
+            if (id->pck.p.cl == VARID && id->value < 074000)
+                ++n;
+    irOpen(IR_END);
+    irW(moduleDataSize);
+    irW(n);
+    for (b = 0; b <= 127; ++b)
+        for (id = symHash[b]; id; id = id->pck.p.next)
+            if (id->pck.p.cl == VARID && id->value < 074000)
+                irW(irId(id));
+    irClose();
+} /* irEnd */

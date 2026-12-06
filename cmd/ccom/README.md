@@ -275,7 +275,7 @@ none of its own.
 with that line and without the text. `END` ends the file with the size of the module's data and the
 variables the file exports, in the order the parser's symbol table holds them.
 
-**Types and identifiers** are numbered objects. The ones made before the source is read (the
+**Types and identifiers** are numbered objects (an enumeration's TYPE record lists its members). The ones made before the source is read (the
 predefined types and routines, `flatMemVar`) are numbered in the order they are made, which is the
 same in both passes, since both run the same set-up; the rest take numbers as they are first named.
 A `TYPE` or `ID` record defines a number from the fields the code generator reads, and is written
@@ -300,6 +300,19 @@ name stays in the tree, as it does in one pass now, and its `PIN` record says wh
 **Frames.** The parser's `cgframe`s live on its stack, which the IR cannot carry: pass 2 pushes one
 for each `STMT` and `FOR` and pops it at `ENDSTMT` and `ENDFOR`, and the records in between act on
 the innermost.
+
+**The native first pass.** `ccom1` is the front units with `irw.p2c` in place of `cgstmt`, `gen` and
+`out`: the same `cg*` entry points, each writing its record, and `main1.p2c` for a driver. It writes
+the bytes `b6ccom -1` writes, of every case and unit (`test/pass1.sh`, ctest `ccom_pass1`). Its
+objects are found by address in a table of 800 entries chained from 256 buckets, with a checksum of
+what was last sent where the host keeps the words; the objects set-up makes are numbered from the
+blocks `lib/arena.c` logs while `cgBuiltins` has it log them. Getting the two to agree byte for byte
+found what the text never showed: two places in the host that kept a stale descriptor when making a
+new type (`mkIntScl`, `getPtrType`'s fallback), `void *` given 15 bits in the host and 48 in the
+native, words the native left as the arena had them (a routine type's parameter offsets, the name of
+a wide result's pointer, the module record's class), and the two reading the token after a block's
+brace at different points. `ccom1` is 21,217 words, most of what it saves on the code generator spent
+on the writer's tables; compiling `work` takes 3,412 of its 6,400 words of arena.
 
 The IR of `work` is 18,598 words in 4,464 records: expression trees 7,540, the 381 identifier records
 3,085, conditions 2,222, line records 1,958. Its text is 42,411 bytes.

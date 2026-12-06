@@ -22,6 +22,7 @@ SIXBIT = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_$"
 def name(w):
     """A name word: right-aligned six-bit characters, zeros before."""
     s = ""
+    w &= (1 << 48) - 1              # the word as it is, not as an integer
     while w:
         s = SIXBIT[w & 63] + s
         w >>= 6

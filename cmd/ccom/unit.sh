@@ -1,7 +1,7 @@
 #!/bin/sh
 # One of the compiler's own compilation units, as a single source.
 #
-#   unit.sh lex|out|expr|gen|parse|stmt|cgstmt|decl|work|workmain >file.p2c
+#   unit.sh lex|out|expr|gen|parse|stmt|cgstmt|decl|work|workmain|irw|main1 >file.p2c
 #
 # The language has no include: a unit is the shared declarations, what it uses
 # of what the other units offer -- a line a name -- and its own text.  Names it
@@ -9,12 +9,13 @@
 # each would take words of the compiler's arena.
 cd "$(dirname "$0")" || exit 1
 case $1 in
-workmain) exec cat workmain.p2c ;;
+workmain|main1) exec cat $1.p2c ;;
 esac
 tmp=$(mktemp) || exit 2
 trap 'rm -f "$tmp"' EXIT
 for u in lex out expr gen parse stmt cgstmt decl work; do
-    [ "$u" = "$1" ] || cat "$u.def"
+    # irw stands in for cgstmt, whose routines it defines itself.
+    [ "$u" = "$1" ] || [ "$1.$u" = irw.cgstmt ] || cat "$u.def"
 done | awk -v unit="$1.p2c" '
     BEGIN {
         while ((getline line <unit) > 0) {
