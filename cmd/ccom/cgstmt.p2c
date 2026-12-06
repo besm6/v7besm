@@ -401,3 +401,92 @@ L16220:
     }
     brContTarget();
 } /* cgEndSwitch */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* A statement: the frame words it takes for the results of its calls are
+   given back when it ends. */
+extern void cgStmt(register cgframe *f) {
+    f->d  =  curRout.localSize;
+} /* cgStmt */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+extern void cgEndStmt(register cgframe *f) {
+    curRout.localSize  =  f->d;
+} /* cgEndStmt */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* A block: what its register declarations pin is released at its end. */
+extern void cgBlock(register cgframe *f) {
+    f->a  =  (int)pinList;
+    f->b  =  freeRegs;
+    f->c  =  pinRegs;
+    f->e  =  0U;
+} /* cgBlock */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* A register pointer: target is the record it points to, a DEREF of its
+   value.  Returns the pinList entry the pointer's name stands for. */
+extern eptr cgPin(register cgframe *f, eptr target) {
+    curExpr  =  target;
+    formOperator(SETREG);
+    f->e  =  (f->e | (E48 >> curVal.i)) & auxRegs;
+    return pinList;
+} /* cgPin */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+extern void cgEndBlock(register cgframe *f, int pinned) {
+    if (pinned) {
+        pinList  =  (eptr)f->a;
+        curRout.localSize  =  f->d;
+        freeRegs  =  f->b;
+        pinRegs  =  f->c;
+        /* The registers this block claimed are clobbered as far as our
+           callers are concerned: they must reach the routine's flags mask. */
+        usedRegs |= f->e;
+    }
+} /* cgEndBlock */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* return: store, a wide result's copy through the caller's pointer, then
+   value to the accumulator; either may be NULL. */
+extern void cgReturn(eptr store, eptr value) {
+    if (store) {
+        curExpr  =  store;
+        formOperator(DOIT);
+    }
+    if (value) {
+        curExpr  =  value;
+        formOperator(LOAD);
+    }
+    formReturn();
+} /* cgReturn */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* besm(...): a word laid as it is.  Literal commands are not candidates for
+   the ordinary instruction peepholes: their history is reset, leaving the
+   half cursor alone, so successive operands fill successive halves. */
+extern void cgBesmWord(int insn) {
+    prevOpcode  =  0;
+    form1Insn(insn);
+} /* cgBesmWord */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* besm(opcode: e): e formed, an lvalue through STORE's final ATX, anything
+   else through LOAD, and the opcode of the instruction just formed replaced,
+   its register and address fields kept. */
+extern void cgBesmOp(int opcode, eptr e, int isLval) {
+    prevOpcode  =  0;
+    curExpr  =  e;
+    if (isLval)
+        formOperator(STORE);
+    else
+        formOperator(LOAD);
+    objBuffer.halves[objHalfIdx-1]  =
+        (objBuffer.halves[objHalfIdx-1] & ~02770000U) | opcode;
+} /* cgBesmOp */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+extern void cgEndBesm() {
+    padToLeft();
+    prevOpcode  =  1;
+} /* cgEndBesm */

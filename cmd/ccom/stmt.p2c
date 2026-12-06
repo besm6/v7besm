@@ -172,15 +172,13 @@ eptr init, cond, step;
 // merely gives the entry something to be reached by, in place of `with`'s
 // implicit field lookup.
 //
-// Returns the registers claimed, for the caller to fold into usedRegs; the
-// records themselves come back on the chain headed by *decls, to be unlinked
-// from the symbol table when the block closes.
-static int registerDecls(irptr *decls) {
+// The records come back on the chain headed by *decls, to be unlinked from
+// the symbol table when the block closes; f is the block's.
+static void registerDecls(irptr *decls, cgframe *f) {
 declarator regDecl;
 irptr regIdRec;
 tptr regType, regBase;
-int claimed, regOk;
-    claimed  =  0U;
+int regOk;
     while ((SY == IDENT) && (curIdent == t'register')) { // pins a pointer in an index register
         inSymbol();
         regType = parseTypeRef(skipToSet | [IDENT, SEMICOLON]);
@@ -204,9 +202,6 @@ int claimed, regOk;
             error(33); /* errIllegalTypesForAssignment */
         /* Exactly what `with *e do` builds, so the register allocation,
            spilling and demotion behaviour is the existing one. */
-        curExpr  =  mkExpr(DEREF, regBase, curExpr, NULL);
-        formOperator(SETREG);
-        claimed  =  (claimed | (E48 >> curVal.i)) & auxRegs;
         regIdRec = malloc(offsetof(identrec, szIdent));
         { register identrec *ir = regIdRec;
             ir->id  =  regDecl.name;
@@ -215,7 +210,7 @@ int claimed, regOk;
             ir->pck.p.next  =  NULL;
             ir->typ  =  regDecl.typ;
             /* the pinList entry this name stands for */
-            ir->value  =  (int)pinList;
+            ir->value  =  (int)cgPin(f, mkExpr(DEREF, regBase, curExpr, NULL));
             /* chain of this block's own names, for the unlinking below */
             ir->list  =  *decls;
         }
@@ -223,39 +218,25 @@ int claimed, regOk;
         addToHashTab(regIdRec);
         checkSymAndRead(SEMICOLON);
     }
-    return claimed;
 } /* registerDecls */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 // '{' register-declarations? statement* '}'.  Whatever the declarations
 // pinned is released here, at the closing brace.
-static void blockStatement() {
+static void blockStatement(cgframe *f) {
 irptr blockDecls, nextDecl, unlinked;
-eptr oldWithList;
-int oldLocalSize, oldFreeRegs, oldPinRegs, blockRegs;
     inSymbol();
     blockDecls  =  NULL;
-    oldWithList  =  pinList;
-    oldLocalSize  =  curRout.localSize;
-    oldFreeRegs  =  freeRegs;
-    oldPinRegs  =  pinRegs;
-    blockRegs  =  registerDecls(&blockDecls);
+    cgBlock(f);
+    registerDecls(&blockDecls, f);
     while ((SY != ENDSY) && (CH != '\0')) {
         statement();
     }
-    if (blockDecls) {
-        while (blockDecls) {
-            nextDecl  =  blockDecls->list;
-            unlinked  =  hash(NULL, blockDecls);
-            blockDecls  =  nextDecl;
-        }
-        pinList  =  oldWithList;
-        curRout.localSize  =  oldLocalSize;
-        freeRegs  =  oldFreeRegs;
-        pinRegs  =  oldPinRegs;
-        /* The registers this block claimed are clobbered as far as our
-           callers are concerned: they must reach the routine's flags mask. */
-        usedRegs |= blockRegs;
+    cgEndBlock(f, blockDecls != NULL);
+    while (blockDecls) {
+        nextDecl  =  blockDecls->list;
+        unlinked  =  hash(NULL, blockDecls);
+        blockDecls  =  nextDecl;
     }
     inSymbol();
 } /* blockStatement */
@@ -502,7 +483,9 @@ int braced, count, v, scratch, start;
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 static void returnOp() {
-eptr retPtr;
+eptr retPtr, store, value;
+    store  =  NULL;
+    value  =  NULL;
     { register identrec *pn = curRout.procName;
         if (SY != SEMICOLON) {
             /* return expr: load expr to ACC, then jump */
@@ -525,17 +508,16 @@ eptr retPtr;
                    the pointer is what comes back, as b6cc has it. */
                 if (curRout.retRec) {
                     retPtr  =  mkExpr(GETVAR, curRout.retRec->typ, (eptr)curRout.retRec, NULL);
-                    curExpr  =  mkExpr(ASSIGNOP, pn->typ,
-                                       mkExpr(DEREF, pn->typ, retPtr, NULL),
-                                       curExpr);
-                    formOperator(DOIT);
+                    store  =  mkExpr(ASSIGNOP, pn->typ,
+                                     mkExpr(DEREF, pn->typ, retPtr, NULL),
+                                     curExpr);
                     curExpr  =  retPtr;
                 }
-                formOperator(LOAD);
+                value  =  curExpr;
             }
         } else if (pn->typ != voidType)
             error(errNeedOtherTypesOfOperands);
-        formReturn();
+        cgReturn(store, value);
     }
 } /* returnOp */
 //
@@ -561,27 +543,11 @@ int besmOpcode;
                    any other expression is formed normally through LOAD. */
                 readNext  =  false;
                 expression();
-                prevOpcode  =  0;
-                if (has(lvalOpSet, curExpr->op))
-                    formOperator(STORE);
-                else
-                    formOperator(LOAD);
-                /* Replace only the opcode of the instruction just formed;
-                   retain its register and address fields. */
-                objBuffer.halves[objHalfIdx-1]  =
-                    (objBuffer.halves[objHalfIdx-1] & ~02770000U) |
-                    besmOpcode;
-            } else {
-                /* Literal commands are not candidates for the ordinary
-                   instruction peepholes.  Reset their history while leaving
-                   the half cursor alone, so successive operands fill successive
-                   halves. */
-                prevOpcode  =  0;
-                form1Insn(curVal.i);
-            }
+                cgBesmOp(besmOpcode, curExpr, has(lvalOpSet, curExpr->op));
+            } else
+                cgBesmWord(curVal.i);
         } while (SY == COMMA);
-        padToLeft();
-        prevOpcode  =  1;
+        cgEndBesm();
         break;
     }
     checkSymAndRead(RPAREN);
@@ -590,7 +556,6 @@ int besmOpcode;
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 void statement() { /* statement */
 eptr boundary;
-int stmtLocalSize;
 int flag;
 idclass idCls;
 int startLine;
@@ -603,7 +568,7 @@ int jb8888[8];
         return;
     }
     boundary = (eptr)setup();
-    stmtLocalSize  =  curRout.localSize;
+    cgStmt(&f);
     bailOut  =  false;
     startLine  =  lineCnt;
     if (freeRegs == initRegs) {
@@ -724,7 +689,7 @@ L8888:      skip(skipToSet | statEndSys);
         checkSymAndRead(SEMICOLON);
         break;
     case BEGINSY:
-        blockStatement();
+        blockStatement(&f);
         break;
     case GOTOSY:
         inSymbol();
@@ -829,7 +794,7 @@ L8888:      skip(skipToSet | statEndSys);
     }
     /* The frame words a statement takes for the results of its calls are
        given back when it ends. */
-    curRout.localSize  =  stmtLocalSize;
+    cgEndStmt(&f);
 }//
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 void parseConstDeclValue(tptr declared, register tptr *typ, int *value) {

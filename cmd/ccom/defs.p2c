@@ -382,7 +382,7 @@ typedef struct {
 /* An open statement's pending code positions, kept by cgstmt.p2c for the
    parser, which only passes it along. */
 typedef struct {
-    int a, b, c;
+    int a, b, c, d, e;
 } cgframe;
 //
 /* One label of a switch: the value it matches and the code offset it enters
