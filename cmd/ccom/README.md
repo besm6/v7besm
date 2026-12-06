@@ -174,15 +174,15 @@ reaches it off r1; the others pay a `utc`, in some 400 places.
 
 | Unit | Text | Arena while compiling it |
 |---|--:|--:|
-| `lex` | 1,072 | 3,270 |
+| `lex` | 1,072 | 3,281 |
 | `out` | 1,151 | 3,174 |
-| `expr` | 1,589 | 4,092 |
-| `gen` | 2,678 | 3,952 |
-| `parse` | 1,080 | 3,528 |
-| `stmt` | 1,109 | 3,902 |
-| `cgstmt` | 687 | 3,176 |
+| `expr` | 1,572 | 4,044 |
+| `gen` | 2,695 | 3,962 |
+| `parse` | 1,078 | 3,524 |
+| `stmt` | 1,031 | 3,801 |
+| `cgstmt` | 826 | 3,555 |
 | `decl` | 1,122 | 3,343 |
-| `work` | 1,621 | 4,101 |
+| `work` | 1,595 | 4,037 |
 
 `gen`, the code generator, left `work` once its two routines nested in `programme`, `genFullExpr` and
 `formOperator`, could stand at file scope. They took the three of `programme`'s locals only they used;
@@ -234,7 +234,16 @@ symbol-table slot when its address was large, so the units with initializers (`g
 number their local symbols differently, and that is the only difference in the text (28 more). A routine's entry and exit followed (35 more): `cgRoutine` gives the registers out and
 writes the entry and the register formals' pins, `cgEndRoutine` the exit, the frame size and the
 flags; `defineRoutine` keeps the check of `main` and the body's statements, and passes whether the
-routine needs a frame, which the parser learns from the calls it sees.
+routine needs a frame, which the parser learns from the calls it sees. Last came what the parser still did to
+the code generator's state: expression statements (`cgExpr`), an initializer's words (`cgInit`; the
+parser still lays out the module's data), the module's start and the tables (`cgSetup`, `cgModule`,
+`cgDecls`, `cgFlush`), a string literal's place in the pool (`cgString`), and a call to a routine with
+a value, which leaves fewer registers live from the point where the parser reads it (`cgCallSeen`),
+before the code of the statement the call is in: in a `for`, the step is read before the body is
+generated. `dumpEnumNames` went to `gen`, its one caller (33 more). Two things are left for the
+representation to settle, both numbers the code generator hands the parser: an external's
+symbol-table slot (`allocExtSymbol`), which the parser keeps in the variable's record, and a register
+pointer's pin entry, which `cgPin` returns for the name to stand for.
 
 ## The support library
 
@@ -435,8 +444,8 @@ of image.
 
 ## Does the compiler fit?
 
-`/usr/bin/ccom` is 21,800 words of 28,672, and its arena takes what is left: 5,824 words, of which
-compiling `work` needs 4,101, and that is the tightest thing about it. The two big files use the buffers
+`/usr/bin/ccom` is 21,833 words of 28,672, and its arena takes what is left: 5,760 words, of which
+compiling `expr` needs 4,044, and that is the tightest thing about it. The two big files use the buffers
 stdio keeps for stdin and stdout (`lib/iobufs.c`), since nothing is left for malloc; a first version let
 it fail, and made a system call per character. A program of one's own starts with 6,733 of them free.
 Before the port I had estimated 28,297 in all, arena included.

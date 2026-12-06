@@ -1460,6 +1460,27 @@ insnltyp *condChain, *thenChain;
 } /* genCondOp */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* Lay an enumeration's names into the constant pool, once, and remember
+   where: 'start' is the offset the ordinal indexes from, and is what a cast
+   to a text word reads.  Only a type that kept a dense name table gets one
+   -- explicit enumerator values leave start at -1. */
+static void dumpEnumNames(tptr enumTyp) {
+irptr enumId;
+    if (enumTyp.rep->start == 0) {
+        /* 0 says `not yet', so no table starts there. */
+        if (openPool() == 0)
+            toPool(0);
+        enumTyp.rep->start  =  poolCnt;
+        enumId  =  enumTyp.rep->enums;
+        while (enumId) {
+            toPool(enumId->id);
+            enumId  =  enumId->list;
+        }
+        backToText();
+    }
+} /* dumpEnumNames */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 static void genRMWAssign(eptr exprToGen) {
 /* Code-gen for RMWASSIGN(lhs, inner-op(rhs, NULL)): a read-modify-write
    assignment (compound op-assign such as `lhs += rhs`, or pre-++/--).

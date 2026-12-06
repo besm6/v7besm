@@ -19,41 +19,7 @@ inititem *item;
     }
     initList  =  item;
     initPos += count;
-}//
-//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-// Write out what initList says of size words of the module's data, which start
-// at off; the item that came last wins.  The data goes out as it is declared, so
-// no more than one variable's initializer is ever held, and it must not go back.
-static void putGap(int gap) {
-    if (gap)
-        fprintf(asmOut, "    . = . + %d\n", gap);
-}//
-//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-static void emitInit(int off, int size) {
-int i, gap;
-inititem *item;
-    fprintf(asmOut, "    .data\n");
-    if (dataPos < 0) {
-        fprintf(asmOut, ".Lglob:\n");
-        dataPos  =  0;
-    }
-    gap  =  off - dataPos;
-    for (i = 0; i < size; ++i) {
-        item  =  initList;
-        while (item && (i < item->where || item->where + item->count <= i))
-            item  =  item->next;
-        if (item == NULL || item->value == 0) {
-            ++gap;
-            continue;
-        }
-        putGap(gap);
-        gap  =  0;
-        putWord(item->value);
-    }
-    putGap(gap);
-    dataPos  =  off + size;
-    backToText();
-}//
+}
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 /* Chars that share words: a record's packed char members or an array member
    that does not begin a word, rows of chars that do not, and arrays of any of
@@ -366,7 +332,7 @@ static void beginInitSeg(irptr var, int designator) {
 // Write out var's initializer.  A variable declared extern has no place in the
 // module's data until it gets its value there.
 static void initVarOut(irptr var, int start) {
-int off, size, sym;
+int off, size;
 inititem *item;
     if (errors)
         return;
@@ -377,19 +343,10 @@ inititem *item;
     for (item = initList; item; item = item->next)
         item->where -= start;
     if (off >= 074000) {
-        sym  =  off - 074000;
         off  =  moduleDataSize;
         moduleDataSize += size;
-        emitInit(off, size);
-        /* It is this module's now, and no common for finalize() to ask for. */
-        symTab[sym] &= ~04000000;
-        fprintf(asmOut, "    .globl");
-        putExtern(sym + 074000);
-        fputc('\n', asmOut);
-        putExtern(sym + 074000);
-        fprintf(asmOut, " = .Lglob+%d\n", off);
-    } else
-        emitInit(off, size);
+    }
+    cgInit(var, off, size, initList);
 } /* initVarOut */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -689,7 +646,7 @@ L8888:      skip(skipToSet | statEndSys);
                    in factor(), so dispatch directly to parseCallArgs. */
                 inSymbol();
                 parseCallArgs(routRec, NULL);
-                formOperator(DOIT);
+                cgExpr(curExpr);
                 checkSymAndRead(SEMICOLON);
                 break;
             }
@@ -700,7 +657,7 @@ L8888:      skip(skipToSet | statEndSys);
            (the leading IDENT) for expression() to consume. */
         readNext = false;
         fullExpression();
-        formOperator(DOIT);
+        cgExpr(curExpr);
         checkSymAndRead(SEMICOLON);
         break;
     case BEGINSY:
@@ -779,7 +736,7 @@ L8888:      skip(skipToSet | statEndSys);
            for expression() to consume. */
         readNext = false;
         fullExpression();
-        formOperator(DOIT);
+        cgExpr(curExpr);
         checkSymAndRead(SEMICOLON);
         break;
     case CASESY: case DEFAULTSY:

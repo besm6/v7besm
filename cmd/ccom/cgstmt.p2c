@@ -603,3 +603,113 @@ int k;
     }
     outputObjFile();
 } /* cgEndRoutine */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* An expression statement. */
+extern void cgExpr(eptr e) {
+    curExpr  =  e;
+    formOperator(DOIT);
+} /* cgExpr */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+// Write out what items say of size words of the module's data, which start at
+// off; the item that came last wins.  The data goes out as it is declared, so
+// no more than one variable's initializer is ever held, and it must not go back.
+static void putGap(int gap) {
+    if (gap)
+        fprintf(asmOut, "    . = . + %d\n", gap);
+}//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+static void emitInit(int off, int size, inititem *items) {
+int i, gap;
+inititem *item;
+    fprintf(asmOut, "    .data\n");
+    if (dataPos < 0) {
+        fprintf(asmOut, ".Lglob:\n");
+        dataPos  =  0;
+    }
+    gap  =  off - dataPos;
+    for (i = 0; i < size; ++i) {
+        item  =  items;
+        while (item && (i < item->where || item->where + item->count <= i))
+            item  =  item->next;
+        if (item == NULL || item->value == 0) {
+            ++gap;
+            continue;
+        }
+        putGap(gap);
+        gap  =  0;
+        putWord(item->value);
+    }
+    putGap(gap);
+    dataPos  =  off + size;
+    backToText();
+}//
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* var's initializer, size words at off in the module's data.  A variable
+   declared extern is this module's now, and no common for finalize() to ask
+   for. */
+extern void cgInit(irptr var, int off, int size, inititem *items) {
+int sym;
+    emitInit(off, size, items);
+    if (var->value >= 074000) {
+        sym  =  var->value - 074000;
+        symTab[sym] &= ~04000000;
+        fprintf(asmOut, "    .globl");
+        putExtern(sym + 074000);
+        fputc('\n', asmOut);
+        putExtern(sym + 074000);
+        fprintf(asmOut, " = .Lglob+%d\n", off);
+    }
+} /* cgInit */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* The code generator's tables, once. */
+extern void cgSetup() {
+int idx;
+    clearLits();
+    for (idx = 1; idx < 16; ++idx)
+        indexreg[idx]  =  idx << 20;
+    jumpType  =  KUJ;
+    objHalfIdx  =  2;
+    moduleOffset  =  040000;
+    condLabCnt  =  1;
+    forValue  =  true;
+    symTabCnt  =  0;
+} /* cgSetup */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* The module begins: its symbol table, its name first. */
+extern void cgModule() {
+    symTabPos  =  074004;
+    symTab[0]  =  t'pascompl';
+    asmRtnStart  =  040000;
+    moduleOffset  =  040000;
+    objHalfIdx  =  2;
+} /* cgModule */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* Declarations begin: the code buffer starts empty. */
+extern void cgDecls() {
+    objHalfIdx  =  2;
+} /* cgDecls */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* What code is pending goes out. */
+extern void cgFlush() {
+    outputObjFile();
+} /* cgFlush */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* A string literal wider than a word, in the constant pool: returns where. */
+extern int cgString() {
+    return strToPool();
+} /* cgString */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* A call to a routine with a value, as the parser reads it: the registers
+   it clobbers hold nothing any longer. */
+extern void cgCallSeen(int flags) {
+    liveRegs &= ~(flags & ~calleeSaved);
+} /* cgCallSeen */

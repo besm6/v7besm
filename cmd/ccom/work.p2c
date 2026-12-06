@@ -388,17 +388,13 @@ irptr programObj;
        names must already be registered.  lookupMode is still lookUse. */
     inSymbol();
     programObj = malloc(offsetof(identrec, szRoutine));
-    symTabPos  =  074004;
     { register identrec *ir = programObj;
         ir->id  =  t'pascompl';
         ir->r1.pos  =  0;
-        symTab[0]  =  t'pascompl';
     }
-    asmRtnStart  =  040000;
-    moduleOffset  =  040000;
+    cgModule();
     programObj->r1.sig  =  NULL;
     programObj->flags  =  0U;
-    objHalfIdx  =  2;
     lookupMode  =  lookDef;
     externFileList  =  NULL;
     lookupMode  =  lookUse;
@@ -805,7 +801,7 @@ routState saved;
         lookup2  =  lookupMode  =  lookUse;
         markTypeSym();
     }
-    objHalfIdx  =  2;
+    cgDecls();
     if (SY == TYPEDEFSY) {
         // C-style: exactly one type-spec + declarator-list per 'typedef'
         // keyword (no Pascal-style continuation without restating it).
@@ -878,7 +874,7 @@ routState saved;
             curRout.typelist  =  curRout.typelist->pck.p.next;
         }
     }
-    outputObjFile();
+    cgFlush();
     markTypeSym();
     // A leading type-spec starts either a plain variable declarator-list
     // ('TYPE decl, decl;') or a routine ('TYPE name(params) {...}' /
@@ -1318,14 +1314,6 @@ L23301:     ;
 } /* programme */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-static void initInsnTemplates() {
-int idx;
-    for (idx = 1; idx < 16; ++idx)
-        indexreg[idx]  =  idx << 20;
-    jumpType  =  KUJ;
-} /* initInsnTemplates */
-//
-//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 static void regKeywords() { /* regKeywords */
 int idx;
 static int resWordName[20] = {
@@ -1366,15 +1354,13 @@ static int resWordName[20] = {
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 extern void initTables() { /* initTables */
-    clearLits();
-    initInsnTemplates();
+    cgSetup();
     skipToSet  =  blockBegSys | statBegSys & (~[SWITCHSY]);
     regKeywords();
     internHead  =  NULL;
     numLabTop  =  0;
     totalErrors  =  0;
     heapCallsCnt  =  0;
-    objHalfIdx  =  2;
     readNext  =  true;
     curFrameRegTemplate  =  frameRegTemplate;
     curProcNesting  =  1;
@@ -1390,11 +1376,7 @@ extern void initOptions() {
     eofOverreads  =  0;
     bailOut  =  false;
     lookup2  =  lookupMode  =  lookUse;
-    moduleOffset  =  040000;
-    condLabCnt  =  1;
-    forValue  =  true;
     atEOL  =  false;
     checkTypes  =  true;
     errors  =  false;
-    symTabCnt  =  0;
 } /* initOptions */

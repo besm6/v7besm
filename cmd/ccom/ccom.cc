@@ -1546,6 +1546,15 @@ static int64_t errName;
 static TPtr specType, typedRetType, ceTyp;
 static Word ceVal;
 static SetOfSYs bodyStatSys;
+/* An ordinary item carries a value and a repeat count.  A string wider than
+   a word is in the constant pool already, six characters to the word: words
+   names how long it is and value where it sits. */
+struct InitItem : public BESM6Obj {
+    int64_t value, count;       // count words of value, from where on
+    int64_t where;
+    InitItem * next;            // the one before it
+};
+
 // An open statement's pending code positions, kept by the cg routines for the
 // parser, which only passes it along.
 struct CgFrame {
@@ -3256,6 +3265,10 @@ bool isIntTyp(TPtr t)
     return t == IntegerType or t == UnsignedType;
 } /* isIntTyp */
 
+// The code generator's side, which the parser calls (see cgstmt.p2c).
+int64_t cgString();
+void cgCallSeen(int64_t flags);
+
 void parseLiteral(TPtr & litType, Word & litValue,
     bool allowSign)
 {
@@ -3312,7 +3325,7 @@ L99:        litType.setRep(NULL);
             litType = makeArrayType(strLen + 1,
                                      strIsText ? mkIntScl(6) : CharType);
             if (strWords != 1)
-                litValue.ii = strToPool();
+                litValue.ii = cgString();
             break;
         default: break;
         } /* case */
@@ -7425,7 +7438,7 @@ void parseCallArgs(IdentRecPtr subroutine, ExprPtr callee)
 
     if (callee == NULL) {
         if (subroutine->typ != voidType)
-            liveRegs = liveRegs & ~ (subroutine->flags() & ~ calleeSaved);
+            cgCallSeen(subroutine->flags());
         noArgs = not has(subroutine->flags(), 24);
         isVarArg = has(subroutine->flags(), 23);
     } else {
@@ -8926,6 +8939,128 @@ void cgEndRoutine(bool framed)
     }
     outputObjFile();
 } /* cgEndRoutine */
+
+/* An expression statement. */
+void cgExpr(ExprPtr e)
+{
+    curExpr = e;
+    (void) formOperator(DOIT);
+} /* cgExpr */
+
+// Write out what items say of size words of the module's data, which start at
+// off; the item that came last wins.  The data goes out as it is declared, so
+// no more than one variable's initializer is ever held, and it must not go back.
+static void emitInit(int64_t off, int64_t size, InitItem *items)
+{
+    int64_t i, gap;
+    InitItem * item;
+
+    fprintf(asmOut, "    .data\n");
+    if (dataPos < 0) {
+        fprintf(asmOut, ".Lglob:\n");
+        dataPos = 0;
+    }
+    gap = off - dataPos;
+    for (i = 0; i < size; ++i) {
+        item = items;
+        while (item and (i < item->where or item->where + item->count <= i))
+            item = item->next;
+        if (item == NULL or item->value == 0) {
+            gap = gap + 1;
+            continue;
+        }
+        if (gap)
+            fprintf(asmOut, "    . = . + %ld\n", (long)gap);
+        gap = 0;
+        putWord(item->value);
+    }
+    if (gap)
+        fprintf(asmOut, "    . = . + %ld\n", (long)gap);
+    dataPos = off + size;
+    backToText();
+} /* emitInit */
+
+/* var's initializer, size words at off in the module's data.  A variable
+   declared extern is this module's now, and no common for finalize() to ask
+   for. */
+void cgInit(IdentRecPtr var, int64_t off, int64_t size, InitItem *items)
+{
+    emitInit(off, size, items);
+    if (var->value() >= 074000) {
+        int64_t sym = var->value() - 074000;
+        symTab[sym] = symTab[sym] & ~04000000L;
+        fprintf(asmOut, "    .globl");
+        putExtern(sym + 074000);
+        putc('\n', asmOut);
+        putExtern(sym + 074000);
+        fprintf(asmOut, " = .Lglob+%ld\n", (long)off);
+    }
+} /* cgInit */
+
+static void initInsnTemplates()
+{
+    Insn insn;
+    int64_t idx, jdx;
+
+    for (insn = ATX; insn <= MADDJ; succ(insn))
+        InsnTemp[insn] = insn * 010000;
+    InsnTemp[ELFUN] = 0500000;
+    jdx = KUTC;
+    for (insn = UTC; insn <= VJM; succ(insn)) {
+        InsnTemp[insn] = jdx;
+        jdx = (jdx + 0100000);
+    }
+    for (idx=1; idx <= 15; ++idx)
+        indexreg[idx] = idx * frameRegTemplate;
+    jumpType = InsnTemp[UJ];
+} /* initInsnTemplates */
+
+/* The code generator's tables, once. */
+void cgSetup()
+{
+    clearLits();
+    initInsnTemplates();
+    objHalfIdx = 2;
+    moduleOffset = 040000;
+    condLabCnt = 1;
+    forValue = true;
+    symTabCnt = 0;
+} /* cgSetup */
+
+/* The module begins: its symbol table, its name first. */
+void cgModule()
+{
+    symTabPos = 074004;
+    symTab[0] = toText("pascompl");
+    asmRtnStart = 040000;
+    moduleOffset = 040000;
+    objHalfIdx = 2;
+} /* cgModule */
+
+/* Declarations begin: the code buffer starts empty. */
+void cgDecls()
+{
+    objHalfIdx = 2;
+} /* cgDecls */
+
+/* What code is pending goes out. */
+void cgFlush()
+{
+    outputObjFile();
+} /* cgFlush */
+
+/* A string literal wider than a word, in the constant pool: returns where. */
+int64_t cgString()
+{
+    return strToPool();
+} /* cgString */
+
+/* A call to a routine with a value, as the parser reads it: the registers
+   it clobbers hold nothing any longer. */
+void cgCallSeen(int64_t flags)
+{
+    liveRegs = liveRegs & ~ (flags & ~ calleeSaved);
+} /* cgCallSeen */
 // ----------------------------------------------------------------------------
 
 void forStatement()
@@ -9105,14 +9240,6 @@ static void ifWhileStatement(CgFrame &f, int64_t isLoop)
 // BUFFERED at its declaration and materialized once, at program end, by
 // flushInitializers().
 
-/* An ordinary item carries a value and a repeat count.  A string wider than
-   a word is in the constant pool already, six characters to the word: words
-   names how long it is and value where it sits. */
-struct InitItem : public BESM6Obj {
-    int64_t value, count;       // count words of value, from where on
-    int64_t where;
-    InitItem * next;            // the one before it
-};
 InitItem * initList;
 int64_t initPos;                // where the next item goes
 
@@ -9171,44 +9298,12 @@ void addInitItem(int64_t value, int64_t count)
     initPos = initPos + count;
 } /* addInitItem */
 
-// Write out what initList says of size words of the module's data, which start
-// at off; the item that came last wins.  The data goes out as it is declared, so
-// no more than one variable's initializer is ever held, and it must not go back.
-void emitInit(int64_t off, int64_t size)
-{
-    int64_t i, gap;
-    InitItem * item;
-
-    fprintf(asmOut, "    .data\n");
-    if (dataPos < 0) {
-        fprintf(asmOut, ".Lglob:\n");
-        dataPos = 0;
-    }
-    gap = off - dataPos;
-    for (i = 0; i < size; ++i) {
-        item = initList;
-        while (item and (i < item->where or item->where + item->count <= i))
-            item = item->next;
-        if (item == NULL or item->value == 0) {
-            gap = gap + 1;
-            continue;
-        }
-        if (gap)
-            fprintf(asmOut, "    . = . + %ld\n", (long)gap);
-        gap = 0;
-        putWord(item->value);
-    }
-    if (gap)
-        fprintf(asmOut, "    . = . + %ld\n", (long)gap);
-    dataPos = off + size;
-    backToText();
-} /* emitInit */
 
 // Write out var's initializer.  A variable declared extern has no place in the
 // module's data until it gets its value there.
 void emitInitOf(IdentRecPtr var, int64_t start)
 {
-    int64_t off = var->value(), size = typeSize(var->typ), sym;
+    int64_t off = var->value(), size = typeSize(var->typ);
     InitItem * item;
 
     if (errors)
@@ -9218,19 +9313,10 @@ void emitInitOf(IdentRecPtr var, int64_t start)
     for (item = initList; item; item = item->next)
         item->where = item->where - start;
     if (off >= 074000) {
-        sym = off - 074000;
         off = moduleDataSize;
         moduleDataSize = moduleDataSize + size;
-        emitInit(off, size);
-        /* It is this module's now, and no common for finalize() to ask for. */
-        symTab[sym] = symTab[sym] & ~04000000L;
-        fprintf(asmOut, "    .globl");
-        putExtern(sym + 074000);
-        putc('\n', asmOut);
-        putExtern(sym + 074000);
-        fprintf(asmOut, " = .Lglob+%ld\n", (long)off);
-    } else
-        emitInit(off, size);
+    }
+    cgInit(var, off, size, initList);
 } /* emitInitOf */
 
 // Parse one global's '= initializer' into initList and write it out.  A '[index]=' designator opens a new segment; bare items and
@@ -9583,7 +9669,7 @@ void Statement()
                                parseCallArgs. */
                             inSymbol();
                             parseCallArgs(routRec, NULL);
-                            (void) formOperator(DOIT);
+                            cgExpr(curExpr);
                             checkSymAndRead(SEMICOLON);
                             goto exit_ident;
                         }
@@ -9594,7 +9680,7 @@ void Statement()
                        the current SY (the leading IDENT) for expression(). */
                     readNext = false;
                     fullExpression();
-                    (void) formOperator(DOIT);
+                    cgExpr(curExpr);
                     checkSymAndRead(SEMICOLON);
                 } else {
                     error(errNotDefined);
@@ -9606,7 +9692,7 @@ void Statement()
                 /* Generic expression statement: '++x;', '(x = 1);', etc. */
                 readNext = false;
                 fullExpression();
-                (void) formOperator(DOIT);
+                cgExpr(curExpr);
                 checkSymAndRead(SEMICOLON);
             } else if (SY == BEGINSY) {
                 // A block may open with 'register TYPE *p = expr;'
@@ -10045,18 +10131,12 @@ void initScalars()
 
     programObj = besm6_alloc_record<IdentRec>(
         offsetof(IdentRec, szRoutine));
-    symTabPos = 074004;
     programObj->pck.cl = ROUTINEID;
-    curVal.ii = toText("pascompl");
-    programObj->id = curVal.ii;
+    programObj->id = toText("pascompl");
     programObj->r1.pos = 0;
-    symTab[0] = curVal.ii;
-
-    asmRtnStart = 040000;
-    moduleOffset = 040000;
+    cgModule();
     programObj->setSig(NULL);
     programObj->flags() = int64_t();
-    objHalfIdx = 2;
     lookupMode = lookDef;
     externFileList = NULL;
 
@@ -10470,7 +10550,7 @@ void programme(int64_t & argRetSizePtr, IdentRecPtr const argProcName,
             lookup2 = lookupMode = lookUse;
             markTypeSym();
         } /* 22511 */
-        objHalfIdx = 2;
+        cgDecls();
         if (SY == TYPEDEFSY) {
             // C-style: exactly one type-spec + declarator-list per
             // 'typedef' keyword (no Pascal-style continuation without
@@ -10534,8 +10614,7 @@ void programme(int64_t & argRetSizePtr, IdentRecPtr const argProcName,
             curRout.typelist = curRout.typelist->next();
         }
     }
-    // The file-init code is emitted once, by defineRoutine's formFileInit call.
-    outputObjFile();
+    cgFlush();
     markTypeSym();
     // A leading type-spec starts either a plain variable declarator-list
     // ('TYPE decl, decl;') or a routine ('TYPE name(params) {...}' /
@@ -10959,24 +11038,6 @@ L23301:
     /* 23364 */
 } /* programme */
 
-static void initInsnTemplates()
-{
-    Insn insn;
-    int64_t idx, jdx;
-
-    for (insn = ATX; insn <= MADDJ; succ(insn))
-        InsnTemp[insn] = insn * 010000;
-    InsnTemp[ELFUN] = 0500000;
-    jdx = KUTC;
-    for (insn = UTC; insn <= VJM; succ(insn)) {
-        InsnTemp[insn] = jdx;
-        jdx = (jdx + 0100000);
-    }
-    for (idx=1; idx <= 15; ++idx)
-        indexreg[idx] = idx * frameRegTemplate;
-    jumpType = InsnTemp[UJ];
-} /* initInsnTemplates */
-
 static void regKeyWords()
 {
     int64_t idx;
@@ -11014,11 +11075,6 @@ static void regKeyWords()
     regResWord(toText("_Noretur"));     // names are eight characters
 } /* regKeyWords */
 
-static void initArrays()
-{
-    clearLits();
-} /* initArrays */
-
 static void initSets()
 {
     skipToSet = (blockBegSys | statBegSys) & ~ Bits(CASESY);
@@ -11028,8 +11084,7 @@ static void initSets()
 void initTables()
 {
     int64_t idx;
-    initArrays();
-    initInsnTemplates();
+    cgSetup();
     initSets();
     for (idx = 0; idx <= 127; ++idx) {
         symHash[idx] = NULL;
@@ -11041,7 +11096,6 @@ void initTables()
     numLabTop = 0;
     totalErrors = 0;
     heapCallsCnt = 0;
-    objHalfIdx = 2;
     readNext = true;
     curFrameRegTemplate = frameRegTemplate;
     curProcNesting = 1;
@@ -11120,13 +11174,9 @@ void initOptions(int argc, char **argv)
     eofOverreads = 0;
     bailOut = false;
     lookup2 = lookupMode = lookUse;
-    moduleOffset = 16384;
-    condLabCnt = 1;
-    forValue = true;
     atEOL = false;
     checkTypes = true;
     errors = false;
-    symTabCnt = 0;
 
     // Get base name of the program.
     progname = strrchr(argv[0], '/');

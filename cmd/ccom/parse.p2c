@@ -145,7 +145,7 @@ tptr routTyp, formType;
     if (callee == NULL) {
         { register identrec *ir = subroutine;
             if (ir->typ != voidType)
-                liveRegs &= ~(ir->flags & ~calleeSaved);
+                cgCallSeen(ir->flags);
             noArgs  =  1 ^ ((ir->flags >> (47-24)) & 1);
             isVarArg  =  (ir->flags >> (47-23)) & 1;
         }
