@@ -573,7 +573,7 @@ extern eptr mkExprFold(operator op, tptr resTyp, eptr e1, eptr e2) {
 /* Unary counterpart of mkExprFold.  Only ever called with a foldable unary
    operator, so a GETENUM operand is always folded — mutated in place and
    reused. */
-extern eptr mkUnaryFold(operator op, tptr resTyp, eptr e) {
+extern eptr mkUnaryFold(operator op, tptr resTyp, register eptr e) {
     word v;
     if (e->op == GETENUM) {
         v.i = e->num1;
@@ -645,7 +645,7 @@ extern int charAligned(register eptr e) {
 /* The char pointer to the first byte of an array of chars, which need not be
    the first of its word: a member's own first byte, or a row's offset from
    the start of the array it is a row of. */
-extern eptr charArrFat(eptr e) {
+extern eptr charArrFat(register eptr e) {
     if (e->op == GETFIELD && ! charAligned(e))
         return mkByteAdd(mkFat(mkRef(e, intType), charPtrType, false),
                          mkIntLit(e->id2->fpk.p.shift));
@@ -750,7 +750,7 @@ tptr t;
    addressable.  Any other array that is not an lvalue -- the result of a cast
    -- has no address to take and is left for the caller's type check to
    refuse. */
-extern eptr decayArray(eptr e) {
+extern eptr decayArray(register eptr e) {
     if (e->typ.p.pk != kindArray ||
        (! has(lvalOpSet, e->op) && e->op != GETENUM))
         return e;

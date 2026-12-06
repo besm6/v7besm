@@ -5666,42 +5666,29 @@ L10122:
             insnList->shift = 0;
             addToInsnList(allocGlobalObject(exprToGen->id2) + (KVTM+I14));
             addToInsnList(KITA+14);
-        } else if (curOP == ADDROF and exprToGen->expr1->op == NOOP and
-                   (exprToGen->expr1->vt.typ.p.psize or
-                    exprToGen->expr1->vt.typ.p.pad <= 6)) {
-            /* A bare register pointer: the register itself, or the frame
-               slot it lives in, read as the variable it is. */
-            if (exprToGen->expr1->vt.typ.p.psize) {
-                genFullExpr(exprToGen->expr1->expr2->expr1);
-            } else {
-                insnList = new InsnList;
-                insnList->tail = NULL;
-                insnList->head = NULL;
-                insnList->regsused = Bits(0L);
-                insnList->ilm = ilRVAL;
-                insnList->st = stWORD;
-                insnList->addrmd = 18;
-                insnList->payload.ii = 0;
-                insnList->disp = 0;
-                insnList->width = 0;
-                insnList->shift = 0;
-                addToInsnList(KITA + exprToGen->expr1->vt.typ.p.pad);
-            }
-            insnList->typ = exprToGen->vt.typ;
         } else if (curOP == ADDROF) {
             /* An lvalue's address as a value: setAddrTo lands the address in
                the tag register and ITA turns it into an integer word, as just
-               above for a routine's entry. */
-            genFullExpr(exprToGen->expr1);
-            if (insnList->ilm == ilCONST and
-                exprToGen->expr1->vt.typ.p.pk != kindArray)
-                error(201);
-            setAddrTo(14);
-            addToInsnList(KITA+14);
-            insnList->ilm = ilRVAL;
-            insnList->regsused = insnList->regsused | Bits(0);
-            /* The address of a packed member is its word's, a whole word. */
-            insnList->st = stWORD;
+               above for a routine's entry.  A bare register pointer is read
+               straight from its register, or its slot as the variable it is. */
+            ExprPtr pin = exprToGen->expr1;
+            if (pin->op == NOOP and pin->vt.typ.p.psize)
+                genFullExpr(pin->expr2->expr1);
+            else {
+                genFullExpr(pin);
+                if (insnList->ilm == ilCONST and pin->vt.typ.p.pk != kindArray)
+                    error(201);
+                if (pin->op == NOOP and pin->vt.typ.p.pad <= 6) {
+                    addToInsnList(KITA + pin->vt.typ.p.pad);
+                } else {
+                    setAddrTo(14);
+                    addToInsnList(KITA+14);
+                }
+                insnList->ilm = ilRVAL;
+                insnList->regsused = insnList->regsused | Bits(0);
+                /* The address of a packed member is its word's, a whole word. */
+                insnList->st = stWORD;
+            }
         } else if (curOP == ALNUM or curOP == INDCALL)
             genEntry(exprToGen);
         else if (has(BitRange(TOREAL, BITNEGOP), curOP)) {

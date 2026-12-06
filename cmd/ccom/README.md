@@ -71,7 +71,11 @@ In a register, `p = e` loads `e` and `ati`s it, and `p++;` is one `utm`, followe
 its value is wanted; in a slot, `p` is an ordinary variable (`regPtrLval`). `p += n` and `&p` are
 error 27. A bare `p` read as a value -- compared, tested, passed -- is `ita r`, or one load from its
 slot (`test/run/171_register_compare.p2c`); it was taken as the address of the record by the general
-path, through M14, three instructions in a register and five in a slot. **A formal may be one too**, `f(register T *p)` (`test/run/170_register_formal.p2c`): it
+path, through M14, three instructions in a register and five in a slot. It is the general path still, with `ita r`
+in place of the M14 round trip: written as a branch of its own in `genFullExpr`'s chain of `else
+if`s, the same code took `gen` 265 more words of arena, the chain being one statement whose trees
+the compiler holds whole, and as a routine of its own it cost 17 words of image, which every unit's
+arena pays. **A formal may be one too**, `f(register T *p)` (`test/run/170_register_formal.p2c`): it
 stays where it was passed, and its name is a register pointer pinned from it right after the entry
 (`pinFormals`), which costs a `wtc` and a `vtm`. `makeFormals` hashes the pointer's record in the
 formal's place, its value the formal until it is pinned, and chains them for `programme` as it does
@@ -79,9 +83,9 @@ the struct-return pointer. The signature does not say `register`, so a prototype
 definition with it agree, as in C. Assignment and `++`/`--` cost the image 127 words and formals 85;
 compiling `work` takes 1,291 words of stack.
 
-**The compiler uses them where they pay**, which won back 83 of those words. `tools/regtry.py` tries
+**The compiler uses them where they pay**, which won back 86 of those words. `tools/regtry.py` tries
 `register` on each formal of a unit (and, with `--locals`, on each local pointer) and keeps it if the
-unit's code shrinks: 12 formals did, `genFullExpr`'s `exprToGen` saving 12. A formal costs a `wtc`
+unit's code shrinks: 18 formals did, `genFullExpr`'s `exprToGen` saving 12. A formal costs a `wtc`
 and a `vtm` on entry and saves a `wtc` on each `->`, so it pays from the second use, less the
 registers it takes from expressions. A local pays rarely, having no value to start with. The rest
 is a global pinned for a whole routine (`tools/pinwrap.py`): `insnList` in `prepStore` and
@@ -144,11 +148,11 @@ reaches it off r1; the others pay a `utc`, in some 400 places.
 |---|--:|--:|
 | `lex` | 1,095 | 3,292 |
 | `out` | 1,151 | 3,159 |
-| `expr` | 1,611 | 4,081 |
-| `gen` | 2,551 | 3,903 |
+| `expr` | 1,605 | 4,081 |
+| `gen` | 2,557 | 3,903 |
 | `parse` | 1,098 | 3,528 |
-| `stmt` | 1,319 | 3,884 |
-| `decl` | 1,147 | 3,343 |
+| `stmt` | 1,318 | 3,884 |
+| `decl` | 1,145 | 3,343 |
 | `work` | 1,817 | 4,439 |
 
 `gen`, the code generator, left `work` once its two routines nested in `programme`, `genFullExpr` and
@@ -376,7 +380,7 @@ of image.
 
 ## Does the compiler fit?
 
-`/usr/bin/ccom` is 21,474 words of 28,672, and its arena takes what is left: 6,144 words, of which
+`/usr/bin/ccom` is 21,471 words of 28,672, and its arena takes what is left: 6,144 words, of which
 compiling `work` needs 4,439, and that is the tightest thing about it. The two big files use the buffers
 stdio keeps for stdin and stdout (`lib/iobufs.c`), since nothing is left for malloc; a first version let
 it fail, and made a system call per character. A program of one's own starts with 6,733 of them free.

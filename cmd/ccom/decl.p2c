@@ -126,7 +126,7 @@ static sigptr parseSignature();
 // to the name and declares a routine, whose parameter list belongs to
 // parseParameters (it gives the parameters records of their own), while in
 // 'int (*f)(char)' it binds to the group and is part of a type.
-static void readDeclaratorCore(declarator *d) {
+static void readDeclaratorCore(register declarator *d) {
 rangeRec r;
 int wasGroup;
     wasGroup  =  false;

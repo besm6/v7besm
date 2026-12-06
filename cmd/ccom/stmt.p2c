@@ -565,7 +565,7 @@ inititem *item;
 // fills follow one another.  An unbraced initializer is a single scalar (','
 // separates declarators, not items).
 //
-static void parseInitializer(irptr var) {
+static void parseInitializer(register irptr var) {
 eptr boundary;
 tptr dest;
 int braced, count, v, scratch, start;

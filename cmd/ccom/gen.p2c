@@ -571,7 +571,7 @@ L22:
 } /* tryFlip */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-static void genBoolAnd(eptr exprToGen, insnltyp *otherIns) {
+static void genBoolAnd(eptr exprToGen, register insnltyp *otherIns) {
 /* A one-constant pair still takes the ordinary chain path.  OROP has already
    negated both lists before calling here, and a constant right operand must
    not discard the left operand's side effects.  The chain also normalizes a
@@ -676,7 +676,7 @@ int allRegs, oldFVal;
 } /* genBoolAnd */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-static void genGetElt(eptr exprToGen) { /* genGetElt */
+static void genGetElt(register eptr exprToGen) { /* genGetElt */
 int idxReg, dimCnt, curDim, eltIdx, perWord, eltShift,
         lowBound, eltSize;
 insnltyp insnCopy;
@@ -1916,45 +1916,32 @@ L10122:         insnList->tail->mode  =  insnMode;
         }
         addToInsnList(allocGlobalObject(exprToGen->id2) + (KVTM+I14));
         addToInsnList(KITA+14);
-    } else if (curOP == ADDROF && exprToGen->expr1->op == NOOP &&
-               (exprToGen->expr1->typ.p.psize ||
-                exprToGen->expr1->typ.p.pad <= 6)) {
-        /* A bare register pointer: the register itself, or the frame slot it
-           lives in, read as the variable it is. */
-        if (exprToGen->expr1->typ.p.psize) {
-            genFullExpr(exprToGen->expr1->expr2->expr1);
-        } else {
-            insnList = malloc(sizeof(insnltyp));
-            { register insnltyp *il = insnList;
-                il->tail = NULL;
-                il->head = NULL;
-                il->regsused = E48;
-                il->ilm = ilRVAL;
-                il->st = stWORD;
-                il->addrmd = 18;
-                il->payload = 0;
-                il->disp = 0;
-                il->width = 0;
-                il->shift = 0;
-            }
-            addToInsnList(KITA + exprToGen->expr1->typ.p.pad);
-        }
-        insnList->typ  =  exprToGen->typ;
     } else if (curOP == ADDROF) {
         /* An lvalue's address as a value: setAddrTo lands the address in the
            tag register and ITA turns it into an integer word, as just above
-           for a routine's entry. */
-        genFullExpr(exprToGen->expr1);
-        if (insnList->ilm == ilCONST &&
-           exprToGen->expr1->typ.p.pk != kindArray)
-            error(201);
-        setAddrTo(14);
-        addToInsnList(KITA+14);
-        { register insnltyp *il = insnList;
-            il->ilm  =  ilRVAL;
-            il->regsused |= E48;
-            /* The address of a packed member is its word's, a whole word. */
-            il->st  =  stWORD;
+           for a routine's entry.  A bare register pointer is read straight
+           from its register, or its slot as the variable it is. */
+        { register expr *pin = exprToGen->expr1;
+            if (pin->op == NOOP && pin->typ.p.psize)
+                genFullExpr(pin->expr2->expr1);
+            else {
+                genFullExpr(pin);
+                if (insnList->ilm == ilCONST && pin->typ.p.pk != kindArray)
+                    error(201);
+                if (pin->op == NOOP && pin->typ.p.pad <= 6) {
+                    addToInsnList(KITA + pin->typ.p.pad);
+                } else {
+                    setAddrTo(14);
+                    addToInsnList(KITA+14);
+                }
+                { register insnltyp *il = insnList;
+                    il->ilm  =  ilRVAL;
+                    il->regsused |= E48;
+                    /* The address of a packed member is its word's, a whole
+                       word. */
+                    il->st  =  stWORD;
+                }
+            }
         }
     } else if (curOP == ALNUM || curOP == INDCALL)
         genEntry(exprToGen);
