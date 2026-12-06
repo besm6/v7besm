@@ -500,6 +500,7 @@ L14567:         ;
             ex->op  =  GETENUM;
             ex->typ  =  intType;
             ex->num1  =  setBits;
+            ex->num2  =  0;
         }
         break;
     }; /* LBRACK */

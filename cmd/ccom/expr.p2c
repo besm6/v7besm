@@ -527,6 +527,7 @@ extern eptr mkIntLit(int val) {
         ex->typ = intType;
         ex->op = GETENUM;
         ex->num1 = val;
+        ex->num2 = 0;
     }
     return n;
 } /* mkIntLit */

@@ -263,9 +263,13 @@ in each: `/usr/bin/ccom` would not have the room for a writer and a reader in on
 them as two programs.
 
 **Records.** A header word, the kind from bit 42 up and the count of the words that follow in the low
-15 bits, and those words. The host's words are its own 64-bit integers, eight bytes, the high first,
-for now: the native passes will write 48-bit words, and the host must then write the same bytes for
-the two to be compared. `SETUP` carries `-c`, the one option the code generator reads; pass 2 takes
+15 bits, and those words. Words are the machine's, six bytes, the high first, as the native passes
+will write them, so that the host's IR and theirs can be compared byte for byte: an integer is 41
+bits of two's complement, and a name, a set or a constant is its word as it stands. A type word is
+laid out as the native `pckrep` (the record's number in the low 15 bits, then `bits`, `psize`, `pad`
+and `pk`), the host's own being in another order; the packed words of a signature and a field are the
+same in both. A literal the parser makes carries a zero in its second word on both, which the code
+generator copies. `SETUP` carries `-c`, the one option the code generator reads; pass 2 takes
 none of its own.
 `LINE` gives the source line of what follows, for the code generator's errors, which pass 2 reports
 with that line and without the text. `END` ends the file with the size of the module's data and the

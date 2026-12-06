@@ -1812,6 +1812,7 @@ ExprPtr mkIntLit(int64_t val)
     n->vt.typ = IntegerType;
     n->op = GETENUM;
     n->num1 = val;
+    n->num2 = 0;
     return n;
 } /* mkIntLit */
 
@@ -8025,6 +8026,7 @@ L14567:             ;
             setExpr->op = GETENUM;
             setExpr->vt.typ = IntegerType;
             setExpr->lit = setBits;
+            setExpr->num2 = 0;
         } break;
         default:
             break;
@@ -8392,16 +8394,29 @@ static int64_t irStrings, irExterns;
 static std::map<ExprPtr, int64_t> irSeen;  // a record's nodes, for sharing
 static int64_t irNodes;
 
-// A word as the host has it, eight bytes, the high first.
+// A word of the machine, six bytes, the high first.
 static void irPut(int64_t w)
 {
-    for (int i = 56; i >= 0; i -= 8)
+    for (int i = 40; i >= 0; i -= 8)
         putc(int((w >> i) & 0377), irFile);
 }
 
+// An integer, as the machine has it: 41 bits, two's complement.
 static void irW(int64_t w)
 {
-    irBuf.back().push_back(w);
+    if (w >= (int64_t(1) << 40) or w < -(int64_t(1) << 40)) {
+        fprintf(stderr, "%s: IR: %ld is no integer of the machine "
+                "(record of kind %ld, word %zu)\n", progname, (long)w,
+                (long)irBuf.back()[0], irBuf.back().size());
+        exit(1);
+    }
+    irBuf.back().push_back(w & INT41_MASK);
+}
+
+// A word's bits as they are: a name, a set, a constant.
+static void irWP(int64_t w)
+{
+    irBuf.back().push_back(w & MASK48);
 }
 
 static void irOpen(int64_t kind)
@@ -8428,7 +8443,7 @@ static void irClose()
         fprintf(stderr, "%s: IR record of %zu words\n", progname, n);
         exit(1);
     }
-    irPut(r[0] << 42 | int64_t(n));
+    irPut(r[0] << 42 | int64_t(n));       // the rest are machine words already
     for (size_t i = 1; i <= n; ++i)
         irPut(r[i]);
 }
@@ -8488,14 +8503,13 @@ static int64_t irRepKind(TPtr t)
 
 static int64_t irDefType(TypesPtr r, int64_t kind);
 
-// A type word with the record's number in place of its arena index.
+// A type word, laid out as the native compiler's pckrep: the record's number
+// in the low 15 bits, then bits:6, psize:15, pad:8 and pk:3.
 static int64_t irType(TPtr t)
 {
-    if (t.p.rep == 0)
-        return t.word;
-    TPtr e = t;
-    e.p.rep = uint64_t(irDefType(t.rep(), irRepKind(t)));
-    return e.word;
+    int64_t num = t.p.rep ? irDefType(t.rep(), irRepKind(t)) : 0;
+    return num | int64_t(t.p.bits) << 15 | int64_t(t.p.psize) << 21 |
+           int64_t(t.p.pad) << 36 | int64_t(t.p.pk) << 44;
 }
 
 static void irSig(SigPtr s)
@@ -8505,8 +8519,8 @@ static void irSig(SigPtr s)
         ++n;
     irW(n);
     for (; s; s = s->next) {
-        irW(s->s1.s1word);
-        irW(irType(s->ptyp));
+        irWP(s->s1.s1word & 0777777777);   // pclass:3, poffset:24
+        irWP(irType(s->ptyp));
     }
 }
 
@@ -8521,27 +8535,27 @@ static int64_t irDefType(TypesPtr r, int64_t kind)
     irW(kind);
     switch (kind) {
     case kindArray:
-        irW(irType(r->base));
+        irWP(irType(r->base));
         irW(r->perword);
         irW(r->asize);
         break;
     case kindScalar:
         irW(irId(r->enums));
-        irW(r->numen);
+        irWP(r->numen);                 // 2^40 values for an unsigned type
         irW(r->start);
         break;
     case kindPtr:
-        irW(irType(r->sbase));
+        irWP(irType(r->sbase));
         break;
     case kindStruct:
-        irW(irType(r->variants));
+        irWP(irType(r->variants));
         irW(r->flag);
         irW(r->lsbord);
         break;
     case kindRoutine:
-        irW(irType(r->rresult));
+        irWP(irType(r->rresult));
         irSig(r->rparams);
-        irW(r->rflags);
+        irWP(r->rflags);
         break;
     default:
         fprintf(stderr, "%s: IR: a record of type kind %ld\n", progname,
@@ -8564,26 +8578,24 @@ static int64_t irId(IdentRecPtr id)
     irOpen(IR_ID);
     irW(num);
     irW(id->pck.cl);
-    irW(id->id);
+    irWP(id->id);
     irW(id->pck.offset);
-    irW(irType(id->typ));
+    irWP(irType(id->typ));
     switch (id->pck.cl) {
     case VARID:
     case STATICID:
         irW(id->value());
         break;
     case FIELDID:
-        irW(irType(id->uptype()));
-        irW(id->fpk.fpkword);
+        irWP(irType(id->uptype()));
+        irWP(id->fpk.fpkword & 017777);    // pckfield:1, shift:6, width:6
         break;
     case ENUMID:
-        irW(id->value());
+        irWP(id->value());              // in the machine's form already
         irW(irId(id->list()));
         break;
     case ROUTINEID:
-        irW(id->flags());
-        irW(id->low_);
-        irW(id->high_);
+        irWP(id->flags());
         irSig(id->sig());
         break;
     default:                        // TYPEID, REGID: nothing more
@@ -8638,13 +8650,13 @@ static void irTree(ExprPtr e)
     }
     irW(int64_t(IR_NODE) << 16 | int64_t(has2) << 9 | int64_t(has1) << 8 |
         e->op);
-    irW(irType(e->vt.typ));
+    irWP(irType(e->vt.typ));
     switch (e->op) {
     case GETVAR:
         irW(irId(e->id1));
         break;
     case GETENUM:
-        irW(e->num1);
+        irWP(e->num1);
         irW(e->num2);
         break;
     case PROCADDR:
@@ -8939,7 +8951,7 @@ void cgEndFor(CgFrame &f, ExprPtr step)
 void cgJumpOut(int64_t ident)
 {
     if (irPass == 1) {
-        irRecWord(IR_JUMPOUT, ident);
+        irOpen(IR_JUMPOUT); irWP(ident); irClose();
         return;
     }
     StrLabel * curLab = strLabList;
@@ -9063,7 +9075,7 @@ void cgDefault()
 void cgCase(Word value)
 {
     if (irPass == 1) {
-        irRecWord(IR_CASE, value.ii);
+        irOpen(IR_CASE); irWP(value.ii); irClose();
         return;
     }
     CaseChainPtr cl, cur, prev = NULL;
@@ -9089,7 +9101,7 @@ void cgCase(Word value)
 void cgEndSwitch(TPtr labelType, bool ok)
 {
     if (irPass == 1) {
-        irOpen(IR_ENDSWITCH); irW(irType(labelType)); irW(ok); irClose();
+        irOpen(IR_ENDSWITCH); irWP(irType(labelType)); irW(ok); irClose();
         return;
     }
     const int64_t caseTabMin = 9; // clause count from which a switch indexes
@@ -9526,7 +9538,7 @@ void cgInit(IdentRecPtr var, int64_t off, int64_t size, InitItem *items)
             ++ni;
         irW(ni);
         for (InitItem * it = items; it; it = it->next) {
-            irW(it->value);
+            irWP(it->value);
             irW(it->count);
             irW(it->where);
         }
@@ -9620,7 +9632,7 @@ int64_t cgString()
         irOpen(IR_STRING);
         irW(strWords);
         for (int64_t i = 0; i < strWords; ++i)
-            irW(strBuf[i]);
+            irWP(strBuf[i]);
         irW(++irStrings);
         irClose();
         return irStrings;
@@ -9679,7 +9691,7 @@ static std::vector<IdentRecPtr> irExports;
 static int64_t irGetWord(bool & eof)
 {
     int64_t w = 0;
-    for (int i = 0; i < 8; ++i) {
+    for (int i = 0; i < 6; ++i) {
         int c = getc(irFile);
         if (c == EOF) {
             eof = true;
@@ -9690,13 +9702,19 @@ static int64_t irGetWord(bool & eof)
     return w;
 }
 
-static int64_t irR()
+static int64_t irRP()
 {
     if (irPos >= irRec2.size()) {
         fprintf(stderr, "%s: IR: a record ends early\n", progname);
         exit(1);
     }
     return irRec2[irPos++];
+}
+
+static int64_t irR()
+{
+    int64_t w = irRP() & INT41_MASK;
+    return w & int64_t(1) << 40 ? w - (int64_t(1) << 41) : w;
 }
 
 static void * irAlloc(int64_t words)
@@ -9733,10 +9751,13 @@ static IdentRecPtr irIdIn(int64_t num)
 
 static TPtr irTypeIn(int64_t w)
 {
-    TPtr t;
-    t.word = w;
-    if (t.p.rep)
-        t.setRep(reinterpret_cast<TypesPtr>(irObjOf(int64_t(t.p.rep))));
+    TPtr t{};
+    t.p.bits = uint64_t(w >> 15 & 077);
+    t.p.psize = uint64_t(w >> 21 & 077777);
+    t.p.pad = uint64_t(w >> 36 & 0377);
+    t.p.pk = uint64_t(w >> 44 & 7);
+    if (w & 077777)
+        t.setRep(reinterpret_cast<TypesPtr>(irObjOf(w & 077777)));
     return t;
 }
 
@@ -9747,8 +9768,11 @@ static SigPtr irSigIn()
     while (n--) {
         SigPtr s = reinterpret_cast<SigPtr>(
             irAlloc((sizeof(SigRec) + 7) / 8));
-        s->s1.s1word = irR();
-        s->ptyp = irTypeIn(irR());
+        s->s1.s1word = 0;
+        int64_t sw = irRP();
+        s->s1.pclass = uint64_t(sw & 7);
+        s->s1.poffset = (sw >> 3 & 077777777) - (sw >> 26 & 1 ? 0100000000 : 0);
+        s->ptyp = irTypeIn(irRP());
         s->next = NULL;
         if (last)
             last->next = s;
@@ -9773,13 +9797,13 @@ static void irDefTypeIn()
     TypesPtr r = reinterpret_cast<TypesPtr>(irObjOf(num));
     switch (kind) {
     case kindArray:
-        r->base = irTypeIn(irR());
+        r->base = irTypeIn(irRP());
         r->perword = irR();
         r->asize = irR();
         break;
     case kindScalar: {
         r->enums = irIdIn(irR());
-        r->numen = irR();
+        r->numen = irRP();
         int64_t start = irR();
         // A dense name table's offset is the code generator's, once it lays
         // one out; -1 says there is none.
@@ -9787,17 +9811,17 @@ static void irDefTypeIn()
             r->start = start;
     } break;
     case kindPtr:
-        r->sbase = irTypeIn(irR());
+        r->sbase = irTypeIn(irRP());
         break;
     case kindStruct:
-        r->variants = irTypeIn(irR());
+        r->variants = irTypeIn(irRP());
         r->flag = irR();
         r->lsbord = irR();
         break;
     case kindRoutine:
-        r->rresult = irTypeIn(irR());
+        r->rresult = irTypeIn(irRP());
         r->rparams = irSigIn();
-        r->rflags = irR();
+        r->rflags = irRP();
         break;
     }
 }
@@ -9808,9 +9832,9 @@ static void irDefIdIn()
     bool fresh = irDefined.insert(num).second;
     IdentRecPtr id = irIdIn(num);
     id->pck.cl = irR();
-    id->id = irR();
+    id->id = irRP();
     id->pck.offset = irR();
-    id->typ = irTypeIn(irR());
+    id->typ = irTypeIn(irRP());
     switch (id->pck.cl) {
     case VARID:
     case STATICID: {
@@ -9821,19 +9845,17 @@ static void irDefIdIn()
         id->value() = v;
     } break;
     case FIELDID:
-        id->uptype() = irTypeIn(irR());
-        id->fpk.fpkword = irR();
+        id->uptype() = irTypeIn(irRP());
+        id->fpk.fpkword = irRP();
         break;
     case ENUMID:
-        id->value() = irR();
+        id->value() = irRP();
         id->list() = irIdIn(irR());
         break;
     case ROUTINEID: {
-        int64_t fl = irR();
+        int64_t fl = irRP();
         id->flags() = fresh ? fl : (fl & ~irCgFlags()) |
                                    (id->flags() & irCgFlags());
-        id->low_ = irR();
-        id->high_ = irR();
         id->setSig(irSigIn());
     } break;
     default:
@@ -9873,7 +9895,7 @@ static ExprPtr irTreeIn()
     irNodes2.push_back(e);
     e->op = Operator(w & 0377);
     bool has1 = (w >> 8) & 1, has2 = (w >> 9) & 1;
-    e->vt.typ = irTypeIn(irR());
+    e->vt.typ = irTypeIn(irRP());
     e->expr1 = NULL;
     e->expr2 = NULL;
     switch (e->op) {
@@ -9881,7 +9903,7 @@ static ExprPtr irTreeIn()
         e->id1 = irIdIn(irR());
         break;
     case GETENUM:
-        e->num1 = irR();
+        e->num1 = irRP();
         e->num2 = irR();
         // A string wider than a word: its place in this pass's pool.
         if (e->vt.typ.p.pk == kindArray and typeSize(e->vt.typ) > 1)
@@ -9957,7 +9979,7 @@ static void irReadAll()
         case IR_STRING: {
             strWords = irR();
             for (int64_t i = 0; i < strWords; ++i)
-                strBuf[i] = irR();
+                strBuf[i] = irRP();
             int64_t k = irR();
             irStrOff[k] = cgString();
         } break;
@@ -10000,7 +10022,7 @@ static void irReadAll()
             InitItem ** tail = &items;
             while (ni--) {
                 InitItem * it = new InitItem;
-                it->value = irR();
+                it->value = irRP();
                 it->count = irR();
                 it->where = irR();
                 it->next = NULL;
@@ -10042,7 +10064,7 @@ static void irReadAll()
             delete frames.back();
             frames.pop_back();
             break;
-        case IR_JUMPOUT: cgJumpOut(irR()); break;
+        case IR_JUMPOUT: cgJumpOut(irRP()); break;
         case IR_LABEL: {
             int64_t idx = irR();
             cgLabel(idx, irR());
@@ -10055,11 +10077,11 @@ static void irReadAll()
         case IR_DEFAULT: cgDefault(); break;
         case IR_CASE: {
             Word v;
-            v.ii = irR();
+            v.ii = irRP();
             cgCase(v);
         } break;
         case IR_ENDSWITCH: {
-            TPtr t = irTypeIn(irR());
+            TPtr t = irTypeIn(irRP());
             cgEndSwitch(t, irR());
         } break;
         case IR_BLOCK: cgBlock(*frames.back()); break;

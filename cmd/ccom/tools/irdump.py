@@ -4,9 +4,9 @@
     irdump.py file.ir
 
 A record is a header word -- the kind in the bits from 42 up, the count of
-the words that follow in the low 15 -- and then those words.  The host writes
-its own 64-bit words, eight bytes, the high first.  Words print in octal, a
-name word (eight six-bit characters) also as text.
+the words that follow in the low 15 -- and then those words, each six bytes, the
+high first.  Words print in octal, an integer (41 bits, two's complement)
+with its sign, and an identifier's name as text.
 """
 import sys
 
@@ -29,12 +29,16 @@ def name(w):
 
 
 def signed(w):
-    return w - (1 << 64) if w >> 63 else w
+    """A word read as an integer of the machine; a word with bits above 41
+    (a name, a set, a type) is shown as it is."""
+    if w >> 41:
+        return w
+    return w - (1 << 41) if w >> 40 else w
 
 
 def main():
     data = open(sys.argv[1], "rb").read()
-    words = [int.from_bytes(data[i:i + 8], "big") for i in range(0, len(data), 8)]
+    words = [int.from_bytes(data[i:i + 6], "big") for i in range(0, len(data), 6)]
     i = 0
     indent = 0
     while i < len(words):
