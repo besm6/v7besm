@@ -43,8 +43,6 @@ extern int auxRegs;
 extern int frameRegTemplate;
 extern int initPos;
 extern void formReturn();
-extern int initRegs;
-extern irptr initVar;
 extern int initWords;
 extern int numLabTop;
 extern numLabel numLabs[20];

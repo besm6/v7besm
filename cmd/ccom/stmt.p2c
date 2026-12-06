@@ -320,27 +320,46 @@ static void ifWhileStatement(cgframe *f, int isLoop) {
 } /* ifWhileStatement */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* The displacement an instruction would address the lvalue e at: the
+   variable's offset in the module's data (0 for an external, which is reached
+   by name), its members' and its elements' at constant indexes.  False when
+   no single instruction reaches it: a packed member or element is a slice of
+   a word, and an index that is not a constant needs code. */
+static int initDisp(register eptr e, int *disp) {
+tptr at;
+    switch (e->op) {
+    case GETVAR:
+        *disp  =  e->id1->value >= 074000 ? 0 : e->id1->value;
+        return true;
+    case GETFIELD:
+        if (! initDisp(e->expr1, disp))
+            return false;
+        *disp += e->id2->pck.p.offset;
+        return e->id2->fpk.p.pckfield == 0;
+    case GETELT:
+        if (! initDisp(e->expr1, disp) || e->expr2->op != GETENUM)
+            return false;
+        at  =  e->expr1->typ;
+        if (e->expr2->num1 < 0 || at.rep->asize <= e->expr2->num1)
+            error(29); /* errIndexOutOfBounds */
+        if (at.p.pad)
+            return false;
+        *disp += e->expr2->num1 * typeSize(at.rep->base);
+        return true;
+    }
+    return false;
+} /* initDisp */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 // Open a new destination segment: 'var' bare (offset 0) or, when 'designator',
 // 'var[index]...' (SY at '['; parsePostfix builds the GETELT chain, leaving SY
-// at '=').  formOperator(SETREG12) forms the destination's address as a single
-// instruction with no module/FCST side effect.  Only its address field is
-// kept, so which register it would have loaded does not matter here.
+// at '=').
 static void beginInitSeg(irptr var, int designator) {
     curExpr  =  mkExpr(GETVAR, var->typ, (eptr)var, NULL);
     if (designator)
         parsePostfix();
-    objHalfIdx  =  2;
-    formOperator(SETREG12);
-    if ((objHalfIdx >> 1) != 1)
+    if (! initDisp(curExpr, &initPos))
         error(errVarTooComplex);
-    /* Only the address field of that instruction was wanted.  Put the buffer
-       back the way this routine found it, so the instruction itself is
-       overwritten by whatever comes next rather than flushed into the code:
-       at file scope the next initializer overwrites it, but a static inside a
-       routine has real code following it.  prevOpcode goes with it, since the
-       peepholes must not match against an instruction that is being dropped. */
-    objHalfIdx  =  2;
-    prevOpcode  =  0;
 } /* beginInitSeg */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -379,7 +398,7 @@ inititem *item;
 // fills follow one another.  An unbraced initializer is a single scalar (','
 // separates declarators, not items).
 //
-static void parseInitializer(register irptr var) {
+extern void parseInitializer(register irptr var) {
 eptr boundary;
 tptr dest;
 int braced, count, v, scratch, start;
@@ -571,10 +590,6 @@ int jb8888[8];
     cgStmt(&f);
     bailOut  =  false;
     startLine  =  lineCnt;
-    if (freeRegs == initRegs) {
-        parseInitializer(initVar);
-        return;
-    }
     /* A switch label binds to the switch being parsed, wherever it is written:
        the label list belongs to programme, not to caseStatement, so a label in
        a nested block, in an arm of an if, or in a loop body -- which is how

@@ -2273,14 +2273,6 @@ int ownTarget;
         formOperator(LOAD);
         curInsnTemplate  =  KXTA;
         break;
-    case SETREG12:
-        /* A bit slice has no address of its own to put in a register. */
-        if (insnList->st != stWORD)
-            error(errVarTooComplex);
-        initPos  =  insnList->disp;
-        setAddrTo(12);
-        genOneOp();
-        break;
     case LOAD:
         prepLoad();
         genOneOp();

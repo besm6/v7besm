@@ -1251,8 +1251,6 @@ int64_t InsnTemp[48];
 int64_t asmRtnStart, asmRtnEnd;
 // Which symbol-table entries were named before they were filled in.
 int64_t lateSyms[18];
-// Displacement of SETREG12's destination, for placing initializers.
-int64_t lastSetregDisp = 0;
 // Words laid in the pool, and in the module's data, -1 while that has none.
 int64_t poolCnt, dataPos = -1;
 
@@ -5972,7 +5970,8 @@ void formOperator(OpGen op)
         (void) genFullExpr(curExpr);
     switch (op) {
     case gen0:
-        break; /* placeholder OpGen slot, never passed */
+    case SETREG12:
+        break; /* placeholder OpGen slots, never passed */
     case DOIT:
         genOneOp();
         break;
@@ -6045,14 +6044,6 @@ void formOperator(OpGen op)
         curInsnTemplate = curVal.ii;
         (void) formOperator(LOAD);
         curInsnTemplate = InsnTemp[XTA];
-    } break;
-    case SETREG12: {
-        /* A bit slice has no address of its own to put in a register. */
-        if (insnList->st != stWORD)
-            error(errVarTooComplex);
-        lastSetregDisp = insnList->disp;
-        (void) setAddrTo(12);
-        genOneOp();
     } break;
     case LOAD: {
         prepLoad();
@@ -9038,29 +9029,47 @@ struct InitItem : public BESM6Obj {
 InitItem * initList;
 int64_t initPos;                // where the next item goes
 
+/* The displacement an instruction would address the lvalue e at: the
+   variable's offset in the module's data (0 for an external, which is reached
+   by name), its members' and its elements' at constant indexes.  False when
+   no single instruction reaches it: a packed member or element is a slice of
+   a word, and an index that is not a constant needs code. */
+static bool initDisp(ExprPtr e, int64_t &disp)
+{
+    TPtr at;
+    switch (e->op) {
+    case GETVAR:
+        disp = e->id1->value() >= 074000 ? 0 : e->id1->value();
+        return true;
+    case GETFIELD:
+        if (not initDisp(e->expr1, disp))
+            return false;
+        disp = disp + e->id2->pck.offset;
+        return not e->id2->fpk.pckfield;
+    case GETELT:
+        if (not initDisp(e->expr1, disp) or e->expr2->op != GETENUM)
+            return false;
+        at = e->expr1->vt.typ;
+        if (e->expr2->num1 < 0 or at.rep()->asize <= e->expr2->num1)
+            error(29); /* errIndexOutOfBounds */
+        if (at.p.pad)
+            return false;
+        disp = disp + e->expr2->num1 * typeSize(at.rep()->base);
+        return true;
+    default:
+        return false;
+    }
+} /* initDisp */
+
 // Start a new destination segment: 'var' bare (offset 0), or -- when
 // 'designator' -- 'var[index]...' (SY is at '['; parsePostfix builds the GETELT
-// chain and leaves SY at '=').  formOperator(SETREG12) forms the destination's
-// address as a single instruction with no module/FCST side effect.  Only its
-// address field is kept, so which register it would have loaded does not matter
-// here.
+// chain and leaves SY at '=').
 void beginInitSeg(IdentRecPtr var, bool designator) {
     curExpr = mkExpr(GETVAR, var->typ, (ExprPtr)var, NULL);
     if (designator)
         parsePostfix();
-    objHalfIdx = 2;
-    (void) formOperator(SETREG12);
-    if ((objHalfIdx >> 1) != 1)
+    if (not initDisp(curExpr, initPos))
         error(errVarTooComplex);
-    initPos = lastSetregDisp;
-    /* Only the address field of that instruction was wanted.  Put the buffer
-       back the way this routine found it, so the instruction itself is
-       overwritten by whatever comes next rather than flushed into the code:
-       at file scope the next initializer overwrites it, but a static inside a
-       routine has real code following it.  prevOpcode goes with it, since the
-       peepholes must not match against an instruction that is being dropped. */
-    objHalfIdx = 2;
-    prevOpcode = 0;
 }
 
 void addInitItem(int64_t value, int64_t count)

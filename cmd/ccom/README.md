@@ -177,12 +177,12 @@ reaches it off r1; the others pay a `utc`, in some 400 places.
 | `lex` | 1,072 | 3,270 |
 | `out` | 1,151 | 3,174 |
 | `expr` | 1,589 | 4,092 |
-| `gen` | 2,688 | 3,962 |
+| `gen` | 2,678 | 3,952 |
 | `parse` | 1,080 | 3,528 |
-| `stmt` | 1,066 | 3,938 |
+| `stmt` | 1,109 | 3,902 |
 | `cgstmt` | 500 | 2,556 |
 | `decl` | 1,122 | 3,343 |
-| `work` | 1,778 | 4,398 |
+| `work` | 1,776 | 4,399 |
 
 `gen`, the code generator, left `work` once its two routines nested in `programme`, `genFullExpr` and
 `formOperator`, could stand at file scope. They took the three of `programme`'s locals only they used;
@@ -226,7 +226,12 @@ of image. The switch followed (62 more): the parser checks the labels against a 
 `cgEndSwitch` to build the decoder from. Names are still eight characters: `cgSwitchBreak` was
 `cgSwitch`. Then `return`, the register declarations of a block (`cgPin` pins a pointer and returns
 the entry its name stands for; the block's frame keeps what the block puts back), `besm`, and the
-frame words a statement's calls take (55 more).
+frame words a statement's calls take (55 more). An initializer's place in the module's data is now worked out from its
+tree (`initDisp`: the variable, its members, its elements at constant indexes) instead of by forming
+an instruction for it and keeping the address field, and `work` calls `parseInitializer` itself
+rather than through `statement()` with a flag in `freeRegs`. The instruction thrown away had taken a
+symbol-table slot when its address was large, so the units with initializers (`gen`, `parse`) now
+number their local symbols differently, and that is the only difference in the text (28 more).
 
 ## The support library
 
@@ -427,8 +432,8 @@ of image.
 
 ## Does the compiler fit?
 
-`/usr/bin/ccom` is 21,737 words of 28,672, and its arena takes what is left: 5,888 words, of which
-compiling `work` needs 4,398, and that is the tightest thing about it. The two big files use the buffers
+`/usr/bin/ccom` is 21,765 words of 28,672, and its arena takes what is left: 5,824 words, of which
+compiling `work` needs 4,399, and that is the tightest thing about it. The two big files use the buffers
 stdio keeps for stdin and stdout (`lib/iobufs.c`), since nothing is left for malloc; a first version let
 it fail, and made a system call per character. A program of one's own starts with 6,733 of them free.
 Before the port I had estimated 28,297 in all, arena included.

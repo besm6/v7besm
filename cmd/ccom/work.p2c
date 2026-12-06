@@ -105,9 +105,7 @@ int isPredefined, declFlag, retSeen, inTypeDef, hadParens, externDecl,
 static int bodyStatSys;
 static int errName;
 static tptr specType, standIn, typedRetType;
-int initRegs;
-irptr initVar;
-// Words placed by the initializer statement() has just been run for, which
+// Words placed by the initializer parseInitializer has just read, which
 // is what sizes an array whose declarator left its extent out.
 int initWords;
 /* Non-zero while a switch body is being parsed, so a label knows it has one
@@ -144,7 +142,6 @@ extern void programme(int *argRetSizePtr, irptr argProcName, int argBodyBlock);
    by this.  The declarator operator stack starts empty: a cast's type name
    takes declOpCount as its base (readTypeName). */
 static void freshState() {
-    initRegs  =  halfWord | (E48 >> 22);
     declOpCount  =  0;
     inTypeDef  =  false;
     retSeen  =  false;
@@ -1189,9 +1186,7 @@ routState saved;
                 if (SY == BECOMES) {
                     if ((curProcNesting != 1) && ! staticDecl)
                         error(errVarTooComplex); /* load-time init: globals only */
-                    initVar  =  curIdRec;
-                    freeRegs  =  initRegs;
-                    statement();
+                    parseInitializer(curIdRec);
                     if (curDeclarator.typ.p.pk == kindArray &&
                         curDeclarator.typ.rep->asize == 0) {
                         /* The initializer places whole words, so a packed
