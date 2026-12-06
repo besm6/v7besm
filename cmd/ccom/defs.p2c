@@ -393,15 +393,14 @@ typedef struct {
     int offset;
 } casechain;
 //
-/* The switch being parsed: its labels in value order, the type they all have
-   to share, whether a default has been seen and the offset it enters at, and
-   whether every arm so far left the arithmetic mode alone.  One assignment
-   saves the lot, which is what lets a switch nested in an arm of another keep
-   its own. */
+/* The switch being parsed, as the parser checks it: its labels in value
+   order, the type they all have to share, and whether a default has been
+   seen.  One assignment saves the lot, which is what lets a switch nested in
+   an arm of another keep its own.  The code's side is cgstmt's. */
 typedef struct {
     casechain *allClauses;
     tptr firstType;
-    int otherSeen, otherOffset, goodMode;
+    int otherSeen;
 } swstate;
 //
 /* A goto label, as the parser checks it; its code offset is cgstmt's. */

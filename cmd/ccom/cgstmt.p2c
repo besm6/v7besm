@@ -165,17 +165,6 @@ extern void cgEndFor(register cgframe *f, eptr step) {
 } /* cgEndFor */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-/* The switch's own break. */
-extern void cgSwitchBreak() {
-    setStrLab(t'break');
-} /* cgSwitchBreak */
-//
-//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-extern void cgEndSwitchBreak() {
-    brContTarget();
-} /* cgEndSwitchBreak */
-//
-//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 /* break or continue, by its name: the innermost statement that has one. */
 extern void cgJumpOut(int ident) {
 strLabel *curLab;
@@ -224,3 +213,191 @@ extern void cgGoto(int idx, int isNew) {
     else
         formJump(&labOff[idx]);
 } /* cgGoto */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* The switch being compiled: its labels in value order with their offsets,
+   the default's, whether every arm left the arithmetic mode alone, and the
+   chains to its decoder and its end.  It lives at the top of the heap, from
+   cgSwitch to cgEndSwitch, with the switch around it chained. */
+typedef struct {
+    casechain *clauses;
+    int otherSeen, otherOffset, goodMode;
+    int decoder, endOfStmt, top;
+    cgswitch *outer;
+} cgswitch;
+static cgswitch *curCgSw;
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* subject: NULL when it was in error.  A switch has a break of its own, and no
+   continue. */
+extern void cgSwitch(eptr subject) {
+int top;
+    setStrLab(t'break');
+    top  =  heaptop();
+    { register cgswitch *sw = (cgswitch *)talloc(sizeof(cgswitch) / 6);
+        sw->top  =  top;
+        sw->outer  =  curCgSw;
+        curCgSw  =  sw;
+        sw->otherSeen  =  false;
+        if (subject) {
+            curExpr  =  subject;
+            formOperator(LOAD);
+        }
+        disableNorm();
+        sw->decoder  =  0;
+        sw->endOfStmt  =  0;
+        sw->clauses  =  NULL;
+        formJump(&sw->decoder);
+        sw->goodMode  =  true;
+    }
+} /* cgSwitch */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* Where a label of the innermost switch enters. */
+static void cgArm() {
+    curCgSw->goodMode  =  curCgSw->goodMode && (arithMode == 1);
+    padToLeft();
+    arithMode  =  1;
+} /* cgArm */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+extern void cgDefault() {
+    cgArm();
+    curCgSw->otherSeen  =  true;
+    curCgSw->otherOffset  =  moduleOffset;
+} /* cgDefault */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* A case label: its clause goes in value order, ahead of an equal one. */
+extern void cgCase(int value) {
+casechain *clause, *cur, *prev;
+    cgArm();
+    clause = (casechain *)talloc(sizeof(casechain) / 6);
+    clause->value.i  =  value;
+    clause->offset  =  moduleOffset;
+    cur  =  curCgSw->clauses;
+    while (cur && value > cur->value.i) {
+        prev  =  cur;
+        cur  =  cur->next;
+    }
+    clause->next  =  cur;
+    if (cur == curCgSw->clauses)
+        curCgSw->clauses  =  clause;
+    else
+        prev->next  =  clause;
+} /* cgCase */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* The decoder, unless ok says the labels did not match the subject.
+   labelType is the labels' type, whose range bounds the chain of compares. */
+extern void cgEndSwitch(tptr labelType, int ok) {
+const int caseTabMin = 9;        // clause count from which a switch indexes
+int itemsEnded;
+int itemSpan;
+int nClauses;
+word expected;
+int decoder;
+word minValue, maxValue;
+casechain *curClause;
+    { register cgswitch *sw = curCgSw;
+    sw->goodMode  =  sw->goodMode && (arithMode == 1);
+    if (! ok)
+        goto L16220;
+    formJump(&sw->endOfStmt);
+    padToLeft();
+    if (sw->clauses) {
+        expected  =  sw->clauses->value;
+        minValue  =  expected;
+        curClause  =  sw->clauses;
+        nClauses  =  0;
+        while (curClause) {
+            if (expected != curClause->value)
+                goto L16140;        /* a gap in the labels: compare them */
+            maxValue  =  expected;
+            ++expected.i;
+            ++nClauses;
+            curClause  =  curClause->next;
+        } /* while 16142 */
+        /* An indexed jump carries a ten-instruction prologue whatever the
+           label count is, so it earns that back from caseTabMin clauses up.
+           Below it, comparing the labels one by one is shorter and needs no
+           range check. */
+        if (nClauses < caseTabMin)
+            goto L16140;
+        if (! sw->otherSeen) {
+            sw->otherOffset  =  moduleOffset;
+            formJump(&sw->endOfStmt);
+        }
+        fixup(0, sw->decoder);
+        curVal  =  minValue;
+        fixup(-(KU1A+sw->otherOffset), maxValue.i);
+        /* The dispatch shifts the value right by one to index the table,
+           which is a logical shift, so the base it is measured from is the
+           label word halved the same way -- unsigned, whatever its sign. */
+        curVal.i  =  minValue.i / 2U;
+        form3Insn(ASN64+1, KATI+14, KYTA);
+        curVal.i  =  moduleOffset + 1 - curVal.i;
+        if (curVal.i < 040000) {
+            curVal.i -= 040000;
+            curVal.i  =  allocSymtab(041000000U | (curVal.i & 077777U));
+        }
+        form1Insn(KUJ+I14 + curVal.i);
+        padToLeft();
+        if (minValue.i & 1) {
+            form1Insn(KUTC);
+            decoder = KUJ;
+        } else
+            decoder = KUZA;
+        while (sw->clauses) {
+            form1Insn(decoder + sw->clauses->offset);
+            sw->clauses  =  sw->clauses->next;
+            decoder = KUZA ^ KUJ ^ decoder;
+        }
+        goto L16211;
+L16140:
+        itemSpan  =  34000;
+        fixup(0, sw->decoder);
+        if (labelType.p.pk == kindScalar)
+            itemSpan  =  labelType.rep->numen;
+        itemsEnded  =  itemSpan < 32000;
+        if (itemsEnded)
+            form1Insn(KATI+14);
+        /* Both chains walk the labels by the difference from the one before,
+           so each step needs a single instruction to reach the next label:
+           an index register counts down through KUTM, and the accumulator
+           holds the subject XOR-ed with the label reached so far, AEX being
+           its own inverse. */
+        minValue.i  =  0;
+        while (sw->clauses) {
+            if (itemsEnded) {
+                curVal.i  =  minValue.i - sw->clauses->value.i;
+                /* KVZM reads the index register, so a step of zero -- a
+                   first label of zero -- needs no instruction of its own.
+                   The accumulator chain below keeps its KAEX even then: it
+                   is what leaves omega logical, which an arithmetic subject
+                   expression may not have done. */
+                if (curVal.i)
+                    form1Insn(getValueOrAllocSymtab(curVal.i) +
+                              (KUTM+I14));
+                form1Insn(KVZM+I14 + sw->clauses->offset);
+            } else {
+                curVal.i  =  minValue.i ^ sw->clauses->value.i;
+                form2Insn(KAEX + getFCSToffset(),
+                          KUZA + sw->clauses->offset);
+            }
+            minValue  =  sw->clauses->value;
+            sw->clauses  =  sw->clauses->next;
+        }
+        if (sw->otherSeen)
+            form1Insn(KUJ + sw->otherOffset);
+L16211:
+        fixup(0, sw->endOfStmt);
+        if (! sw->goodMode)
+           disableNorm();
+    }
+L16220:
+    curCgSw  =  sw->outer;
+    settop(sw->top);
+    }
+    brContTarget();
+} /* cgEndSwitch */

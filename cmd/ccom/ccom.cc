@@ -924,12 +924,12 @@ typedef CaseChain * CaseChainPtr;
    whether every arm so far left the arithmetic mode alone.  One assignment
    saves the lot, which is what lets a switch nested in an arm of another keep
    its own. */
+// The switch being parsed, as the parser checks it; the code's side is
+// CgSwitch's.
 struct SwState {
     CaseChainPtr allClauses;
     TPtr firstType;
     bool otherSeen;
-    int64_t otherOffset;
-    bool goodMode;
 };
 
 // A goto label, as the parser checks it; its code offset is the cg routines'.
@@ -8520,17 +8520,6 @@ void cgEndFor(CgFrame &f, ExprPtr step)
     brContTarget(); /* removing break */
 } /* cgEndFor */
 
-/* The switch's own break. */
-void cgSwitchBreak()
-{
-    setStrLab(toText("break"));
-} /* cgSwitchBreak */
-
-void cgEndSwitchBreak()
-{
-    brContTarget();
-} /* cgEndSwitchBreak */
-
 /* break or continue, by its name: the innermost statement that has one. */
 void cgJumpOut(int64_t ident)
 {
@@ -8583,6 +8572,192 @@ void cgGoto(int64_t idx, bool isNew)
     else
         formJump(labOff[idx]);
 } /* cgGoto */
+
+// The switch being compiled: its labels in value order with their offsets,
+// the default's, whether every arm left the arithmetic mode alone, and the
+// chains to its decoder and its end.  It lives at the top of the heap, from
+// cgSwitch to cgEndSwitch, with the switch around it chained.
+struct CgSwitch {
+    CaseChainPtr clauses;
+    int64_t otherSeen, otherOffset, goodMode;
+    int64_t decoder, endOfStmt, top;
+    CgSwitch *outer;
+};
+static CgSwitch *curCgSw;
+
+/* subject: NULL when it was in error.  A switch has a break of its own, and no
+   continue. */
+void cgSwitch(ExprPtr subject)
+{
+    setStrLab(toText("break"));
+    int64_t top = heaptop();
+    CgSwitch *sw = reinterpret_cast<CgSwitch *>(
+        heap + talloc(sizeof(CgSwitch) / sizeof(int64_t)));
+    sw->top = top;
+    sw->outer = curCgSw;
+    curCgSw = sw;
+    sw->otherSeen = false;
+    if (subject) {
+        curExpr = subject;
+        (void) formOperator(LOAD);
+    }
+    disableNorm();
+    sw->decoder = 0;
+    sw->endOfStmt = 0;
+    sw->clauses = NULL;
+    formJump(sw->decoder);
+    sw->goodMode = true;
+} /* cgSwitch */
+
+/* Where a label of the innermost switch enters. */
+static void cgArm()
+{
+    curCgSw->goodMode = curCgSw->goodMode and (arithMode == 1);
+    padToLeft();
+    arithMode = 1;
+} /* cgArm */
+
+void cgDefault()
+{
+    cgArm();
+    curCgSw->otherSeen = true;
+    curCgSw->otherOffset = moduleOffset;
+} /* cgDefault */
+
+/* A case label: its clause goes in value order, ahead of an equal one. */
+void cgCase(Word value)
+{
+    CaseChainPtr cl, cur, prev = NULL;
+    cgArm();
+    cl = reinterpret_cast<CaseChainPtr>(
+        heap + talloc(sizeof(CaseChain) / sizeof(int64_t)));
+    cl->value = value;
+    cl->offset = moduleOffset;
+    cur = curCgSw->clauses;
+    while (cur and rawIntToI64(value) > rawIntToI64(cur->value)) {
+        prev = cur;
+        cur = cur->next;
+    }
+    cl->next = cur;
+    if (cur == curCgSw->clauses)
+        curCgSw->clauses = cl;
+    else
+        prev->next = cl;
+} /* cgCase */
+
+/* The decoder, unless ok says the labels did not match the subject.
+   labelType is the labels' type, whose range bounds the chain of compares. */
+void cgEndSwitch(TPtr labelType, bool ok)
+{
+    const int64_t caseTabMin = 9; // clause count from which a switch indexes
+    bool itemsEnded;
+    int64_t itemSpan;
+    int64_t nClauses;
+    Word expected;
+    int64_t decoder;
+    Word minValue, maxValue;
+    CaseChainPtr walk;
+    CgSwitch *sw = curCgSw;
+
+    sw->goodMode = sw->goodMode and (arithMode == 1);
+    if (not ok)
+        goto L16220;
+    formJump(sw->endOfStmt);
+    padToLeft();
+    if (sw->clauses) {
+        expected = sw->clauses->value;
+        minValue = expected;
+        walk = sw->clauses;
+        nClauses = 0;
+        while (walk) {
+            if (expected != walk->value)
+                goto L16140;        /* a gap in the labels: compare them */
+            maxValue = expected;
+            expected = i64ToRawInt(rawIntToI64(expected) + 1);
+            ++nClauses;
+            walk = walk->next;
+        } /* while 16142 */
+        /* An indexed jump carries a ten-instruction prologue whatever the
+           label count is, so it earns that back from caseTabMin clauses up.
+           Below it, comparing the labels one by one is shorter and needs no
+           range check. */
+        if (nClauses < caseTabMin)
+            goto L16140;
+        if (not sw->otherSeen) {
+            sw->otherOffset = moduleOffset;
+            formJump(sw->endOfStmt);
+        }
+        fixup(0, sw->decoder);
+        curVal = minValue;
+        fixup(-(InsnTemp[U1A]+sw->otherOffset), maxValue.ii);
+        curVal.ii = minValue.ii;
+        curVal.ii = curVal.ii / 2;
+        form3Insn(ASN64+1, KATI+14, KYTA);
+        curVal.ii = moduleOffset + 1 - curVal.ii;
+        if (curVal.ii < 040000) {
+            curVal.ii = curVal.ii - 040000;
+            curVal.ii = allocSymtab(041000000 | (curVal.ii & 077777));
+        }
+        form1Insn(KUJ+I14 + curVal.ii);
+        padToLeft();
+        if (minValue.ii & 1) {
+            form1Insn(KUTC);
+            decoder = (int64_t)UJ;
+        } else
+            decoder = (int64_t)UZA;
+        while (sw->clauses) {
+            form1Insn(InsnTemp[decoder] + sw->clauses->offset);
+            sw->clauses = sw->clauses->next;
+            decoder = (int64_t)UZA + (int64_t)UJ - decoder;
+        }
+        goto L16211;
+L16140:
+        itemSpan = 34000;
+        fixup(0, sw->decoder);
+        if (labelType.p.pk == kindScalar)
+            itemSpan = labelType.rep()->numen;
+        itemsEnded = itemSpan < 32000;
+        if (itemsEnded)
+            form1Insn(KATI+14);
+        /* Both chains walk the labels by the difference from the one before,
+           so each step needs a single instruction to reach the next label:
+           an index register counts down through KUTM, and the accumulator
+           holds the subject XOR-ed with the label reached so far, AEX being
+           its own inverse. */
+        minValue.ii = (minValue.ii - minValue.ii); /* WTF? */
+        while (sw->clauses) {
+            if (itemsEnded) {
+                curVal = i64ToRawInt(rawIntToI64(minValue) -
+                                     rawIntToI64(sw->clauses->value));
+                /* KVZM reads the index register, so a step of zero -- a
+                   first label of zero -- needs no instruction of its own.
+                   The accumulator chain below keeps its KAEX even then: it
+                   is what leaves omega logical, which an arithmetic subject
+                   expression may not have done. */
+                if (curVal.ii)
+                    form1Insn(getValueOrAllocSymtab(curVal.ii) +
+                              (KUTM+I14));
+                form1Insn(KVZM+I14 + sw->clauses->offset);
+            } else {
+                curVal.ii = (minValue.ii ^ sw->clauses->value.ii);
+                form2Insn(KAEX + getFCSToffset(),
+                          InsnTemp[UZA] + sw->clauses->offset);
+            }
+            minValue = sw->clauses->value;
+            sw->clauses = sw->clauses->next;
+        }
+        if (sw->otherSeen)
+            form1Insn(InsnTemp[UJ] + sw->otherOffset);
+L16211:
+        fixup(0, sw->endOfStmt);
+        if (not sw->goodMode)
+            disableNorm();
+    }
+L16220:
+    curCgSw = sw->outer;
+    settop(sw->top);
+    brContTarget();
+} /* cgEndSwitch */
 // ----------------------------------------------------------------------------
 
 void forStatement()
@@ -8700,16 +8875,9 @@ void structBranch()
 
 static void caseStatement(int64_t startLine)
 {
-    const int64_t caseTabMin = 9; // clause count from which a switch indexes
     SwState savSwitch;
     int64_t savTop;
-    bool itemsEnded;
     TPtr exprtype;
-    int64_t itemSpan;
-    int64_t nClauses;
-    Word expected;
-    int64_t decoder, endOfStmt;
-    Word minValue, maxValue;
 
     savSwitch = curSwitch;
     savTop = heaptop();
@@ -8718,23 +8886,19 @@ static void caseStatement(int64_t startLine)
     exprtype = curExpr->vt.typ;
     curSwitch.otherSeen = false;
     if (exprtype.p.pk == kindScalar)
-        (void) formOperator(LOAD);
-    else
+        cgSwitch(curExpr);
+    else {
         error(25); /* errExprNotOfADiscreteType */
-    disableNorm();
-    decoder = 0;
-    endOfStmt = 0;
+        cgSwitch(NULL);
+    }
     curSwitch.allClauses = NULL;
-    formJump(decoder);
     checkSymAndRead(BEGINSY);
     curSwitch.firstType.setRep(NULL);
-    curSwitch.goodMode = true;
     /* The body is statements, and a label anywhere in one of them binds to
        this switch -- Statement() collects it.  CH != 0 stops an unterminated
        body at end of file instead of spinning on it. */
     while (SY != ENDSY and CH != 0)
         Statement();
-    curSwitch.goodMode = curSwitch.goodMode and (arithMode == 1);
     if (SY != ENDSY) {
         requiredSymErr(ENDSY);
         stmtName = "CASE  ";
@@ -8743,102 +8907,10 @@ static void caseStatement(int64_t startLine)
         inSymbol();
     if (not typeCheck(curSwitch.firstType, exprtype)) {
         error(74); /* errDifferentTypesOfLabelsAndExpr */
-        goto L16220;
-    }
-    formJump(endOfStmt);
-    padToLeft();
-    if (curSwitch.allClauses) {
-        expected = curSwitch.allClauses->value;
-        minValue = expected;
-        curClause = curSwitch.allClauses;
-        nClauses = 0;
-        while (curClause) {
-            if (expected != curClause->value or
-                exprtype.p.pk != kindScalar)
-                goto L16140;        /* a gap in the labels: compare them */
-            maxValue = expected;
-            expected = i64ToRawInt(rawIntToI64(expected) + 1);
-            ++nClauses;
-            curClause = curClause->next;
-        } /* while 16142 */
-        /* An indexed jump carries a ten-instruction prologue whatever the
-           label count is, so it earns that back from caseTabMin clauses up.
-           Below it, comparing the labels one by one is shorter and needs no
-           range check. */
-        if (nClauses < caseTabMin)
-            goto L16140;
-        if (not curSwitch.otherSeen) {
-            curSwitch.otherOffset = moduleOffset;
-            formJump(endOfStmt);
-        }
-        fixup(0, decoder);
-        curVal = minValue;
-        fixup(-(InsnTemp[U1A]+curSwitch.otherOffset), maxValue.ii);
-        curVal.ii = minValue.ii;
-        curVal.ii = curVal.ii / 2;
-        form3Insn(ASN64+1, KATI+14, KYTA);
-        curVal.ii = moduleOffset + 1 - curVal.ii;
-        if (curVal.ii < 040000) {
-            curVal.ii = curVal.ii - 040000;
-            curVal.ii = allocSymtab(041000000 | (curVal.ii & 077777));
-        }
-        form1Insn(KUJ+I14 + curVal.ii);
-        padToLeft();
-        if (minValue.ii & 1) {
-            form1Insn(KUTC);
-            decoder = (int64_t)UJ;
-        } else
-            decoder = (int64_t)UZA;
-        while (curSwitch.allClauses) {
-            form1Insn(InsnTemp[decoder] + curSwitch.allClauses->offset);
-            curSwitch.allClauses = curSwitch.allClauses->next;
-            decoder = (int64_t)UZA + (int64_t)UJ - decoder;
-        }
-        goto L16211;
-L16140:
-        itemSpan = 34000;
-        fixup(0, decoder);
-        if (curSwitch.firstType.p.pk == kindScalar)
-            itemSpan = curSwitch.firstType.rep()->numen;
-        itemsEnded = itemSpan < 32000;
-        if (itemsEnded)
-            form1Insn(KATI+14);
-        /* Both chains walk the labels by the difference from the one before,
-           so each step needs a single instruction to reach the next label:
-           an index register counts down through KUTM, and the accumulator
-           holds the subject XOR-ed with the label reached so far, AEX being
-           its own inverse. */
-        minValue.ii = (minValue.ii - minValue.ii); /* WTF? */
-        while (curSwitch.allClauses) {
-            if (itemsEnded) {
-                curVal = i64ToRawInt(rawIntToI64(minValue) -
-                                     rawIntToI64(curSwitch.allClauses->value));
-                /* KVZM reads the index register, so a step of zero -- a
-                   first label of zero -- needs no instruction of its own.
-                   The accumulator chain below keeps its KAEX even then: it
-                   is what leaves omega logical, which an arithmetic subject
-                   expression may not have done. */
-                if (curVal.ii)
-                    form1Insn(getValueOrAllocSymtab(curVal.ii) +
-                              (KUTM+I14));
-                form1Insn(KVZM+I14 + curSwitch.allClauses->offset);
-            } else {
-                curVal.ii = (minValue.ii ^ curSwitch.allClauses->value.ii);
-                form2Insn(KAEX + getFCSToffset(),
-                          InsnTemp[UZA] + curSwitch.allClauses->offset);
-            }
-            minValue = curSwitch.allClauses->value;
-            curSwitch.allClauses = curSwitch.allClauses->next;
-        }
-        if (curSwitch.otherSeen)
-            form1Insn(InsnTemp[UJ] + curSwitch.otherOffset);
-L16211:
-        fixup(0, endOfStmt);
-        if (not curSwitch.goodMode)
-            disableNorm();
-    }
+        cgEndSwitch(curSwitch.firstType, false);
+    } else
+        cgEndSwitch(curSwitch.firstType, true);
     /* Put back the switch this one is nested in. */
-L16220:
     --switchDepth;
     settop(savTop);
     curSwitch = savSwitch;
@@ -9263,15 +9335,12 @@ void Statement()
                    and (SY == CASESY or SY == DEFAULTSY)) {
                 const int64_t caseWords = sizeof(CaseChain) / sizeof(int64_t);
 
-                curSwitch.goodMode = curSwitch.goodMode and (arithMode == 1);
-                padToLeft();
-                arithMode = 1;
                 if (SY == DEFAULTSY) {
                     if (curSwitch.otherSeen)
                         error(73); /* errCaseLabelsIdentical */
                     inSymbol();
                     curSwitch.otherSeen = true;
-                    curSwitch.otherOffset = moduleOffset;
+                    cgDefault();
                 } else {
                     /* expression() reads a token first, so it consumes the
                        CASESY itself, the way the arm loop that used to stand
@@ -9292,12 +9361,14 @@ void Statement()
                            statement rolls that back on the way out.  talloc
                            takes them from the top of the heap, where nothing
                            rolls back, and caseStatement gives the whole
-                           switch's worth back at once. */
+                           switch's worth back at once.  These are the
+                           parser's, for the check; cgCase keeps its own, with
+                           the offsets. */
+                        cgCase(itemvalue);
                         {
                             clause = reinterpret_cast<CaseChainPtr>(
                                 heap + talloc(caseWords));
                             clause->value = itemvalue;
-                            clause->offset = moduleOffset;
                             curClause = curSwitch.allClauses;
                             while (curClause) {
                                 if (itemvalue == curClause->value) {
@@ -9482,9 +9553,7 @@ void Statement()
             } else if (SY == FORSY) {
                 forStatement();
             } else if (SY == SWITCHSY) {
-                cgSwitchBreak();
                 caseStatement(startLine);
-                cgEndSwitchBreak();
             } else if (SY == CASESY or SY == DEFAULTSY) {
                 /* A switch label with no switch around it -- one inside a
                    switch is taken by the loop above, before this dispatch.

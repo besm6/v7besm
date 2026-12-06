@@ -179,8 +179,8 @@ reaches it off r1; the others pay a `utc`, in some 400 places.
 | `expr` | 1,589 | 4,092 |
 | `gen` | 2,688 | 3,962 |
 | `parse` | 1,080 | 3,528 |
-| `stmt` | 1,225 | 4,063 |
-| `cgstmt` | 225 | 2,049 |
+| `stmt` | 1,096 | 3,910 |
+| `cgstmt` | 415 | 2,334 |
 | `decl` | 1,122 | 3,343 |
 | `work` | 1,778 | 4,398 |
 
@@ -221,7 +221,10 @@ pending jumps live in a `cgframe` it passes along and never looks into, and the 
 `continue`). The calls are what the representation's records will be. The control statements went
 first: `if`, `while`, `do`, `for`, `break`, `continue`, goto and labels; the compiler writes the same
 text for every test and unit (`test/samecc.sh`, `test/outdiff.sh dir revision`). That cost 154 words
-of image.
+of image. The switch followed (62 more): the parser checks the labels against a list of its own, and
+`cgstmt` keeps another, with their offsets, in a record of the switch at the top of the heap, for
+`cgEndSwitch` to build the decoder from. Names are still eight characters: `cgSwitchBreak` was
+`cgSwitch`.
 
 ## The support library
 
@@ -422,7 +425,7 @@ of image.
 
 ## Does the compiler fit?
 
-`/usr/bin/ccom` is 21,620 words of 28,672, and its arena takes what is left: 5,952 words, of which
+`/usr/bin/ccom` is 21,682 words of 28,672, and its arena takes what is left: 5,888 words, of which
 compiling `work` needs 4,398, and that is the tightest thing about it. The two big files use the buffers
 stdio keeps for stdin and stdout (`lib/iobufs.c`), since nothing is left for malloc; a first version let
 it fail, and made a system call per character. A program of one's own starts with 6,733 of them free.
