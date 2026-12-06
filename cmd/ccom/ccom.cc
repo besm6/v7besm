@@ -4252,7 +4252,8 @@ bool isCheapLval(ExprPtr e)
 } /* isCheapLval */
 
 /* True when the value about to be branched on reached the accumulator through
-   a load, so omega already means "is it zero".  Anything else leaves whatever
+   a load, or an ITA, which sets the logical omega too (ADDROF ends in one, or
+   in a load), so omega already means "is it zero".  Anything else leaves whatever
    omega the arithmetic set, which is a sign test, and needs an AEX to fix it.
    NOTOP only flips the polarity bit -- a do-while wraps its condition in one
    -- and a comma answers with its right operand, so look under both. */
@@ -4267,13 +4268,10 @@ bool omegaIsZeroTest(ExprPtr e)
             break;
     }
     return e->vt.typ == BooleanType or
-           has((BitRange(SHLEFT, SETOR) | BitRange(GETELT, ALNUM)), e->op);
+           has((BitRange(SHLEFT, SETOR) | BitRange(GETELT, ALNUM) |
+                Bits(ADDROF)), e->op);
 }
 
-/* Load one && / || operand and leave omega meaning "is it zero", for the
-   conditional jump genBoolAnd is about to emit on it.  Same two obligations
-   formOperator(BRANCH) has: a load must survive the peephole, and a value
-   that did not come from one needs the AEX. */
 /* The register of a register pointer that is all the list does, `ita r' with
    r in 2..6, else 0: VZM and V1M test the register itself. */
 int64_t regAlone()
@@ -4285,6 +4283,10 @@ int64_t regAlone()
     return 0;
 } /* regAlone */
 
+/* Load one && / || operand and leave omega meaning "is it zero", for the
+   conditional jump genBoolAnd is about to emit on it.  Same two obligations
+   formOperator(BRANCH) has: a load must survive the peephole, and a value
+   that did not come from one needs the AEX. */
 void prepBoolArg(ExprPtr e)
 {
     if (regAlone())

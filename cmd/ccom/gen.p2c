@@ -182,7 +182,8 @@ static void push() {
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 static int omegaIsZeroTest(register eptr e) {
 /* True when the value about to be branched on reached the accumulator through
-   a load, so omega already means "is it zero".  Anything else leaves whatever
+   a load, or an ITA, which sets the logical omega too (ADDROF ends in one, or
+   in a load), so omega already means "is it zero".  Anything else leaves whatever
    omega the arithmetic set, which is a sign test, and needs an AEX to fix it.
    NOTOP only flips the polarity bit -- a do-while wraps its condition in one
    -- and a comma answers with its right operand, so look under both. */
@@ -195,7 +196,7 @@ static int omegaIsZeroTest(register eptr e) {
             break;
     }
     return (e->typ == boolType) |
-           has([SHLEFT..SETOR,GETELT..ALNUM], e->op);
+           has([SHLEFT..SETOR,GETELT..ALNUM,ADDROF], e->op);
 } /* omegaIsZeroTest */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%

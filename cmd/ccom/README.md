@@ -88,7 +88,10 @@ words. The same holds on either side of `&&` and `||`, and in the condition of a
 is `5 vzm; 4 vzm`. There the jumps go to labels that `genOneOp` resolves, so a register's is a
 macro of its own (`mcREGJUMP`, the register and the sense packed above the label as `mcJUMP` packs
 a second label), and the operands of `&&` and `||` are zero-tested as a branch's condition is.
-That took 20 more words off the image. **It may point to anything but a `char`, `void` or a routine** (`isWordPtr`; error 71
+That took 20 more words off the image. A register pointer in a frame slot is tested with no
+`aex` either: its value is a load, and an address an `ita`, whose omega mode is logical, as a
+load's is, so `omegaIsZeroTest` counts `ADDROF` among the values that leave omega meaning "is it
+zero". **It may point to anything but a `char`, `void` or a routine** (`isWordPtr`; error 71
 otherwise, `test/run/172_register_word.p2c`): a `char *` and a `void *` carry a byte beside the
 address, which no index register holds, and a pointer to a routine is called through, not
 dereferenced. `p->f` is the register and the member's offset, `*p` the register, and `p[c]` or
