@@ -9237,12 +9237,11 @@ void cgBlock(CgFrame &f)
 
 /* A register pointer: target is the record it points to, a DEREF of its
    value.  name stands for the pinList entry from here on. */
-/* Laid out alike: what addressing one needs, the type word says, and pass 2
-   makes each type afresh where it is named, so identity says nothing. */
+/* Laid out alike: the type word but its record, which pass 2 makes afresh
+   wherever a type is named -- kind, size, bit width and packing. */
 static bool sameShape(TPtr a, TPtr b)
 {
-    return a.p.pk == b.p.pk and a.p.psize == b.p.psize and
-           a.p.bits == b.p.bits and a.p.pad == b.p.pad;
+    return ((a.word ^ b.word) & MASK48 & ~int64_t(077777)) == 0;
 } /* sameShape */
 
 void cgPin(CgFrame &f, IdentRecPtr name, ExprPtr target)

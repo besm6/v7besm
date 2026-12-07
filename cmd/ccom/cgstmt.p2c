@@ -487,11 +487,10 @@ extern void cgBlock(register cgframe *f) {
 } /* cgBlock */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-/* Laid out alike: what addressing one needs, the type word says, and pass 2
-   makes each type afresh where it is named, so identity says nothing. */
+/* Laid out alike: the type word but its record, which pass 2 makes afresh
+   wherever a type is named -- kind, size, bit width and packing. */
 static int sameShape(tptr a, tptr b) {
-    return a.p.pk == b.p.pk && a.p.psize == b.p.psize &&
-           a.p.bits == b.p.bits && a.p.pad == b.p.pad;
+    return (((int)a.rep ^ (int)b.rep) & ~077777) == 0;
 } /* sameShape */
 //
 /* A register pointer: target is the record it points to, a DEREF of its
