@@ -21,7 +21,7 @@ add_custom_command(OUTPUT ${_out} ${_out2}
             ${CMAKE_BINARY_DIR}/cmd/ccom/lib/libccom.a
             ${B6_LIBC_DIR}/crt0.o ${B6_LIBC_DIR}/libc.a
     WORKING_DIRECTORY ${_dir}
-    COMMENT "b6ccom usr/bin/ccom" VERBATIM)
+    COMMENT "b6ccom usr/bin/ccom1 usr/bin/ccom2" VERBATIM)
 add_custom_target(b6prog_ccom ALL DEPENDS ${_out} ${_out2})
 add_dependencies(b6prog_ccom libc libccom)
 if(TARGET rootfs)

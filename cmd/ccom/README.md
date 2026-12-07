@@ -321,6 +321,10 @@ A statement's frame -- the parser's `cgframe`, which lived on its stack -- is a 
 the statement's mark and a link to the one outside it, copied out before the mark is given back; a
 `FOR` pushes one without a mark, which its statement's end gives back.
 
+**The labels' cost.** They are symbols the assembler now holds: the largest object, `cgstmt`'s, has
+221 of the native `as`'s 921, and every unit assembles there to the host's object byte for byte;
+`out`'s own table peaks at 252 of its 832 entries, compiling `stmt`.
+
 **The price** is the IR's size: `gen`'s is 60,674 words, where numbered definitions wrote a third of
 that. On the machine it goes to a temporary file, and `test/simh.sh` compiles every unit with both
 passes in 43 seconds of the host's time.

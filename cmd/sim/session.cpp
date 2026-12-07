@@ -29,7 +29,7 @@
 //
 // THE SEVEN B6* NAMES ARE HERE FOR ONE PROGRAM, and for the sharp end of the same
 // fact.  /usr/bin/cc (task C9e) looks its sub-tools up at ABSOLUTE paths --
-// /usr/bin/cpp, /usr/bin/ccom, /usr/bin/as -- and under b6sim those resolve on the
+// /usr/bin/cpp, /usr/bin/ccom1, /usr/bin/as -- and under b6sim those resolve on the
 // BUILD MACHINE, where /usr/bin/as is very likely a real assembler for some other
 // architecture.  The per-tool overrides are the driver's own answer to that and
 // are checked ahead of the search, so a test points them at the staged BESM-6
@@ -46,7 +46,7 @@
 // /usr/bin/lex: each copies a skeleton from an absolute path of the IMAGE's --
 // /usr/lib/yaccpar, /usr/lib/lex/ncform -- which under b6sim is the build machine's.
 // The rootfs_yacc_*/rootfs_lex_* agreement tests are what need them.  B6CCOMERR is
-// /usr/bin/ccom's, for its error texts in /usr/lib/ccom.err; ccom_self needs it.
+// ccom's and its passes', for their error texts in /usr/lib/ccom.err; ccom_self needs it.
 //
 // LINES and COLUMNS are the screen size: this kernel has no TIOCGWINSZ, so they are the only
 // channel more(1), novi(1) and manview(1) have for it.

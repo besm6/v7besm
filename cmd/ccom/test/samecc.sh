@@ -4,7 +4,7 @@
 #
 #   samecc.sh [revision]            default: HEAD
 #
-# Builds /usr/bin/ccom out of the revision's units with today's b6ccom, then
+# Builds the one-pass ccom out of the revision's units with today's b6ccom, then
 # runs it and the one in the build tree, both under b6sim, on every test and on
 # the revision's own units, and reports each text or message that differs.
 # The fixpoint cannot tell: both compilers there compile the same source.
