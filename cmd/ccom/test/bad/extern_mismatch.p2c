@@ -1,0 +1,13 @@
+// A variable declared again must agree with itself: another type, an array's
+// other length, is an error whichever comes first, and so is a second
+// definition.
+int printf(char *, ...);
+extern int a[4];
+int a[5];
+extern int q;
+char q;
+int v;
+extern char v;
+int w;
+int w;
+void main(int argc, char **argv) { printf("%d\n", 1); }

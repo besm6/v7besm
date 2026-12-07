@@ -1,0 +1,13 @@
+Error 2: Identifier already defined 
+    6  int a[5];
+^^^^^          0
+Error 2: Identifier already defined 
+    8  char q;
+^^^^^        0
+Error 2: Identifier already defined 
+   10  extern char v;
+^^^^^               0
+Error 2: Identifier already defined 
+   12  int w;
+^^^^^       0
+ IN 13 LINES 4 ERRORS

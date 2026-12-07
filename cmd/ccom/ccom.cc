@@ -1550,7 +1550,7 @@ struct RoutState {
     int64_t labFence;
 };
 static RoutState curRout;
-static IdentRecPtr curIdRec, workidr;
+static IdentRecPtr curIdRec, workidr, prevVar;
 static bool isPredefined, declFlag, inTypeDef, externDecl;
 static bool done, retSeen, hadParens, typedefPending;
 static int64_t errName;
@@ -11453,6 +11453,35 @@ void makeFormals()
     }
 } /* makeFormals */
 
+/* A file-scope variable declared again, as C allows: prev, the record this
+   scope has, if it is a variable of an agreeing type that the declaration may
+   name again -- extern once more, without an initializer, or the definition
+   of one declared extern. */
+/* The same type, spelled twice: an array's length may be left out of one. */
+static bool sameType(TPtr a, TPtr b)
+{
+    if (a.p.pk != b.p.pk)
+        return false;
+    if (a.p.pk == kindArray)
+        return (a.rep()->asize == b.rep()->asize or a.rep()->asize == 0 or
+                b.rep()->asize == 0) and a.p.pad == b.p.pad and
+               sameType(a.rep()->base, b.rep()->base);
+    if (a.p.psize != b.p.psize or a.p.bits != b.p.bits)
+        return false;
+    if (a.p.pk == kindPtr)
+        return sameType(ptrBase(a), ptrBase(b));
+    return a.p.pk == kindReal or a.p.pk == kindVoid or a.rep() == b.rep();
+} /* sameType */
+
+static IdentRecPtr sameVar(IdentRecPtr prev, TPtr t, bool ext)
+{
+    if (prev == NULL or prev->pck.cl != VARID)
+        return NULL;
+    if (ext ? SY == BECOMES : prev->value() < 074000)
+        return NULL;
+    return sameType(prev->typ, t) ? prev : NULL;
+} /* sameVar */
+
 void exitScope(IdentRecPtr arg[128])
 {
     IdentRecPtr &scopeBound = curRout.scopeBound;
@@ -11748,6 +11777,12 @@ void programme(int64_t & argRetSizePtr, IdentRecPtr const argProcName,
             lookupMode = lookUse;
             bool moreDecls = true;
             while (moreDecls) {
+                prevVar = NULL;
+                if (curProcNesting == 1 and d.wasDefined and not staticDecl)
+                    prevVar = sameVar(d.foundRec, d.type, externDecl);
+                /* Declared again extern: the same variable, nothing new. */
+                if (prevVar and externDecl)
+                    goto L13001;
                 if (externDecl and curProcNesting == 1) {
                     curIdent = d.name;
                     defExtern();
@@ -11757,17 +11792,25 @@ void programme(int64_t & argRetSizePtr, IdentRecPtr const argProcName,
                    older one, which keeps storage of its own and becomes
                    unreachable.  Shadowing an outer scope stays legal --
                    lookDef stops its walk at the first record from one. */
-                if (d.wasDefined)
+                if (d.wasDefined and not prevVar)
                     error(errIdentAlreadyDefined);
-                curIdRec = besm6_alloc_record<IdentRec>(
-                    offsetof(IdentRec, szIdent));
-                curIdRec->id = d.name;
-                curIdRec->pck.offset = curFrameRegTemplate;
-                curIdRec->pck.nidx = ord(symHash[d.bucket]);
-                curIdRec->pck.cl = staticDecl ? STATICID : VARID;
-                curIdRec->list() = NULL;
-                curIdRec->typ = d.type;
-                symHash[d.bucket] = curIdRec;
+                if (prevVar) {
+                    /* The definition of a variable declared extern: its record
+                       takes the storage, and code that named the external
+                       already reaches it by the name finalize exports. */
+                    curIdRec = prevVar;
+                    curIdRec->typ = d.type;
+                } else {
+                    curIdRec = besm6_alloc_record<IdentRec>(
+                        offsetof(IdentRec, szIdent));
+                    curIdRec->id = d.name;
+                    curIdRec->pck.offset = curFrameRegTemplate;
+                    curIdRec->pck.nidx = ord(symHash[d.bucket]);
+                    curIdRec->pck.cl = staticDecl ? STATICID : VARID;
+                    curIdRec->list() = NULL;
+                    curIdRec->typ = d.type;
+                    symHash[d.bucket] = curIdRec;
+                }
                 jj = typeSize(d.type);
                 /* 'int a[] = { ... }' is sized by its initializer, which has
                    not been read yet, so it allocates nothing here and comes
@@ -11796,7 +11839,7 @@ void programme(int64_t & argRetSizePtr, IdentRecPtr const argProcName,
                         cgExtern(curIdRec);
                     }
                 }
-                if (curProcNesting == 1) {
+                if (curProcNesting == 1 and not prevVar) {
                     curExternFile = externFileList;
                     while (declFlag and curExternFile) {
                         if (curExternFile->id == d.name) {
@@ -11853,7 +11896,7 @@ void programme(int64_t & argRetSizePtr, IdentRecPtr const argProcName,
                             curRout.localSize = curRout.localSize + typeSize(curIdRec->typ);
                     }
                 }
-                moreDecls = (SY == COMMA);
+L13001:         moreDecls = (SY == COMMA);
                 if (moreDecls) {
                     lookup2 = lookupMode = lookDef;   // the next name is a definition too
                     inSymbol();

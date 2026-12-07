@@ -61,6 +61,34 @@ hashArray fieldHash = NULL:128;
 int initPos;
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* A file-scope variable declared again, as C allows: prev, the record this
+   scope has, if it is a variable of an agreeing type that the declaration may
+   name again -- extern once more, without an initializer, or the definition
+   of one declared extern. */
+/* The same type, spelled twice: an array's length may be left out of one. */
+static int sameType(tptr a, tptr b) {
+    if (a.p.pk != b.p.pk)
+        return false;
+    if (a.p.pk == kindArray)
+        return (a.rep->asize == b.rep->asize || a.rep->asize == 0 ||
+                b.rep->asize == 0) && a.p.pad == b.p.pad &&
+               sameType(a.rep->base, b.rep->base);
+    if (a.p.psize != b.p.psize || a.p.bits != b.p.bits)
+        return false;
+    if (a.p.pk == kindPtr)
+        return sameType(ptrBase(a), ptrBase(b));
+    return a.p.pk == kindReal || a.p.pk == kindVoid || a.rep == b.rep;
+} /* sameType */
+//
+static irptr sameVar(irptr prev, tptr t, int ext) {
+    if (prev == NULL || prev->pck.p.cl != VARID)
+        return NULL;
+    if (ext ? SY == BECOMES : prev->value < 074000)
+        return NULL;
+    return sameType(prev->typ, t) ? prev : NULL;
+} /* sameVar */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 /* A type name entered in the current scope: a typedef, or a tag in the
    mirror bucket. */
 irptr enterType(int name, int bkt, tptr typ) {
@@ -82,7 +110,7 @@ irptr np;
  /* packsChars */
 //
 // The state of programme: the routine being compiled.
-static irptr curIdRec, workidr;
+static irptr curIdRec, workidr, prevVar;
 int isPredefined, declFlag, retSeen, inTypeDef, hadParens, externDecl,
     staticDecl, undefSeen;
 static int bodyStatSys;
@@ -1003,6 +1031,13 @@ routState saved;
             lookupMode  =  lookUse;
             moreDecls  =  true;
             while (moreDecls) {
+                prevVar  =  NULL;
+                if (curProcNesting == 1 && curDeclarator.wasDefined && ! staticDecl)
+                    prevVar  =  sameVar(curDeclarator.foundRec, curDeclarator.typ,
+                                        externDecl);
+                /* Declared again extern: the same variable, nothing new. */
+                if (prevVar && externDecl)
+                    goto L13001;
                 if (externDecl && (curProcNesting == 1)) {
                     curIdent  =  curDeclarator.name;
                     defExtern();
@@ -1012,18 +1047,26 @@ routState saved;
                    older one, which keeps storage of its own and becomes
                    unreachable.  Shadowing an outer scope stays legal --
                    lookDef stops its walk at the first record from one. */
-                if (curDeclarator.wasDefined)
+                if (curDeclarator.wasDefined && ! prevVar)
                     error(errIdentAlreadyDefined);
-                curIdRec = malloc(offsetof(identrec, szIdent));
-                { register identrec *ir = curIdRec;
-                    ir->id  =  curDeclarator.name;
-                    ir->pck.p.offset  =  curFrameRegTemplate;
-                    ir->pck.p.next  =  symHash[curDeclarator.bucket];
-                    ir->pck.p.cl  =  staticDecl ? STATICID : VARID;
-                    ir->list  =  NULL;
-                    ir->typ  =  curDeclarator.typ;
+                if (prevVar) {
+                    /* The definition of a variable declared extern: its record
+                       takes the storage, and code that named the external
+                       already reaches it by the name finalize exports. */
+                    curIdRec  =  prevVar;
+                    curIdRec->typ  =  curDeclarator.typ;
+                } else {
+                    curIdRec = malloc(offsetof(identrec, szIdent));
+                    { register identrec *ir = curIdRec;
+                        ir->id  =  curDeclarator.name;
+                        ir->pck.p.offset  =  curFrameRegTemplate;
+                        ir->pck.p.next  =  symHash[curDeclarator.bucket];
+                        ir->pck.p.cl  =  staticDecl ? STATICID : VARID;
+                        ir->list  =  NULL;
+                        ir->typ  =  curDeclarator.typ;
+                    }
+                    symHash[curDeclarator.bucket]  =  curIdRec;
                 }
-                symHash[curDeclarator.bucket]  =  curIdRec;
                 jj  =  typeSize(curDeclarator.typ);
                 /* 'int a[] = { ... }' is sized by its initializer, which has
                    not been read yet, so it allocates nothing here and comes
@@ -1054,7 +1097,7 @@ routState saved;
                         cgExtern(curIdRec);
                     }
                 }
-                if (curProcNesting == 1) {
+                if (curProcNesting == 1 && ! prevVar) {
                     curExternFile  =  externFileList;
                     errName  =  curDeclarator.name;
                     curVal.i  =  jj;
@@ -1113,7 +1156,7 @@ routState saved;
                             curRout.localSize += typeSize(curIdRec->typ);
                     }
                 }
-                moreDecls  =  (SY == COMMA);
+L13001:         moreDecls  =  (SY == COMMA);
                 if (moreDecls) {
                     lookup2  =  lookupMode  =  lookDef;   /* the next name is a definition too */
                     inSymbol();

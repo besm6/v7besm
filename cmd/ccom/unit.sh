@@ -4,8 +4,7 @@
 #   unit.sh [-1] lex|out|types|expr|gen|parse|stmt|cgstmt|decl|work|workmain|irw|irr|main1 >file.p2c
 #
 # Plain, it is the unit preprocessed: defs.h and the headers of the other units
-# it uses (never its own: ccom refuses a variable declared extern and then
-# defined).  B6CPP names the preprocessor, the build tree's b6cpp otherwise.
+# it uses.  B6CPP names the preprocessor, the build tree's b6cpp otherwise.
 #
 # With -1 it is what the one-pass ccom reads, whose arena cannot hold every
 # declaration of the headers: the unit's text after the declarations it

@@ -1,0 +1,27 @@
+// A file-scope variable may be declared extern and defined later, as in C:
+// the code between names the external, the definition exports it, and the
+// two are one variable.  Declared extern again, before or after, it stays
+// the same one; an array may leave its length to the definition.
+int printf(char *, ...);
+typedef struct { int a; char b; } pair;
+extern int x;
+extern int tbl[];
+extern int y;
+extern int y;
+extern pair pr;
+extern char *msg;
+int z = 7;
+extern int z;
+int peek(int i) { return x + tbl[i] + y + pr.a; }
+int x;
+int tbl[4] = { 1, 2, 30, 4 };
+int y = 100;
+pair pr;
+char *msg;
+extern int x;
+void main(int argc, char **argv) {
+    x = 5;
+    pr.a = 1000;
+    msg = "done";
+    printf("%d %d %d %d %d %s\n", peek(2), x, y, z, tbl[3], msg);
+}

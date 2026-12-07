@@ -171,7 +171,7 @@ raw *short* opcodes and different instructions.
 
 P2C had the compiler in one module, as Dubna's linker wanted. Split, each unit is a smaller job for
 the machine. Each unit includes `defs.h` and the headers of the other units it uses, as C would,
-but never its own: ccom refuses a variable declared `extern` and then defined. For the two passes
+though not its own. For the two passes
 `unit.sh` runs the unit through `cpp`, and that is all; `ccom1`, with 12,544 words of arena, needs at
 most 6,399 of them for the whole headers (compiling `gen`), and on the machine `cc x.p2c` would do
 the same. The one-pass `ccom` cannot afford them: its 5,632 words run out on most units. For it
@@ -667,7 +667,13 @@ As in C, a routine defined at file scope is exported (`.globl`) unless it is `st
 prototype at file scope declares an external routine unless it is `static`; one that the file
 defines after all is the same routine, its earlier calls naming it. Error 85 is left for a `static`
 routine never defined, and for P2C's nested routines. A routine nested in another may not be
-`static`. The compiler's own routines that no other unit calls say `static`; the rest are
+`static`. A variable at file scope may likewise be declared `extern` and defined later, and declared
+`extern` again before or after, when the types agree (`sameType`: the same kind and size, pointers
+and arrays by their elements, an array's length left out of one); the definition takes over the
+record, and the code compiled before it, which named the external, reaches it by the name
+`finalize` exports (`test/run/extern_define.p2c`). Any other second declaration is error 2. After
+an earlier error the check can miss an array's other length, the arena behind the first array's
+type having been given back. The compiler's own routines that no other unit calls say `static`; the rest are
 declared in the headers, or by `workmain.p2c` for itself.
 
 Nothing of the library is built in any more: `printf` used to be predeclared, by text the lexer read
