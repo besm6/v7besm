@@ -18,6 +18,7 @@ extern void putWord(int wrd);
 extern void toPool(int wrd);
 extern void backToText();
 extern void strToPool(int k);
+extern void poolLabel(int k);
 extern void clearLits();
 extern void form1Insn(int arg);
 extern void form2Insn(int i1, int i2);

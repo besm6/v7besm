@@ -5,8 +5,9 @@ tptr charPtrType;
 tptr arg2Type;
 eptr uVarPtr;
 inptr internHead;
-/* The string literals so far: a wide one is the label .Ls<n>. */
-static int strLits;
+/* The pool's labels so far, .Ls<n>: wide string literals and enum name
+   tables. */
+int poolLabs;
 int maxHeap;
 int typeCheck(tptr type1, tptr type2);
 //
@@ -215,9 +216,9 @@ L99:    {
             ret = makeArrayType(litLen + 1,
                                  strIsText ? mkIntScl(6) : charType);
             if (strWords != 1) {
-                ++strLits;
-                cgString(strLits);
-                *litValue  =  strLits;
+                ++poolLabs;
+                cgString(poolLabs);
+                *litValue  =  poolLabs;
             }
         }; /* switch */
     return ret;

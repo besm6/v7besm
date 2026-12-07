@@ -44,6 +44,7 @@ extern void cgSetup();
 extern void cgModule();
 extern void cgFlush();
 extern void cgString(int k);
+extern void cgEnumNames(int k, irptr names);
 extern void cgCallSeen(irptr routine);
 extern void cgExtern(irptr var);
 extern void cgDecls();

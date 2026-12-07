@@ -756,10 +756,19 @@ extern void cgFlush() {
 } /* cgFlush */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-/* A string literal wider than a word, in the constant pool: returns where. */
+/* A string literal wider than a word, the k-th of the pool's labels. */
 extern void cgString(int k) {
     strToPool(k);
 } /* cgString */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* An enumeration's names, its first cast to a text word met: the k-th label. */
+extern void cgEnumNames(int k, irptr names) {
+    poolLabel(k);
+    for (; names; names = names->list)
+        toPool(names->id);
+    backToText();
+} /* cgEnumNames */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 /* A call to a routine with a value, as the parser reads it: the registers

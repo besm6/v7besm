@@ -45,3 +45,4 @@ extern void bldArithOp(operator oper, eptr leftExpr, int match);
 extern void bldRelOp(operator oper, eptr ex2);
 extern void bldLogOp(operator oper, eptr leftExpr, int match);
 extern void bldCondOp(eptr condExpr, eptr thenExpr);
+extern int poolLabs;

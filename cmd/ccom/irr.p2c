@@ -14,7 +14,7 @@ const int IR_LINE = 1, IR_TYPE = 2, IR_ID = 3, IR_END = 4,
     IR_ENDFOR = 28, IR_JUMPOUT = 29, IR_LABEL = 30, IR_GOTO = 31,
     IR_SWITCH = 32, IR_DEFAULT = 33, IR_CASE = 34, IR_ENDSWITCH = 35,
     IR_BLOCK = 36, IR_PIN = 37, IR_ENDBLOCK = 38, IR_RETURN = 39,
-    IR_BESMWORD = 40, IR_BESMOP = 41, IR_ENDBESM = 42;
+    IR_BESMWORD = 40, IR_BESMOP = 41, IR_ENDBESM = 42, IR_NAMES = 43;
 /* What the parser knew and the code generator reads: the records carry it,
    or this pass makes it as the parser's set-up does. */
 tptr boolType, intType, uintType, charType, realType, voidType, voidPtr,
@@ -181,12 +181,12 @@ int fresh;
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 static void irDefType() {
-int num, k, fresh, n, start;
+int num, k, n;
 typptr r;
 irptr m, last;
     num  =  irR();
     k  =  irR();
-    fresh  =  irFresh(num);
+    irFresh(num);
     r  =  (typptr)irObjSized(num, 4);
     switch (k) {
     case kindArray:
@@ -209,11 +209,7 @@ irptr m, last;
             --n;
         }
         r->numen  =  irR();
-        start  =  irR();
-        /* A dense name table's offset is the code generator's, once it lays
-           one out; -1 says there is none. */
-        if (fresh || start == -1)
-            r->start  =  start;
+        r->start  =  irR();
         break;
     case kindPtr:
         r->base  =  irTypeIn(irR());
@@ -465,6 +461,12 @@ eptr e1;
             for (i = 0; i < strWords; ++i)
                 strBuf[i]  =  irR();
             cgString(irR());
+            break;
+        case IR_NAMES:
+            poolLabel(irR());
+            for (k = irR(); k > 0; --k)
+                toPool(irR());
+            backToText();
             break;
         case IR_CALLSEEN: cgCallSeen((irptr)irObjOf(irR())); break;
         case IR_EXTERN:

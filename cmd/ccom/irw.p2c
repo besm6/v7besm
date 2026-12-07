@@ -13,7 +13,7 @@ const int IR_LINE = 1, IR_TYPE = 2, IR_ID = 3, IR_END = 4,
     IR_ENDFOR = 28, IR_JUMPOUT = 29, IR_LABEL = 30, IR_GOTO = 31,
     IR_SWITCH = 32, IR_DEFAULT = 33, IR_CASE = 34, IR_ENDSWITCH = 35,
     IR_BLOCK = 36, IR_PIN = 37, IR_ENDBLOCK = 38, IR_RETURN = 39,
-    IR_BESMWORD = 40, IR_BESMOP = 41, IR_ENDBESM = 42;
+    IR_BESMWORD = 40, IR_BESMOP = 41, IR_ENDBESM = 42, IR_NAMES = 43;
 const int irBufSize = 1024, irEntries = 800;
 int *irOut;
 /* The records being built, innermost last. */
@@ -527,6 +527,22 @@ int i;
     irW(k);
     irClose();
 } /* cgString */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* An enumeration's names: pass 2 pools them under the k-th label. */
+extern void cgEnumNames(int k, irptr names) {
+int n;
+irptr m;
+    n  =  0;
+    for (m = names; m; m = m->list)
+        ++n;
+    irOpen(IR_NAMES);
+    irW(k);
+    irW(n);
+    for (; names; names = names->list)
+        irW(names->id);
+    irClose();
+} /* cgEnumNames */
 //
 /* An external variable: a stand-in above 074000, which pass 2 replaces
    with the symbol it allocates. */

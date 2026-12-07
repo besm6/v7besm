@@ -154,10 +154,11 @@ names it exports are equates, `name = .Lglob+N`, since `b6as` wants what an equa
 **Single-word constants are `#value`**, which `b6as` and `b6ld` pool. Register 8 in an instruction is
 only a mark saying that its address indexes the literal table, a hash of 256 that is emptied after
 each routine, so nothing that outlives a routine may hold such an index. What needs an address,
-strings and enum name tables, goes to `.Lpool` in `.strng`. A string is the label `.Ls<k>` there,
-k counting the file's wide string literals from 1, and a reference names the label for `b6as` to
-resolve: the parser can number its strings, and neither pass needs to know where one lies in the
-pool. No reference points inside a string (checked over every test and unit), so the label carries
+strings and enum name tables, goes to `.Lpool` in `.strng`. Each of those is the label `.Ls<k>`
+there, k counting them from 1 in the order the parser meets them, and a reference names the label for
+`b6as` to resolve: the parser can number them, and neither pass needs to know where one lies in the
+pool. An enumeration's names go in at its first cast to a text word, under the label the parser then
+keeps in the type's `start` (0 till then, -1 for an enumeration with explicit values, which has none). No reference points inside a string (checked over every test and unit), so the label carries
 no offset. `.Lbool` is the 0, 1 pair a condition's
 value steps along with `utc`.
 
@@ -294,8 +295,7 @@ A `TYPE` or `ID` record defines a number from the fields the code generator read
 again whenever they change, which is how an array sized by its initializer reaches pass 2. Numbers are not reused: an object the parser's arena gives
 back is forgotten, and whatever is made in its place later is a new number. In a type word the
 number takes the record's arena index; a pointer carried in the word refers to its base's record.
-What the code generator writes into an object stays its own: its symbol, an enumeration's name
-table. Pass 2 keeps its objects in a pool the statements' rollbacks
+What the code generator writes into an object stays its own: an external's symbol. Pass 2 keeps its objects in a pool the statements' rollbacks
 never reach, and its trees in the arena, which each statement gives back as in pass 1.
 
 **Trees** are written in prefix order: a node's word (its operator, and which children follow), its

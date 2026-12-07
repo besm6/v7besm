@@ -2240,12 +2240,18 @@ void backToText()
     fprintf(asmOut, "    .text\n");
 } /* backToText */
 
-// The buffered string, the k-th, in the pool under its label .Ls<k>, which is
-// what a reference to it names.
-void strToPool(int64_t k)
+// Begin the pool's words under the label .Ls<k>, which is what a reference to
+// them names.
+void poolLabel(int64_t k)
 {
     openPool();
     fprintf(asmOut, ".Ls%ld:\n", (long)k);
+} /* poolLabel */
+
+// The buffered string, the k-th label.
+void strToPool(int64_t k)
+{
+    poolLabel(k);
     for (int64_t i = 0; i < strWords; ++i)
         toPool(strBuf[i]);
     backToText();
@@ -3301,8 +3307,10 @@ bool isIntTyp(TPtr t)
 
 // The code generator's side, which the parser calls (see cgstmt.p2c).
 void cgString(int64_t k);
-/* The string literals so far: a wide one is the label .Ls<n>. */
-static int64_t strLits;
+/* The pool's labels so far, .Ls<n>: wide string literals and enum name
+   tables. */
+static int64_t poolLabs;
+void cgEnumNames(int64_t k, IdentRecPtr names);
 void cgCallSeen(IdentRecPtr routine);
 void cgExtern(IdentRecPtr var);
 
@@ -3362,9 +3370,9 @@ L99:        litType.setRep(NULL);
             litType = makeArrayType(strLen + 1,
                                      strIsText ? mkIntScl(6) : CharType);
             if (strWords != 1) {
-                ++strLits;
-                cgString(strLits);
-                litValue.ii = strLits;
+                ++poolLabs;
+                cgString(poolLabs);
+                litValue.ii = poolLabs;
             }
             break;
         default: break;
@@ -4361,8 +4369,6 @@ void prepBoolArg(ExprPtr e)
     else if (not omegaIsZeroTest(e))
         addToInsnList(KAEX);
 } /* prepBoolArg */
-
-void dumpEnumNames(TPtr enumTyp);
 
 void genFullExpr(ExprPtr exprToGen);
 
@@ -5862,12 +5868,11 @@ L10122:
                     addToInsnList(getHelperProc(15)); /* "C/TR" */
                     goto L10122;
                 } else if (curOP == TONAME) {
-                    /* The ordinal indexes the name table, which is laid
-                       into the constant pool here, on its first use. */
-                    dumpEnumNames(exprToGen->expr1->vt.typ);
+                    /* The ordinal indexes the name table, the pool's label
+                       start. */
                     addToInsnList(KATI+14);
                     addToInsnList(KUTC+I14 +
-                        allocSymtab((macro * 074001 +
+                        allocSymtab((macro * strSym +
                             exprToGen->expr1->vt.typ.rep()->start) & 0777777777777L));
                     addToInsnList(KXTA);
                     insnMode = 1;
@@ -7172,23 +7177,6 @@ L12460:
    where: 'start' is the offset the ordinal indexes from, and is what a cast
    to a text word reads.  Only a type that kept a dense name table gets one
    -- explicit enumerator values leave start at -1. */
-void dumpEnumNames(TPtr enumTyp)
-{
-    IdentRecPtr enumId;
-    if (enumTyp.rep()->start == 0) {
-        /* 0 says `not yet', so no table starts there. */
-        if (openPool() == 0)
-            toPool(0);
-        enumTyp.rep()->start = poolCnt;
-        enumId = enumTyp.rep()->enums;
-        while (enumId) {
-            toPool(enumId->id);
-            enumId = enumId->list();
-        }
-        backToText();
-    }
-} /* dumpEnumNames */
-
 /* A word of eight six-bit characters, which is what an identifier is stored
    as and what %t writes.  Named by its shape rather than by a type of its
    own, so any spelling of it -- a typedef, or the type written out in the
@@ -7965,11 +7953,18 @@ void factor()
                    a text word answers the name rather than the ordinal,
                    which is what %t writes.  Not folded even for a constant
                    enumerator: the name lives in the constant pool, so it is
-                   read there. */
+                   read there, under the label the first such cast gives the
+                   table (start, 0 till then). */
                 if (isTextWord(eltTyp) and
                     curExpr->vt.typ.p.pk == kindScalar and
-                    curExpr->vt.typ.rep()->start != -1)
+                    curExpr->vt.typ.rep()->start != -1) {
+                    if (curExpr->vt.typ.rep()->start == 0) {
+                        ++poolLabs;
+                        curExpr->vt.typ.rep()->start = poolLabs;
+                        cgEnumNames(poolLabs, curExpr->vt.typ.rep()->enums);
+                    }
                     curExpr = mkExpr(TONAME, eltTyp, curExpr, NULL);
+                }
                 castArith(eltTyp, curExpr);
                 convPtr(eltTyp, curExpr);
                 if (typeSize(curExpr->vt.typ) != typeSize(eltTyp))
@@ -8389,7 +8384,7 @@ enum IrKind {
     IR_FOR, IR_FORCOND, IR_ENDFOR, IR_JUMPOUT, IR_LABEL, IR_GOTO,
     IR_SWITCH, IR_DEFAULT, IR_CASE, IR_ENDSWITCH,
     IR_BLOCK, IR_PIN, IR_ENDBLOCK, IR_RETURN,
-    IR_BESMWORD, IR_BESMOP, IR_ENDBESM
+    IR_BESMWORD, IR_BESMOP, IR_ENDBESM, IR_NAMES
 };
 
 static FILE * irFile;
@@ -9673,6 +9668,27 @@ void cgString(int64_t k)
     strToPool(k);
 } /* cgString */
 
+/* An enumeration's names, its first cast to a text word met: the k-th label. */
+void cgEnumNames(int64_t k, IdentRecPtr names)
+{
+    if (irPass == 1) {
+        int64_t n = 0;
+        for (IdentRecPtr m = names; m; m = m->list())
+            ++n;
+        irOpen(IR_NAMES);
+        irW(k);
+        irW(n);
+        for (; names; names = names->list())
+            irWP(names->id);
+        irClose();
+        return;
+    }
+    poolLabel(k);
+    for (; names; names = names->list())
+        toPool(names->id);
+    backToText();
+} /* cgEnumNames */
+
 /* A call to a routine with a value, as the parser reads it: the registers
    it clobbers hold nothing any longer. */
 void cgCallSeen(IdentRecPtr routine)
@@ -9826,7 +9842,7 @@ static int64_t irCgFlags()
 static void irDefTypeIn()
 {
     int64_t num = irR(), kind = irR();
-    bool fresh = irDefined.insert(num).second;
+    irDefined.insert(num);
     TypesPtr r = reinterpret_cast<TypesPtr>(irObjOf(num));
     switch (kind) {
     case kindArray:
@@ -9848,11 +9864,7 @@ static void irDefTypeIn()
             last = m;
         }
         r->numen = irRP();
-        int64_t start = irR();
-        // A dense name table's offset is the code generator's, once it lays
-        // one out; -1 says there is none.
-        if (fresh or start == -1)
-            r->start = start;
+        r->start = irR();
     } break;
     case kindPtr:
         r->sbase = irTypeIn(irRP());
@@ -10021,6 +10033,12 @@ static void irReadAll()
             for (int64_t i = 0; i < strWords; ++i)
                 strBuf[i] = irRP();
             cgString(irR());
+        } break;
+        case IR_NAMES: {
+            poolLabel(irR());
+            for (int64_t c = irR(); c > 0; --c)
+                toPool(irRP());
+            backToText();
         } break;
         case IR_CALLSEEN: cgCallSeen(irIdIn(irR())); break;
         case IR_EXTERN: {

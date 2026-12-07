@@ -261,12 +261,18 @@ extern void backToText() {
 } /* backToText */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-// The buffered string, the k-th, in the pool under its label .Ls<k>, which is
-// what a reference to it names.
-extern void strToPool(int k) {
-int i;
+// Begin the pool's words under the label .Ls<k>, which is what a reference to
+// them names.
+extern void poolLabel(int k) {
     openPool();
     fprintf(asmOut, ".Ls%d:\n", k);
+} /* poolLabel */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+// The buffered string, the k-th label.
+extern void strToPool(int k) {
+int i;
+    poolLabel(k);
     for (i = 0; i < strWords; ++i)
         toPool(strBuf[i]);
     backToText();

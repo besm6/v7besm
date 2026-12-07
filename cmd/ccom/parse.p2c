@@ -424,11 +424,19 @@ int firstElt;
                carries a table of their names; a cast of one to a text word
                answers the name rather than the ordinal, which is what %t
                writes.  Not folded even for a constant enumerator: the name
-               lives in the constant pool, so it is read there. */
+               lives in the constant pool, so it is read there, under the
+               label the first such cast gives the table (start, 0 till
+               then). */
             if (isTextWord(eltTyp) &&
                 curExpr->typ.p.pk == kindScalar &&
-                curExpr->typ.rep->start != -1)
+                curExpr->typ.rep->start != -1) {
+                if (curExpr->typ.rep->start == 0) {
+                    ++poolLabs;
+                    curExpr->typ.rep->start  =  poolLabs;
+                    cgEnumNames(poolLabs, curExpr->typ.rep->enums);
+                }
                 curExpr = mkExpr(TONAME, eltTyp, curExpr, NULL);
+            }
             castArith(eltTyp, &curExpr);
             convPtr(eltTyp, &curExpr);
             if (typeSize(curExpr->typ) != typeSize(eltTyp))
