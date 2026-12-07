@@ -487,10 +487,30 @@ extern void cgBlock(register cgframe *f) {
 } /* cgBlock */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* Laid out alike: what addressing one needs, the type word says, and pass 2
+   makes each type afresh where it is named, so identity says nothing. */
+static int sameShape(tptr a, tptr b) {
+    return a.p.pk == b.p.pk && a.p.psize == b.p.psize &&
+           a.p.bits == b.p.bits && a.p.pad == b.p.pad;
+} /* sameShape */
+//
 /* A register pointer: target is the record it points to, a DEREF of its
    value.  name stands for the pinList entry from here on. */
 extern void cgPin(register cgframe *f, irptr name, eptr target) {
+eptr x;
     curExpr  =  regRes(target);
+    /* Pinned to &x, the pointer is x's address, loaded straight into the
+       register rather than taken through the accumulator and M14; to an
+       array named, its first element's, the same address. */
+    if (curExpr->op == DEREF && curExpr->expr1 &&
+        curExpr->expr1->op == ADDROF) {
+        x  =  curExpr->expr1->expr1;
+        if (sameShape(x->typ, curExpr->typ))
+            curExpr  =  x;
+        else if (x->op == GETVAR && x->typ.p.pk == kindArray &&
+                 sameShape(x->typ.rep->abase, curExpr->typ))
+            curExpr  =  mkExpr(GETVAR, curExpr->typ, (eptr)x->id1, NULL);
+    }
     formOperator(SETREG);
     f->e  =  (f->e | (E48 >> curVal.i)) & auxRegs;
     name->value  =  (int)pinList;

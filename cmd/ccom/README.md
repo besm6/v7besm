@@ -68,6 +68,11 @@ every callee's entry and taken out of the expression registers, so a pin stays l
 loop heads and labels (`pinRegs`). It used to be a `with` binding: a pin
 was dropped at every loop head and label, and the address was worked out from `e` again at each
 use after it, which would have been wrong once `p` could change. The compiler's image fell 11 words.
+Pinned to an address, `&x`, the register is loaded with `x`'s address directly (`cgPin` folds the
+`DEREF` of the `ADDROF`, and a named array's decay to its first element's), where it used to go
+through the accumulator and M14: `4 vtm .Lglob+2` in place of five instructions. `register T *p;`,
+with no initializer, takes its register or slot and emits nothing: the parser passes a `DEREF` of
+nothing, which `SETREG` takes for that (`test/run/register_ptr_pin.p2c`).
 `p` may be assigned and stepped with `++` and `--` (`test/run/169_register_assign.p2c`): a bare `p`
 is the address of its pin, which nothing else makes, so `=`, `++` and `--` know it for a target.
 In a register, `p = e` loads `e` and `ati`s it, and `p++;` is one `utm`, followed by an `ita` when

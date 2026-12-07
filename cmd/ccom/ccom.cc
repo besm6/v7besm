@@ -6038,13 +6038,16 @@ void formOperator(OpGen op)
     rhsMode = true;
     if ((errors and (op != SETREG)) or curExpr == NULL)
         return;
+    /* A register pointer declared without a value: a DEREF of nothing. */
+    bool noInit = op == SETREG and curExpr->op == DEREF and
+                  curExpr->expr1 == NULL;
     if (op == BRANCH)
         curExpr = zeroTest(curExpr);
     if (op == DOIT) {
         curExpr = dropValue(curExpr);
         regPtrNoValue = curExpr->op == RMWASSIGN and isRegPtr(curExpr->expr1);
     }
-    if (op != FORMOP)
+    if (op != FORMOP and not noInit)
         (void) genFullExpr(curExpr);
     switch (op) {
     case gen0:
@@ -6064,16 +6067,19 @@ void formOperator(OpGen op)
            a frame slot -- the slot number plus one in vt.typ.p.psize; such
            an entry is loaded into M14 before each use. */
         helpExpr->vt.typ.p.psize = 0;
-        switch (insnList->st) {
+        switch (noInit ? stWORD : insnList->st) {
         case stWORD: {
             /* A pointer pinned in 2..6 lives there for its block; with none
                free it lives in a frame slot, reloaded into M14 before each
-               use.  Either way the initializer is never gone back to. */
+               use.  Either way the initializer is never gone back to.
+               Without one, the place is all there is. */
             spareRegs.ii = auxRegs & freeRegs;
             if (spareRegs.ii) {
                 pinReg = minel(spareRegs.ii);
-                (void) setAddrTo(pinReg);
-                genOneOp();
+                if (not noInit) {
+                    (void) setAddrTo(pinReg);
+                    genOneOp();
+                }
                 pinBit.ii = Bits(pinReg);
                 usedRegs = usedRegs & ~ pinBit.ii;
                 freeRegs = freeRegs & ~ pinBit.ii;
@@ -6081,10 +6087,12 @@ void formOperator(OpGen op)
                 pinRegs = pinRegs | pinBit.ii;
             } else {
                 pinReg = 14;
-                (void) setAddrTo(pinReg);
-                addToInsnList(KITA + pinReg);
-                addInsnAndOffset(curFrameRegTemplate, localSize);
-                genOneOp();
+                if (not noInit) {
+                    (void) setAddrTo(pinReg);
+                    addToInsnList(KITA + pinReg);
+                    addInsnAndOffset(curFrameRegTemplate, localSize);
+                    genOneOp();
+                }
                 /* The slot is the pointer: assigned as a variable. */
                 slotRec = besm6_alloc_record<IdentRec>(
                     offsetof(IdentRec, szIdent));
@@ -9229,6 +9237,14 @@ void cgBlock(CgFrame &f)
 
 /* A register pointer: target is the record it points to, a DEREF of its
    value.  name stands for the pinList entry from here on. */
+/* Laid out alike: what addressing one needs, the type word says, and pass 2
+   makes each type afresh where it is named, so identity says nothing. */
+static bool sameShape(TPtr a, TPtr b)
+{
+    return a.p.pk == b.p.pk and a.p.psize == b.p.psize and
+           a.p.bits == b.p.bits and a.p.pad == b.p.pad;
+} /* sameShape */
+
 void cgPin(CgFrame &f, IdentRecPtr name, ExprPtr target)
 {
     if (irPass == 1) {
@@ -9237,6 +9253,18 @@ void cgPin(CgFrame &f, IdentRecPtr name, ExprPtr target)
         return;
     }
     curExpr = regRes(target);
+    /* Pinned to &x, the pointer is x's address, loaded straight into the
+       register rather than taken through the accumulator and M14; to an
+       array named, its first element's, the same address. */
+    if (curExpr->op == DEREF and curExpr->expr1 and
+        curExpr->expr1->op == ADDROF) {
+        ExprPtr x = curExpr->expr1->expr1;
+        if (sameShape(x->vt.typ, curExpr->vt.typ))
+            curExpr = x;
+        else if (x->op == GETVAR and x->vt.typ.p.pk == kindArray and
+                 sameShape(x->vt.typ.rep()->base, curExpr->vt.typ))
+            curExpr = mkExpr(GETVAR, curExpr->vt.typ, (ExprPtr)x->id1, NULL);
+    }
     (void) formOperator(SETREG);
     f.e = (f.e | Bits(curVal.ii)) & auxRegs;
     name->value() = reinterpret_cast<int64_t>(pinList);
@@ -10126,7 +10154,7 @@ void forStatement()
 } /* forStatement */
 
 
-// 'register TYPE *name = expr;' at the head of a block: name is a pointer
+// 'register TYPE *name [= expr];' at the head of a block: name is a pointer
 // whose value is pinned in an index register until the block ends, so that
 // 'name->field' costs the one instruction a `with` field costs.  It is that
 // same machinery: SETREG on a DEREF of the initializer allocates the
@@ -10160,13 +10188,18 @@ void registerDecls(IdentRecPtr & decls, CgFrame &f)
             d.type = voidPtr;
             regBase = voidType;
         }
-        checkSymAndRead(BECOMES);
-        // SY already sits on the initializer's first token.
-        readNext = false;
-        expression();
-        curExpr = decayArray(curExpr);
-        if (not typeCheck(d.type, curExpr->vt.typ))
-            error(33); /* errIllegalTypesForAssignment */
+        // Without an initializer the pointer has its place and no value:
+        // a DEREF of nothing, which SETREG takes for that.
+        curExpr = NULL;
+        if (SY == BECOMES) {
+            inSymbol();
+            // SY already sits on the initializer's first token.
+            readNext = false;
+            expression();
+            curExpr = decayArray(curExpr);
+            if (not typeCheck(d.type, curExpr->vt.typ))
+                error(33); /* errIllegalTypesForAssignment */
+        }
         // Exactly what `with *e do` builds, so the register allocation,
         // spilling and demotion behaviour is the existing one.
         IdentRecPtr regIdRec =

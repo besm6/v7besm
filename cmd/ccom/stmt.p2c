@@ -137,7 +137,7 @@ eptr init, cond, step;
 } /* forStatement */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-// 'register TYPE *name = expr;' at the head of a block: name is a pointer
+// 'register TYPE *name [= expr];' at the head of a block: name is a pointer
 // whose value is pinned in an index register until the block ends, so that
 // 'name->field' costs the one instruction a `with` field costs.  It is that
 // same machinery: SETREG on a DEREF of the initializer allocates the
@@ -167,13 +167,18 @@ int regOk;
             regDecl.typ  =  voidPtr;
             regBase  =  voidType;
         }
-        checkSymAndRead(BECOMES);
-        /* SY already sits on the initializer's first token. */
-        readNext = false;
-        expression();
-        curExpr  =  decayArray(curExpr);
-        if (! typeCheck(regDecl.typ, curExpr->typ))
-            error(33); /* errIllegalTypesForAssignment */
+        /* Without an initializer the pointer has its place and no value:
+           a DEREF of nothing, which SETREG takes for that. */
+        curExpr  =  NULL;
+        if (SY == BECOMES) {
+            inSymbol();
+            /* SY already sits on the initializer's first token. */
+            readNext = false;
+            expression();
+            curExpr  =  decayArray(curExpr);
+            if (! typeCheck(regDecl.typ, curExpr->typ))
+                error(33); /* errIllegalTypesForAssignment */
+        }
         /* Exactly what `with *e do` builds, so the register allocation,
            spilling and demotion behaviour is the existing one. */
         regIdRec = malloc(offsetof(identrec, szIdent));

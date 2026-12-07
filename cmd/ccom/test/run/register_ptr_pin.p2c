@@ -1,0 +1,36 @@
+// Where a register pointer starts: from an element's address, a variable's,
+// an element at a computed index, another pointer, an array named, and from
+// nothing, assigned later.  More pointers than registers, so the late ones
+// live in frame slots, where an address is stored straight from M14.
+int printf(char *, ...);
+typedef struct { int a, b; } rec;
+rec arr[10];
+rec one;
+rec *m;
+int i = 6;
+void main(int argc, char **argv) {
+    int k;
+    for (k = 0; k < 10; ++k) { arr[k].a = k; arr[k].b = k * 10; }
+    one.a = 77;
+    m = &arr[8];
+    {
+        register rec *p = &arr[1];
+        register rec *q = &one;
+        register rec *r = &arr[i];
+        register rec *s = m;
+        register rec *t = arr;
+        register rec *u;
+        register rec *v;
+        u = &arr[3];
+        v = p + 4;
+        printf("%d %d %d %d %d %d %d\n", p->a, q->a, r->b, s->a, t->b, u->a, v->b);
+        u += 2;
+        printf("%d %d\n", u->a, u - t);
+    }
+    {
+        register rec *w;
+        for (w = arr; w < arr + 10; w += 3)
+            printf("%d ", w->a);
+        printf("\n");
+    }
+}

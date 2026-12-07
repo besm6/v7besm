@@ -2195,16 +2195,19 @@ irptr slotRec;
 /* BRANCH's own target: it starts as the one the caller left in jumpTarget and
    is handed back through it, so the two are exchanged rather than shared. */
 int ownTarget;
+/* A register pointer declared without a value: a DEREF of nothing. */
+int noInit;
     rhsMode  =  true;
     if (errors && what != SETREG || curExpr == NULL)
         return;
+    noInit  =  what == SETREG && curExpr->op == DEREF && curExpr->expr1 == NULL;
     if (what == BRANCH)
         curExpr = zeroTest(curExpr);
     if (what == DOIT) {
         curExpr = dropValue(curExpr);
         regPtrNoValue = curExpr->op == RMWASSIGN && isRegPtr(curExpr->expr1);
     }
-    if (what != FORMOP)
+    if (what != FORMOP && ! noInit)
         genFullExpr(curExpr);
     switch (what) {
     case DOIT:
@@ -2222,17 +2225,19 @@ int ownTarget;
                a frame slot -- the slot number plus one in typ.p.psize; such
                an entry is loaded into M14 before each use. */
             helpExpr->typ.p.psize  =  0;
-            switch (il->st) {
+            switch (noInit ? stWORD : il->st) {
             case stWORD:
                 /* A pointer pinned in 2..6 lives there for its block; with
                    none free it lives in a frame slot, reloaded into M14
                    before each use.  Either way the initializer is never gone
-                   back to. */
+                   back to.  Without one, the place is all there is. */
                 spareRegs  =  auxRegs & freeRegs;
                 if (spareRegs) {
                     pinReg  =  minel(spareRegs);
-                    setAddrTo(pinReg);
-                    genOneOp();
+                    if (! noInit) {
+                        setAddrTo(pinReg);
+                        genOneOp();
+                    }
                     pinBit  =  E48 >> pinReg;
                     usedRegs &= ~pinBit;
                     freeRegs &= ~pinBit;
@@ -2240,10 +2245,12 @@ int ownTarget;
                     pinRegs |= pinBit;
                 } else {
                     pinReg  =  14;
-                    setAddrTo(pinReg);
-                    addToInsnList(KITA + pinReg);
-                    addInsnAndOffset(curFrameRegTemplate, curRout.localSize);
-                    genOneOp();
+                    if (! noInit) {
+                        setAddrTo(pinReg);
+                        addToInsnList(KITA + pinReg);
+                        addInsnAndOffset(curFrameRegTemplate, curRout.localSize);
+                        genOneOp();
+                    }
                     /* The slot is the pointer: assigned as a variable. */
                     slotRec  =  malloc(offsetof(identrec, szIdent));
                     { register identrec *ir = slotRec;
