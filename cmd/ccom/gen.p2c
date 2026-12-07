@@ -481,17 +481,19 @@ eptr c;
 } /* stripIdx */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* A routine as an operand: an external by its name, one of the file's by the
+   label at its entry, for the assembler to resolve. */
 static int allocGlobalObject(register irptr arg) {
-    if (arg->r1.pos == 0) {
-        if (arg->flags & [20, 21]) {
+int sym;
+    if (arg->flags & [20, 21]) {
+        sym  =  findExtern(arg->id);
+        if (sym == 0) {
             curVal.i  =  arg->id;
-            arg->r1.pos  =  allocExtSymbol(extSymMask);
-        } else {
-            arg->r1.pos  =  symTabPos;
-            putToSymTab(0U);
+            sym  =  allocExtSymbol(extSymMask);
         }
+        return sym;
     }
-    return arg->r1.pos;
+    return allocSymtab((macro * routSym + arg->r1.pos) & 0777777777777U);
 } /* allocGlobalObject */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%

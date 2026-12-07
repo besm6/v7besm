@@ -3,10 +3,11 @@
 
     irdump.py file.ir
 
-A record is a header word -- the kind in the bits from 42 up, the count of
-the words that follow in the low 15 -- and then those words, each six bytes, the
-high first.  Words print in octal, an integer (41 bits, two's complement)
-with its sign, and an identifier's name as text.
+A record is a header word -- the kind in the bits from 42 up -- and then its
+fields, each a word of six bytes, the high first.  There are no counts: the
+fields are read as the reader reads them (README, "Two passes").  A type
+prints as kind:psize[:bits][{its record}], an identifier as class:name, a tree
+in parentheses, prefix.
 """
 import sys
 
@@ -16,7 +17,29 @@ DOBODY DOCOND FOR FORCOND ENDFOR JUMPOUT LABEL GOTO SWITCH DEFAULT CASE
 ENDSWITCH BLOCK PIN ENDBLOCK RETURN BESMWORD BESMOP ENDBESM NAMES""".split()
 CLASSES = "TYPEID ENUMID ROUTINEID VARID FIELDID REGID STATICID".split()
 KINDNAMES = "void real scalar ptr array struct routine".split()
+BUILTINS = [None, "bool", "int", "unsigned", "char", "void*", "flatmem"]
 SIXBIT = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_$"
+# What each record carries: i an integer, w a raw word, t a type, d an
+# identifier, e a tree; a repeat is n followed by the group in brackets.
+FIELDS = {
+    "LINE": "i", "END": "i n[d]", "SETUP": "i", "STRING": "n[w] i",
+    "NAMES": "i n[w]", "CALLSEEN": "d", "EXTERN": "d",
+    "ROUTINE": "d i i i n[d d]", "ENDROUTINE": "i d", "INIT": "d i i n[w i i]",
+    "EXPR": "e", "COND": "e", "ENDIF": "i", "DOCOND": "e", "FOR": "e",
+    "FORCOND": "e", "ENDFOR": "e", "JUMPOUT": "w", "LABEL": "i i",
+    "GOTO": "i i", "SWITCH": "e", "CASE": "w", "ENDSWITCH": "t i",
+    "PIN": "d e", "ENDBLOCK": "i", "RETURN": "e e", "BESMWORD": "i",
+    "BESMOP": "i e i",
+}
+# ccom.cc's enum Operator, in its order: a node prints by its name.
+OPS = """SHLEFT SHRIGHT SETAND SETXOR SETOR MUL IMULOP RDIVOP IDIVOP IMODOP
+PLUSOP INTPLUS MINUSOP INTMINUS ANDOP OROP NEOP EQOP LTOP GEOP GTOP LEOP
+CONDOP ALTERN INCROP DECROP ASSIGNOP RMWASSIGN GETELT GETVAR GETENUM GETFIELD
+DEREF STKLVAL INDCALL PROCADDR ALNUM TOREAL TOINT TONAME NOTOP INEGOP RNEGOP
+BITNEGOP STANDPROC ADDROF COMMAOP NOOP""".split()
+GETVAR, GETENUM, GETFIELD, INDCALL, PROCADDR, ALNUM, STANDPROC = (
+    OPS.index(n) for n in
+    "GETVAR GETENUM GETFIELD INDCALL PROCADDR ALNUM STANDPROC".split())
 
 
 def name(w):
@@ -37,29 +60,130 @@ def signed(w):
     return w - (1 << 41) if w >> 40 else w
 
 
+class Reader:
+    def __init__(self, words):
+        self.words, self.pos = words, 0
+
+    def raw(self):
+        w = self.words[self.pos]
+        self.pos += 1
+        return w
+
+    def int(self):
+        return signed(self.raw() & ((1 << 41) - 1))
+
+    def sig(self):
+        return "[" + " ".join("%o:%s" % (self.raw(), self.type())
+                              for _ in range(self.int())) + "]"
+
+    def type(self):
+        w = self.raw()
+        code, bits, psize, pk = w & 0o77777, w >> 15 & 0o77, w >> 21 & 0o77777, w >> 44 & 7
+        s = "%s:%d:%d" % (KINDNAMES[pk], psize, bits)
+        if 1 <= code <= 6:
+            return s + "=" + BUILTINS[code]
+        if code != 7:
+            return s
+        kind = self.int()
+        if kind == 4:                       # array
+            rec = "%s %d %d" % (self.type(), self.int(), self.int())
+        elif kind == 2:                     # scalar
+            rec = "%d %d" % (signed(self.raw()), self.int())
+        elif kind == 3:                     # pointer
+            rec = self.type()
+        elif kind == 5:                     # structure
+            rec = "lsb=%d" % self.int()
+        elif kind == 6:                     # routine
+            rec = "%s %s %o" % (self.type(), self.sig(), self.raw())
+        else:
+            rec = "?"
+        return "%s{%s %s}" % (s, KINDNAMES[kind], rec)
+
+    def ident(self):
+        tag = self.int()
+        if tag == 0:
+            return "-"
+        if tag == 1:
+            return "flatmem"
+        cl = self.int()
+        n, off, t = name(self.raw()), self.int(), self.type()
+        c = CLASSES[cl] if 0 <= cl < len(CLASSES) else str(cl)
+        s = "%s:%s@%o:%s" % (c, n, off & 0o77777777, t)
+        if c in ("VARID", "STATICID", "REGID"):
+            s += "=%d" % self.int()
+        elif c == "FIELDID":
+            s += " up=%s fpk=%o" % (self.type(), self.raw())
+        elif c == "ENUMID":
+            s += "=%d" % signed(self.raw())
+        elif c == "ROUTINEID":
+            s += " fl=%o .Lr%d %s" % (self.raw(), self.int(), self.sig())
+        return s
+
+    def args(self):
+        return "[" + " ".join(self.tree() for _ in range(self.int())) + "]"
+
+    def tree(self):
+        w = self.int()
+        if w == 0:
+            return "()"
+        op, has1, has2 = w & 0o377, w >> 8 & 1, w >> 9 & 1
+        parts = [OPS[op] if op < len(OPS) else "op%d" % op, self.type()]
+        if op == GETVAR or op == PROCADDR:
+            parts.append(self.ident())
+        elif op == GETENUM:
+            parts += ["%o" % self.raw(), str(self.int())]
+        elif op == GETFIELD:
+            parts += [self.tree(), self.ident()]
+        elif op == STANDPROC:
+            parts += [self.tree(), str(self.int())]
+        elif op == ALNUM:
+            parts += [self.ident(), self.args()]
+        elif op == INDCALL:
+            parts += [self.tree(), self.args()]
+        else:
+            if has1:
+                parts.append(self.tree())
+            if has2:
+                parts.append(self.tree())
+        return "(" + " ".join(parts) + ")"
+
+    def fields(self, spec):
+        out, items, i = [], spec.split(), 0
+        while i < len(items):
+            f = items[i]
+            if f.startswith("n["):
+                group = [f[2:]]
+                while not group[-1].endswith("]"):
+                    i += 1
+                    group.append(items[i])
+                group[-1] = group[-1][:-1]
+                for _ in range(self.int()):
+                    out.append(self.fields(" ".join(group)))
+            else:
+                out.append({"i": lambda: str(self.int()),
+                            "w": lambda: "%o" % self.raw(),
+                            "t": self.type, "d": self.ident,
+                            "e": self.tree}[f]())
+            i += 1
+        return " ".join(out)
+
+
 def main():
     data = open(sys.argv[1], "rb").read()
     words = [int.from_bytes(data[i:i + 6], "big") for i in range(0, len(data), 6)]
-    i = 0
+    r = Reader(words)
     indent = 0
-    while i < len(words):
-        h = words[i]
-        kind, n = h >> 42, h & 0o77777
-        body = [signed(w) for w in words[i + 1:i + 1 + n]]
-        i += 1 + n
+    while r.pos < len(words):
+        kind = r.raw() >> 42
         k = KINDS[kind - 1] if 1 <= kind <= len(KINDS) else "?%d" % kind
         if k in ("ENDSTMT", "ENDFOR", "ENDROUTINE"):
             indent -= 1
-        text = " ".join("%o" % w if w >= 0 else "-%o" % -w for w in body)
-        if k == "ID" and len(body) >= 3:
-            cl = CLASSES[body[1]] if 0 <= body[1] < len(CLASSES) else body[1]
-            text = "#%d %s %s  %s" % (body[0], cl, name(body[2]), text)
-        elif k == "TYPE" and len(body) >= 2:
-            kn = KINDNAMES[body[1]] if 0 <= body[1] < len(KINDNAMES) else body[1]
-            text = "#%d %s  %s" % (body[0], kn, text)
+        text = r.fields(FIELDS.get(k, ""))
         print("%s%s %s" % ("  " * max(indent, 0), k, text))
         if k in ("STMT", "FOR", "ROUTINE"):
             indent += 1
+        if k == "END":
+            break
 
 
 if __name__ == "__main__":

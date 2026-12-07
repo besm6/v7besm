@@ -64,7 +64,7 @@ cannot guard, and both bind in practice: **no struct may exceed 4,096 words** (a
 stack**, where a long function costs 1.5–2 words per source line before any array.
 `cmd/README.md` §6 is the account.
 
-**The root image has 867 free blocks of 2000**, the `/usr` pack 1,096 and the test pack 1,686.
+**The root image has 867 free blocks of 2000**, the `/usr` pack 1,115 and the test pack 1,686.
 **Take the number from a build** — `b6fsutil` prints it on every image — rather than from this
 sentence, which has drifted before. Which disk you are spending depends on the `DEST`: a
 `usr/…` path costs the `/usr` pack, everything else the root. Budget more than the program: a directory it needs is a

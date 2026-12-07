@@ -566,11 +566,8 @@ static void cgEntry() {
 int k;
     { register identrec *pn = curRout.procName;
         padToLeft();
-        k  =  pn->r1.pos;
-        if (k && ! has(pn->flags, 20))
-            symTab[k - 074000]  =
-                041000000 + (moduleOffset - 040000 & halfWord);
-        pn->r1.pos  =  moduleOffset;
+        if (pn->r1.pos)
+            fprintf(asmOut, ".Lr%d:\n", pn->r1.pos);
         k  =  argWords(pn->r1.sig) + (typeSize(pn->typ) > 1);
         if (has(pn->flags, 22)) {
             fprintf(asmOut, "    .globl ");
@@ -786,15 +783,4 @@ extern void cgExtern(irptr var) {
     curVal.i  =  var->id;
     var->value  =  allocExtSymbol(extSymMask);
 } /* cgExtern */
-//
-//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-/* The parser's arena rolled back to addr.  Nothing here: the IR's writer
-   forgets what lay above. */
-extern void cgRollup(int addr) {
-} /* cgRollup */
-//
-//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-/* Set-up begins (on) or is over.  Nothing here: the IR's writer numbers what
-   it makes. */
-extern void cgBuiltins(int on) {
-} /* cgBuiltins */
+

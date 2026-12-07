@@ -78,6 +78,8 @@ static irptr curIdRec, workidr;
 int isPredefined, declFlag, retSeen, inTypeDef, hadParens, externDecl,
     staticDecl, undefSeen;
 static int bodyStatSys;
+/* The routines so far: one with a body is the label .Lr<n> (r1.pos). */
+static int routLabs;
 static int errName;
 static tptr specType, standIn, typedRetType;
 // Words placed by the initializer parseInitializer has just read, which
@@ -259,7 +261,6 @@ static void regSysProc(int procId) {
 static void mainProgram() { /* mainProgram */
 int topSize, savedIdent;
 irptr programObj;
-    cgBuiltins(true);
     boolType.rep = malloc(offsetof(types, szScalar));
     { register types *ty = (boolType.rep);
         ty->numen  =  2;
@@ -381,7 +382,6 @@ irptr programObj;
     temptype  =  intType;
     regSysProc(t'card');
     regSysProc(t'minel');
-    cgBuiltins(false);
     /* The first token of the source is read here, not by the caller: sources
        usually open with a type keyword (int, void), so the predefined type
        names must already be registered.  lookupMode is still lookUse. */
@@ -1136,7 +1136,8 @@ routState saved;
                     ir->r1.sig  =  NULL;
                     ir->r2.preDefLink  =  NULL;
                     ir->flags  =  [0:15];
-                    ir->r1.pos  =  0;
+                    ++routLabs;
+                    ir->r1.pos  =  routLabs;
                     curFrameRegTemplate += frameRegTemplate;
                     /* A result wider than a word comes back through a pointer
                        passed ahead of the arguments: the first word is its. */

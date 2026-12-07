@@ -146,6 +146,8 @@ int entry, kind;
         /* The symbol is in 12 bits, as in a short address. */
         if ((entry >> 24 & 07777) + 070000 == strSym)
             fprintf(asmOut, " .Ls%d", entry & 077777);
+        else if ((entry >> 24 & 07777) + 070000 == routSym)
+            fprintf(asmOut, " .Lr%d", entry & 077777);
         else {
             putSymRef((entry >> 24 & 07777) + 070000);
             putOffset(entry);

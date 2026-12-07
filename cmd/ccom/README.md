@@ -181,17 +181,17 @@ reaches it off r1; the others pay a `utc`, in some 400 places.
 | Unit | Text | Arena while compiling it |
 |---|--:|--:|
 | `lex` | 1,054 | 3,281 |
-| `out` | 1,133 | 3,167 |
+| `out` | 1,179 | 3,202 |
 | `types` | 279 | 1,906 |
-| `expr` | 1,332 | 3,971 |
-| `gen` | 2,688 | 3,960 |
-| `parse` | 1,046 | 3,513 |
+| `expr` | 1,332 | 3,968 |
+| `gen` | 2,663 | 3,939 |
+| `parse` | 1,057 | 3,537 |
 | `stmt` | 1,036 | 3,805 |
-| `cgstmt` | 893 | 3,597 |
+| `cgstmt` | 878 | 3,612 |
 | `decl` | 1,123 | 3,343 |
-| `work` | 1,638 | 3,958 |
-| `irw` | 902 | 3,311 |
-| `irr` | 1,057 | 3,388 |
+| `work` | 1,635 | 3,952 |
+| `irw` | 675 | 3,112 |
+| `irr` | 975 | 3,358 |
 
 `gen`, the code generator, left `work` once its two routines nested in `programme`, `genFullExpr` and
 `formOperator`, could stand at file scope. They took the three of `programme`'s locals only they used;
@@ -274,57 +274,66 @@ pass writes: `test/twopass.sh` (ctest `ccom_twopass`) compares them on every cas
 had the room for a writer and a reader. `ccom`, the one-pass native compiler, is still built, for the
 fixpoint (`ccom_self`) and `test/simh.sh`, but not installed.
 
-**Records.** A header word, the kind from bit 42 up and the count of the words that follow in the low
-15 bits, and those words. Words are the machine's, six bytes, the high first, as the native passes
-will write them, so that the host's IR and theirs can be compared byte for byte: an integer is 41
-bits of two's complement, and a name, a set or a constant is its word as it stands. A type word is
-laid out as the native `pckrep` (the record's number in the low 15 bits, then `bits`, `psize`, `pad`
-and `pk`), the host's own being in another order; the packed words of a signature and a field are the
-same in both. A literal the parser makes carries a zero in its second word on both, which the code
-generator copies. `SETUP` carries `-c`, the one option the code generator reads; pass 2 takes
-none of its own.
-`LINE` gives the source line of what follows, for the code generator's errors, which pass 2 reports
-with that line and without the text. `END` ends the file with the size of the module's data and the
-variables the file exports, in the order the parser's symbol table holds them.
+**No tables.** Neither pass keeps a table for the IR. A record is written as it is made and read as
+it comes, a type or an identifier goes out inline each time it is named, and whatever pass 2 alone
+would have had to remember is either a label for `b6as` to resolve or something it finds in what the
+code generator already has:
 
-**Types and identifiers** are numbered objects (an enumeration's TYPE record lists its members). The
-seven the code generator knows by identity -- the records of `bool`, `int`, `unsigned`, `char`,
-`void *` and the flat memory array, and `flatMemVar` -- are 1 to 7, and each pass makes its own; the
-rest take numbers as they are first named.
-A `TYPE` or `ID` record defines a number from the fields the code generator reads, and is written
-again whenever they change, which is how an array sized by its initializer reaches pass 2. Numbers are not reused: an object the parser's arena gives
-back is forgotten, and whatever is made in its place later is a new number. In a type word the
-number takes the record's arena index; a pointer carried in the word refers to its base's record.
-What the code generator writes into an object stays its own: an external's symbol. Pass 2 keeps its objects in a pool the statements' rollbacks
-never reach, and its trees in the arena, which each statement gives back as in pass 1.
+- a wide string is the pool label `.Ls<k>`, and an enumeration's name table is too, the parser numbering
+  both (`poolLabs`) and keeping a table's number in its type's `start`;
+- a routine of the file is the label `.Lr<n>` at its entry, numbered by the parser when it makes the
+  routine's record (`r1.pos`), and a call names the label; an external routine (flags 20, 21) or
+  variable is named by its symbol, which pass 2 finds by name (`findExtern`);
+- a call takes every scratch register as clobbered, a routine of the file's as an external's: the
+  registers the code generator used to write into a routine's flags changed the text of no test and
+  no unit;
+- a register pointer carries its pin's ordinal, which the parser counts (`irPins`, saved in the
+  block's frame): register formals first, in the order `pinFormals` pins them, then each `PIN`; pass 2
+  walks `pinList` to it.
+
+**Records.** A header word, the kind from bit 42 up, and then the record's fields, with no count: the
+reader reads them as it parses them, and `tools/irdump.py` does the same. Words are the machine's, six
+bytes, the high first, so that the host's IR and the native passes' can be compared byte for byte: an
+integer is 41 bits of two's complement, and a name, a set or a constant is its word as it stands.
+`SETUP` carries `-c`, the one option the code generator reads; pass 2 takes none of its own. `LINE`
+gives the source line of what follows, for the code generator's errors, which pass 2 reports with that
+line and without the text. `END` ends the file with the size of the module's data and the variables
+the file exports, in the order the parser's symbol table holds them. Kinds 2 and 3 are unused.
+
+**Types and identifiers** are shallow, as far as the code generator reads them. A type word is laid
+out as the native `pckrep`, with `bits`, `psize`, `pad` and `pk`, and in its low 15 bits: 0, no record;
+1 to 6, one of the records the code generator knows by identity, which each pass makes for itself
+(`bool`, `int`, `unsigned`, `char`, `void *` and the flat memory array); 7, a record that follows. A
+pointer's carries its base, an array's its element type, `perword` and `asize`, a routine's its result,
+signature and flags, a scalar's `numen` and `start`, and a structure's only `lsbord`: pass 2 never reads
+a member list, which is also why no definition can contain itself. A pointer carried in the word gives
+its base's record. An identifier is 0 (none), 1 (`flatMemVar`) or 2 and its class, name, offset, type
+and what its class carries: a variable's value, a field's structure and packing, an enumerator's value,
+a routine's flags, label and signature, a register pointer's ordinal.
 
 **Trees** are written in prefix order: a node's word (its operator, and which children follow), its
-type, then what the operator carries, a number, an identifier or the arguments of a call. A node met
-again within a record is named by its place, so a shared subtree stays shared.
+type, then what the operator carries, a number, an identifier or the arguments of a call. A subtree
+the parser shares is written each time it is met; written twice, the text is the same on every input.
 
-**Numbers only pass 2 knows.** A string wider than a word is a `STRING` record at the point it is
-pooled, under its label, which the parser's tree holds as well. An
-external variable's value is 074000 in pass 1, which only tells it from an offset in the data; its
-`EXTERN` record allocates the symbol in pass 2, which finds it again by name in its own symbol table
-wherever the variable is named (`findExtern`). A register pointer's
-name stays in the tree, as it does in one pass now, and its `PIN` record says what it stands for.
+**Memory.** Pass 2 makes everything a record names in the arena. A statement gives back what it made
+at `ENDSTMT`, a routine at `ENDROUTINE`, and an `EXTERN`, `INIT` or `CALLSEEN` record at its own end.
+A statement's frame -- the parser's `cgframe`, which lived on its stack -- is a cell in the arena with
+the statement's mark and a link to the one outside it, copied out before the mark is given back; a
+`FOR` pushes one without a mark, which its statement's end gives back.
 
-**Frames.** The parser's `cgframe`s live on its stack, which the IR cannot carry: pass 2 pushes one
-for each `STMT` and `FOR` and pops it at `ENDSTMT` and `ENDFOR`, and the records in between act on
-the innermost.
+**The price** is the IR's size: `gen`'s is 60,674 words, where numbered definitions wrote a third of
+that. On the machine it goes to a temporary file, and `test/simh.sh` compiles every unit with both
+passes in 43 seconds of the host's time.
 
 **The native first pass.** `ccom1` is the front units with `irw.p2c` in place of `cgstmt`, `gen` and
 `out`: the same `cg*` entry points, each writing its record, and `main1.p2c` for a driver. It writes
-the bytes `b6ccom -1` writes, of every case and unit (`test/pass1.sh`, ctest `ccom_pass1`). Its
-objects are found by address in a table of 800 entries chained from 256 buckets, with a checksum of
-what was last sent where the host keeps the words; `cgBuiltins` numbers the seven at the end of
-set-up. Getting the two to agree byte for byte
-found what the text never showed: two places in the host that kept a stale descriptor when making a
-new type (`mkIntScl`, `getPtrType`'s fallback), `void *` given 15 bits in the host and 48 in the
-native, words the native left as the arena had them (a routine type's parameter offsets, the name of
-a wide result's pointer, the module record's class), and the two reading the token after a block's
-brace at different points. `ccom1` is 21,217 words, most of what it saves on the code generator spent
-on the writer's tables; compiling `work` takes 3,412 of its 6,400 words of arena.
+the bytes `b6ccom -1` writes, of every case and unit (`test/pass1.sh`, ctest `ccom_pass1`). Getting
+the two to agree byte for byte found what the text never showed: two places in the host that kept a
+stale descriptor when making a new type (`mkIntScl`, `getPtrType`'s fallback), `void *` given 15 bits
+in the host and 48 in the native, words the native left as the arena had them (a routine type's
+parameter offsets, the name of a wide result's pointer, the module record's class), and the two
+reading the token after a block's brace at different points. `ccom1` is 15,071 words; compiling
+`work` takes 3,372 of its 12,544 words of arena.
 
 **The native second pass.** `ccom2` is `irr.p2c` with `cgstmt`, `gen`, `out` and `types`, the
 type helpers the code generator shares with the parser, moved out of `expr` for it. The parser's
@@ -333,10 +342,8 @@ facts the code generator reads -- the built-in types, `curRout`, the nesting and
 generator's own state (`liveRegs`, `pinList`, `objHalfIdx` ...) moved from `work` into its units, and
 `finalize` takes the exported variables as a list, the parser's in `ccom` and the END record's in
 `ccom2`. From `b6ccom -1`'s IR it writes what `b6ccom -2` writes, of every case and unit
-(`test/pass2.sh`, ctest `ccom_pass2`). Its types and identifiers live in a pool of two thirds of the
-arena, a type's record 4 words and an identifier's 8; the statements take and give back the rest.
-`ccom2` is 18,591 words with 9,024 of arena; compiling `gen`'s IR leaves 1,914 words of the pool and
-uses 1,362 of the statements' 3,008.
+(`test/pass2.sh`, ctest `ccom_pass2`). `ccom2` is 14,270 words with 13,312 of arena;
+compiling `work`'s IR takes 2,586 of them.
 
 The IR of `work` is 18,598 words in 4,464 records: expression trees 7,540, the 381 identifier records
 3,085, conditions 2,222, line records 1,958. Its text is 42,411 bytes.
@@ -540,8 +547,9 @@ of image.
 
 ## Does the compiler fit?
 
-`ccom`, the one-pass native compiler, is 21,920 words of 28,672, and its arena takes what is left: 5,696 words, of which
-compiling `expr` needs 3,971, and that is the tightest thing about it. The two big files use the buffers
+`ccom`, the one-pass native compiler, is 21,947 words of 28,672, and its arena takes what is left: 5,696 words, of which
+compiling `expr` needs 3,968, and that is the tightest thing about it. The two passes the machine runs
+are 15,071 and 14,270 words, with 12,544 and 13,312 of arena ("Two passes"). The two big files use the buffers
 stdio keeps for stdin and stdout (`lib/iobufs.c`), since nothing is left for malloc; a first version let
 it fail, and made a system call per character. A program of one's own starts with 6,733 of them free.
 Before the port I had estimated 28,297 in all, arena included.

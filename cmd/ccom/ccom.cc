@@ -126,6 +126,7 @@ const int64_t
 const int64_t
     macro = 0100000000,
     strSym = 073777,              /* a string's label: .Ls<k> */
+    routSym = 073776,             /* a routine's label: .Lr<n> */
     mdNoElide = 8,
     insnNoElide = 8 * macro,      /* bit 27 */
     mcJUMP = 2,
@@ -527,14 +528,6 @@ std::string Real::print() const
 int64_t heap[32768];
 // The IR (see "The intermediate representation"): which pass this is.
 static int irPass;                  // 0: one pass; 1: writes the IR; 2: reads it
-static void irForget(int64_t idx);
-/* The parser's arena rolled back to idx: the IR's writer forgets what lay
-   above. */
-static void cgRollup(int64_t idx)
-{
-    if (irPass == 1)
-        irForget(idx);
-}
 int64_t heapBase = 100, heapLimit = 074000;
 int64_t avail = 100, maxHeap;
 // The source line being read when the arena reached maxHeap, for -V.
@@ -633,7 +626,6 @@ void rollup(void * p)
         maxHeapLine = lineCnt;
     }
     avail = reinterpret_cast<int64_t*>(p) - heap;
-    cgRollup(avail);
     if (heap + avail != p) {
         fprintf(stderr, "Cannot rollup to unaligned pointer %p\n", p);
         exit(1);
@@ -1391,6 +1383,8 @@ void putSymRef(int64_t addr)
         /* The symbol is in 12 bits, as in a short address. */
         if ((entry >> 24 & 07777) + 070000 == strSym)
             fprintf(asmOut, " .Ls%ld", (long)(entry & 077777));
+        else if ((entry >> 24 & 07777) + 070000 == routSym)
+            fprintf(asmOut, " .Lr%ld", (long)(entry & 077777));
         else {
             putSymRef((entry >> 24 & 07777) + 070000);
             putOffset(entry);
@@ -4927,18 +4921,22 @@ static void genGetElt(ExprPtr exprToGen)
     *insnList = insnCopy;
 } /* genGetElt */
 
+/* The routines so far: one with a body is the label .Lr<n> (r1.pos). */
+static int64_t routLabs;
+
+/* A routine as an operand: an external by its name, one of the file's by the
+   label at its entry, for the assembler to resolve. */
 int64_t allocGlobalObject(IdentRecPtr arg)
 {
-    if (arg->r1.pos == 0) {
-        if ((arg->flags() & Bits(20, 21))) {
+    if ((arg->flags() & Bits(20, 21))) {
+        int64_t sym = findExtern(arg->id);
+        if (sym == 0) {
             curVal.ii = arg->id;
-            arg->r1.pos = allocExtSymbol(extSymMask);
-        } else {
-            arg->r1.pos = symTabPos;
-            putToSymTab(0);
+            sym = allocExtSymbol(extSymMask);
         }
+        return sym;
     }
-    return arg->r1.pos;
+    return allocSymtab((macro * routSym + arg->r1.pos) & 0777777777777L);
 }
 
 static void genEntry(ExprPtr exprToGen)
@@ -8407,19 +8405,12 @@ enum IrKind {
 
 static FILE * irFile;
 
-// Records and objects.  An object -- a type's record or an identifier -- is
-// known by a number; the ones made before the source is read are numbered in
-// the order they are made, the same in both passes, and the rest as they are
-// first named.  A number's record is sent again whenever what it says has
-// changed since it was last sent.
-static std::map<int64_t, int64_t> irNum;    // arena index -> number
-static std::map<int64_t, std::vector<int64_t>> irSent;
-static std::set<int64_t> irBusy;
-static int64_t irNext;
-static std::vector<std::vector<int64_t>> irBuf;    // records being built
+// A record is its header word, the kind in the bits from 42 up, and then its
+// fields, written as they come: nothing is kept but the source line last
+// written and, for the register pointers, how many are pinned.
 static int64_t irLine = -1;
-static std::map<ExprPtr, int64_t> irSeen;  // a record's nodes, for sharing
-static int64_t irNodes;
+static int64_t irPins;          // pins open: a register pointer's ordinal
+static int64_t irDepth;         // types within types, a guard
 
 // A word of the machine, six bytes, the high first.
 static void irPut(int64_t w)
@@ -8432,105 +8423,41 @@ static void irPut(int64_t w)
 static void irW(int64_t w)
 {
     if (w >= (int64_t(1) << 40) or w < -(int64_t(1) << 40)) {
-        fprintf(stderr, "%s: IR: %ld is no integer of the machine "
-                "(record of kind %ld, word %zu)\n", progname, (long)w,
-                (long)irBuf.back()[0], irBuf.back().size());
+        fprintf(stderr, "%s: IR: %ld is no integer of the machine\n",
+                progname, (long)w);
         exit(1);
     }
-    irBuf.back().push_back(w & INT41_MASK);
+    irPut(w & INT41_MASK);
 }
 
 // A word's bits as they are: a name, a set, a constant.
 static void irWP(int64_t w)
 {
-    irBuf.back().push_back(w & MASK48);
+    irPut(w & MASK48);
 }
 
 static void irOpen(int64_t kind)
 {
-    if (kind != IR_TYPE and kind != IR_ID) {
-        if (lineCnt != irLine) {
-            irLine = lineCnt;
-            irPut(int64_t(IR_LINE) << 42 | 1);
-            irPut(lineCnt);
-        }
-        irSeen.clear();
-        irNodes = 0;
+    if (lineCnt != irLine) {
+        irLine = lineCnt;
+        irPut(int64_t(IR_LINE) << 42);
+        irPut(lineCnt);
     }
-    irBuf.emplace_back();
-    irBuf.back().push_back(kind);
+    irPut(kind << 42);
 }
 
-static void irClose()
+// The records the code generator knows by identity, which both passes make
+// for themselves: 1 to 6 in a type word.
+static int64_t irBuiltin(TypesPtr r)
 {
-    std::vector<int64_t> r = std::move(irBuf.back());
-    irBuf.pop_back();
-    size_t n = r.size() - 1;
-    if (n >= 0100000) {
-        fprintf(stderr, "%s: IR record of %zu words\n", progname, n);
-        exit(1);
-    }
-    irPut(r[0] << 42 | int64_t(n));       // the rest are machine words already
-    for (size_t i = 1; i <= n; ++i)
-        irPut(r[i]);
+    TypesPtr reps[] = { BooleanType.rep(), IntegerType.rep(),
+                        UnsignedType.rep(), CharType.rep(), voidPtr.rep(),
+                        flatMemType.rep() };
+    for (int i = 0; i < 6; ++i)
+        if (r == reps[i])
+            return i + 1;
+    return 0;
 }
-
-// A definition goes out only if it says something new about its number.
-static void irCloseDef(int64_t num)
-{
-    std::vector<int64_t> & r = irBuf.back();
-    std::vector<int64_t> body(r.begin() + 1, r.end());
-    auto it = irSent.find(num);
-    if (it != irSent.end() and it->second == body) {
-        irBuf.pop_back();
-        return;
-    }
-    irSent[num] = body;
-    irClose();
-}
-
-static int64_t irNumber(void * p)
-{
-    int64_t idx = reinterpret_cast<int64_t *>(p) - heap;
-    auto it = irNum.find(idx);
-    if (it != irNum.end())
-        return it->second;
-    return irNum[idx] = ++irNext;
-}
-
-// Set-up is over: what it made is numbered.
-// The objects the code generator knows by identity, which both passes make
-// for themselves: numbers 1 to 7, in this order.
-static std::vector<int64_t> irBuiltinList()
-{
-    void * objs[] = { BooleanType.rep(), IntegerType.rep(), UnsignedType.rep(),
-                      CharType.rep(), voidPtr.rep(), flatMemType.rep(),
-                      flatMemVar };
-    std::vector<int64_t> v;
-    for (void * o : objs)
-        v.push_back(reinterpret_cast<int64_t *>(o) - heap);
-    return v;
-}
-
-static void irBuiltinsDone()
-{
-    std::vector<int64_t> v = irBuiltinList();
-    for (size_t i = 0; i < v.size(); ++i)
-        irNum[v[i]] = int64_t(i) + 1;
-    irNext = int64_t(v.size());
-}
-
-// The arena rolled back to idx: what lay above is gone, and a record made
-// there later is another object.
-static void irForget(int64_t idx)
-{
-    for (auto it = irNum.lower_bound(idx); it != irNum.end(); ) {
-        irSent.erase(it->second);
-        it = irNum.erase(it);
-    }
-}
-
-static int64_t irId(IdentRecPtr id);
 
 // The kind of the record a type word points to: its own, except for a pointer
 // carried in the word, whose record is its base's.
@@ -8541,16 +8468,8 @@ static int64_t irRepKind(TPtr t)
     return t.p.pk;
 }
 
-static int64_t irDefType(TypesPtr r, int64_t kind);
-
-// A type word, laid out as the native compiler's pckrep: the record's number
-// in the low 15 bits, then bits:6, psize:15, pad:8 and pk:3.
-static int64_t irType(TPtr t)
-{
-    int64_t num = t.p.rep ? irDefType(t.rep(), irRepKind(t)) : 0;
-    return num | int64_t(t.p.bits) << 15 | int64_t(t.p.psize) << 21 |
-           int64_t(t.p.pad) << 36 | int64_t(t.p.pk) << 44;
-}
+static void irType(TPtr t);
+static void irId(IdentRecPtr id);
 
 static void irSig(SigPtr s)
 {
@@ -8560,47 +8479,47 @@ static void irSig(SigPtr s)
     irW(n);
     for (; s; s = s->next) {
         irWP(s->s1.s1word & 0777777777);   // pclass:3, poffset:24
-        irWP(irType(s->ptyp));
+        irType(s->ptyp);
     }
 }
 
-static int64_t irDefType(TypesPtr r, int64_t kind)
+// A type word, laid out as the native compiler's pckrep, the low 15 bits
+// saying what its record is: none (0), a built-in (1 to 6), or the one that
+// follows (7), as far as the code generator reads it.
+static void irType(TPtr t)
 {
-    int64_t num = irNumber(r);
-    if (irBusy.count(num))
-        return num;
-    irBusy.insert(num);
-    irOpen(IR_TYPE);
-    irW(num);
+    int64_t code = t.p.rep ? irBuiltin(t.rep()) : 0;
+    if (t.p.rep and code == 0)
+        code = 7;
+    irWP(code | int64_t(t.p.bits) << 15 | int64_t(t.p.psize) << 21 |
+         int64_t(t.p.pad) << 36 | int64_t(t.p.pk) << 44);
+    if (code != 7)
+        return;
+    if (++irDepth > 64) {
+        fprintf(stderr, "%s: IR: types nested too deep\n", progname);
+        exit(1);
+    }
+    TypesPtr r = t.rep();
+    int64_t kind = irRepKind(t);
     irW(kind);
     switch (kind) {
     case kindArray:
-        irWP(irType(r->base));
+        irType(r->base);
         irW(r->perword);
         irW(r->asize);
         break;
-    case kindScalar: {
-        // The members by number, so that none nests in the one before.
-        int64_t n = 0;
-        for (IdentRecPtr m = r->enums; m; m = m->list())
-            ++n;
-        irW(n);
-        for (IdentRecPtr m = r->enums; m; m = m->list())
-            irW(irId(m));
+    case kindScalar:
         irWP(r->numen);                 // 2^40 values for an unsigned type
         irW(r->start);
-    } break;
         break;
     case kindPtr:
-        irWP(irType(r->sbase));
+        irType(r->sbase);
         break;
-    case kindStruct:
-        irWP(irType(r->variants));
-        irW(r->flag);
+    case kindStruct:                    // never its members
         irW(r->lsbord);
         break;
     case kindRoutine:
-        irWP(irType(r->rresult));
+        irType(r->rresult);
         irSig(r->rparams);
         irWP(r->rflags);
         break;
@@ -8609,32 +8528,34 @@ static int64_t irDefType(TypesPtr r, int64_t kind)
                 (long)kind);
         exit(1);
     }
-    irCloseDef(num);
-    irBusy.erase(num);
-    return num;
+    --irDepth;
 }
 
-static int64_t irId(IdentRecPtr id)
+// An identifier: none (0), the flat memory array (1), or one that follows
+// (2), as far as the code generator reads it.
+static void irId(IdentRecPtr id)
 {
-    if (id == NULL)
-        return 0;
-    int64_t num = irNumber(id);
-    if (irBusy.count(num))
-        return num;
-    irBusy.insert(num);
-    irOpen(IR_ID);
-    irW(num);
+    if (id == NULL) {
+        irW(0);
+        return;
+    }
+    if (id == flatMemVar) {
+        irW(1);
+        return;
+    }
+    irW(2);
     irW(id->pck.cl);
     irWP(id->id);
     irW(id->pck.offset);
-    irWP(irType(id->typ));
+    irType(id->typ);
     switch (id->pck.cl) {
     case VARID:
     case STATICID:
+    case REGID:                     // its pin's ordinal
         irW(id->value());
         break;
     case FIELDID:
-        irWP(irType(id->uptype()));
+        irType(id->uptype());
         irWP(id->fpk.fpkword & 017777);    // pckfield:1, shift:6, width:6
         break;
     case ENUMID:
@@ -8642,20 +8563,18 @@ static int64_t irId(IdentRecPtr id)
         break;
     case ROUTINEID:
         irWP(id->flags());
+        irW(id->r1.pos);                // its label
         irSig(id->sig());
         break;
-    default:                        // TYPEID, REGID: nothing more
+    default:                        // TYPEID: nothing more
         break;
     }
-    irCloseDef(num);
-    irBusy.erase(num);
-    return num;
 }
 
 // A tree, in prefix order: a node's word says what it is and which of its
 // two children follow, then its type, then what its operator carries.  A
-// node met again within the record is named by its place.
-enum { IR_NULL = 0, IR_NODE = 1, IR_AGAIN = 2 };
+// subtree the parser shares is written each time it is met.
+enum { IR_NULL = 0, IR_NODE = 1 };
 
 static void irTree(ExprPtr e);
 
@@ -8675,12 +8594,6 @@ static void irTree(ExprPtr e)
         irW(IR_NULL);
         return;
     }
-    auto it = irSeen.find(e);
-    if (it != irSeen.end()) {
-        irW(int64_t(IR_AGAIN) << 16 | it->second);
-        return;
-    }
-    irSeen[e] = irNodes++;
     bool has1 = false, has2 = false;
     switch (e->op) {
     case GETVAR: case GETENUM: case PROCADDR: case GETFIELD:
@@ -8696,28 +8609,28 @@ static void irTree(ExprPtr e)
     }
     irW(int64_t(IR_NODE) << 16 | int64_t(has2) << 9 | int64_t(has1) << 8 |
         e->op);
-    irWP(irType(e->vt.typ));
+    irType(e->vt.typ);
     switch (e->op) {
     case GETVAR:
-        irW(irId(e->id1));
+        irId(e->id1);
         break;
     case GETENUM:
         irWP(e->num1);
         irW(e->num2);
         break;
     case PROCADDR:
-        irW(irId(e->id2));
+        irId(e->id2);
         break;
     case GETFIELD:
         irTree(e->expr1);
-        irW(irId(e->id2));
+        irId(e->id2);
         break;
     case STANDPROC:
         irTree(e->expr1);
         irW(e->num2);
         break;
     case ALNUM:
-        irW(irId(e->id2));
+        irId(e->id2);
         irArgs(e->expr1);
         break;
     case INDCALL:
@@ -8736,21 +8649,18 @@ static void irTree(ExprPtr e)
 static void irRec(int64_t kind)
 {
     irOpen(kind);
-    irClose();
 }
 
 static void irRecTree(int64_t kind, ExprPtr e)
 {
     irOpen(kind);
     irTree(e);
-    irClose();
 }
 
 static void irRecWord(int64_t kind, int64_t w)
 {
     irOpen(kind);
     irW(w);
-    irClose();
 }
 // ----------------------------------------------------------------------------
 
@@ -8997,7 +8907,7 @@ void cgEndFor(CgFrame &f, ExprPtr step)
 void cgJumpOut(int64_t ident)
 {
     if (irPass == 1) {
-        irOpen(IR_JUMPOUT); irWP(ident); irClose();
+        irOpen(IR_JUMPOUT); irWP(ident);
         return;
     }
     StrLabel * curLab = strLabList;
@@ -9020,7 +8930,7 @@ static int64_t labOff[20];
 void cgLabel(int64_t idx, bool isNew)
 {
     if (irPass == 1) {
-        irOpen(IR_LABEL); irW(idx); irW(isNew); irClose();
+        irOpen(IR_LABEL); irW(idx); irW(isNew);
         return;
     }
     liveRegs = pinRegs;
@@ -9044,7 +8954,7 @@ void cgLabel(int64_t idx, bool isNew)
 void cgGoto(int64_t idx, bool isNew)
 {
     if (irPass == 1) {
-        irOpen(IR_GOTO); irW(idx); irW(isNew); irClose();
+        irOpen(IR_GOTO); irW(idx); irW(isNew);
         return;
     }
     disableNorm();
@@ -9121,7 +9031,7 @@ void cgDefault()
 void cgCase(Word value)
 {
     if (irPass == 1) {
-        irOpen(IR_CASE); irWP(value.ii); irClose();
+        irOpen(IR_CASE); irWP(value.ii);
         return;
     }
     CaseChainPtr cl, cur, prev = NULL;
@@ -9147,7 +9057,7 @@ void cgCase(Word value)
 void cgEndSwitch(TPtr labelType, bool ok)
 {
     if (irPass == 1) {
-        irOpen(IR_ENDSWITCH); irWP(irType(labelType)); irW(ok); irClose();
+        irOpen(IR_ENDSWITCH); irType(labelType); irW(ok);
         return;
     }
     const int64_t caseTabMin = 9; // clause count from which a switch indexes
@@ -9284,6 +9194,7 @@ void cgEndStmt(CgFrame &f)
 void cgBlock(CgFrame &f)
 {
     if (irPass == 1) {
+        f.a = irPins;
         irRec(IR_BLOCK);
         return;
     }
@@ -9298,7 +9209,8 @@ void cgBlock(CgFrame &f)
 void cgPin(CgFrame &f, IdentRecPtr name, ExprPtr target)
 {
     if (irPass == 1) {
-        irOpen(IR_PIN); irW(irId(name)); irTree(target); irClose();
+        name->value() = irPins++;      // what pass 2 finds the pin by
+        irOpen(IR_PIN); irId(name); irTree(target);
         return;
     }
     curExpr = regRes(target);
@@ -9310,6 +9222,7 @@ void cgPin(CgFrame &f, IdentRecPtr name, ExprPtr target)
 void cgEndBlock(CgFrame &f, bool pinned)
 {
     if (irPass == 1) {
+        irPins = f.a;
         irRecWord(IR_ENDBLOCK, pinned);
         return;
     }
@@ -9331,7 +9244,7 @@ void formReturn();
 void cgReturn(ExprPtr store, ExprPtr value)
 {
     if (irPass == 1) {
-        irOpen(IR_RETURN); irTree(store); irTree(value); irClose();
+        irOpen(IR_RETURN); irTree(store); irTree(value);
         return;
     }
     if (store) {
@@ -9364,7 +9277,7 @@ void cgBesmWord(int64_t insn)
 void cgBesmOp(int64_t opcode, ExprPtr e, bool isLval)
 {
     if (irPass == 1) {
-        irOpen(IR_BESMOP); irW(opcode); irTree(e); irW(isLval); irClose();
+        irOpen(IR_BESMOP); irW(opcode); irTree(e); irW(isLval);
         return;
     }
     prevOpcode = 0;
@@ -9408,11 +9321,8 @@ static void cgEntry()
     Word frame;
     int64_t k;
     padToLeft();
-    k = procName->r1.pos;
-    frame.ii = moduleOffset - 040000;
-    if (k and not has(procName->flags(), 20))
-        symTab[k - 074000] = 041000000 + (frame.ii & halfWord);
-    procName->r1.pos = moduleOffset;
+    if (procName->r1.pos)
+        fprintf(asmOut, ".Lr%ld:\n", (long)procName->r1.pos);
     k = argWords(procName->sig()) + (typeSize(procName->typ) > 1 ? 1 : 0);
     if (has(procName->flags(), 22)) {
         fprintf(asmOut, "    .globl ");
@@ -9455,7 +9365,7 @@ void cgRoutine()
 {
     if (irPass == 1) {
         irOpen(IR_ROUTINE);
-        irW(irId(curRout.procName));
+        irId(curRout.procName);
         irW(curRout.localSize);
         irW(curProcNesting);
         irW(curFrameRegTemplate);
@@ -9463,11 +9373,14 @@ void cgRoutine()
         for (IdentRecPtr r = curRout.regFormals; r; r = r->list())
             ++nf;
         irW(nf);
+        // pinFormals pins them in this order, before anything else.
+        irPins = 0;
         for (IdentRecPtr r = curRout.regFormals; r; r = r->list()) {
-            irW(irId(r));
-            irW(irId(reinterpret_cast<IdentRecPtr>(r->value())));
+            IdentRecPtr formal = reinterpret_cast<IdentRecPtr>(r->value());
+            r->value() = irPins++;
+            irId(r);
+            irId(formal);
         }
-        irClose();
         return;
     }
     objHalfIdx = 2;
@@ -9495,7 +9408,7 @@ void outputObjFile();
 void cgEndRoutine(bool framed)
 {
     if (irPass == 1) {
-        irOpen(IR_ENDROUTINE); irW(framed); irW(irId(curRout.procName)); irClose();
+        irOpen(IR_ENDROUTINE); irW(framed); irId(curRout.procName);
         return;
     }
     IdentRecPtr &procName = curRout.procName;
@@ -9574,7 +9487,7 @@ void cgInit(IdentRecPtr var, int64_t off, int64_t size, InitItem *items)
 {
     if (irPass == 1) {
         irOpen(IR_INIT);
-        irW(irId(var));
+        irId(var);
         irW(off);
         irW(size);
         int64_t ni = 0;
@@ -9586,7 +9499,7 @@ void cgInit(IdentRecPtr var, int64_t off, int64_t size, InitItem *items)
             irW(it->count);
             irW(it->where);
         }
-        irClose();
+       
         return;
     }
     emitInit(off, size, items);
@@ -9679,7 +9592,7 @@ void cgString(int64_t k)
         for (int64_t i = 0; i < strWords; ++i)
             irWP(strBuf[i]);
         irW(k);
-        irClose();
+       
         return;
     }
     strToPool(k);
@@ -9697,7 +9610,7 @@ void cgEnumNames(int64_t k, IdentRecPtr names)
         irW(n);
         for (; names; names = names->list())
             irWP(names->id);
-        irClose();
+       
         return;
     }
     poolLabel(k);
@@ -9711,7 +9624,8 @@ void cgEnumNames(int64_t k, IdentRecPtr names)
 void cgCallSeen(IdentRecPtr routine)
 {
     if (irPass == 1) {
-        irRecWord(IR_CALLSEEN, irId(routine));
+        irOpen(IR_CALLSEEN);
+        irId(routine);
         return;
     }
     liveRegs = liveRegs & ~ ((routine->flags() | BitRange(0,15)) & ~ calleeSaved);
@@ -9727,8 +9641,8 @@ void cgExtern(IdentRecPtr var)
         // A value above 074000 says external; pass 2 finds the symbol by name.
         var->value() = 074000;
         irOpen(IR_EXTERN);
-        irW(irId(var));
-        irClose();
+        irId(var);
+       
         return;
     }
     curVal.ii = var->id;
@@ -9737,19 +9651,11 @@ void cgExtern(IdentRecPtr var)
 // ----------------------------------------------------------------------------
 
 // ---- Reading the IR back (-2) ----------------------------------------------
-// Pass 2's types and identifiers are its own, in a pool the statements'
-// rollbacks never reach; its trees are in the arena, which each statement
-// gives back as it does in pass 1.  It keeps its own stack of the frames the
-// parser kept on its stack.
+// The reader parses a record as it reads it, making the types and identifiers
+// it names afresh, in the arena: a statement gives back what it made at its
+// end, a routine at its end, and a record outside both at its own.  It keeps
+// its own stack of the frames the parser kept on its stack.
 
-static std::map<int64_t, int64_t> irObj;   // number -> arena index
-static std::set<int64_t> irDefined;
-static int64_t * irPool;
-static int64_t irPoolUsed;
-static const int64_t irPoolWords = 16000;
-static std::vector<int64_t> irRec2;        // the record being read
-static size_t irPos;
-static std::vector<ExprPtr> irNodes2;
 static std::vector<IdentRecPtr> irExports;
 
 static int64_t irGetWord(bool & eof)
@@ -9768,11 +9674,13 @@ static int64_t irGetWord(bool & eof)
 
 static int64_t irRP()
 {
-    if (irPos >= irRec2.size()) {
-        fprintf(stderr, "%s: IR: a record ends early\n", progname);
+    bool eof = false;
+    int64_t w = irGetWord(eof);
+    if (eof) {
+        fprintf(stderr, "%s: IR: the file ends in a record\n", progname);
         exit(1);
     }
-    return irRec2[irPos++];
+    return w;
 }
 
 static int64_t irR()
@@ -9783,47 +9691,12 @@ static int64_t irR()
 
 static void * irAlloc(int64_t words)
 {
-    if (irPoolUsed + words > irPoolWords) {
-        fprintf(stderr, "%s: IR: the pool is full\n", progname);
-        exit(1);
-    }
-    int64_t * p = irPool + irPoolUsed;
-    irPoolUsed += words;
+    void * p = besm6_alloc_words(words);
     memset(p, 0, words * sizeof(int64_t));
     return p;
 }
 
-// The object a number names, made blank the first time it is met.
-static void * irObjOf(int64_t num)
-{
-    if (num == 0)
-        return NULL;
-    auto it = irObj.find(num);
-    if (it != irObj.end())
-        return heap + it->second;
-    const int64_t words = (std::max(sizeof(Types), sizeof(IdentRec)) +
-                           sizeof(int64_t) - 1) / sizeof(int64_t);
-    void * p = irAlloc(words);
-    irObj[num] = reinterpret_cast<int64_t *>(p) - heap;
-    return p;
-}
-
-static IdentRecPtr irIdIn(int64_t num)
-{
-    return reinterpret_cast<IdentRecPtr>(irObjOf(num));
-}
-
-static TPtr irTypeIn(int64_t w)
-{
-    TPtr t{};
-    t.p.bits = uint64_t(w >> 15 & 077);
-    t.p.psize = uint64_t(w >> 21 & 077777);
-    t.p.pad = uint64_t(w >> 36 & 0377);
-    t.p.pk = uint64_t(w >> 44 & 7);
-    if (w & 077777)
-        t.setRep(reinterpret_cast<TypesPtr>(irObjOf(w & 077777)));
-    return t;
-}
+static TPtr irTypeIn();
 
 static SigPtr irSigIn()
 {
@@ -9836,7 +9709,7 @@ static SigPtr irSigIn()
         int64_t sw = irRP();
         s->s1.pclass = uint64_t(sw & 7);
         s->s1.poffset = (sw >> 3 & 077777777) - (sw >> 26 & 1 ? 0100000000 : 0);
-        s->ptyp = irTypeIn(irRP());
+        s->ptyp = irTypeIn();
         s->next = NULL;
         if (last)
             last->next = s;
@@ -9847,65 +9720,77 @@ static SigPtr irSigIn()
     return first;
 }
 
-// The bits of a routine's flags the code generator writes: the registers it
-// uses, and that it has no frame.
-static int64_t irCgFlags()
+static TPtr irTypeIn()
 {
-    return BitRange(0, 15) | Bits(25);
-}
-
-static void irDefTypeIn()
-{
-    int64_t num = irR(), kind = irR();
-    irDefined.insert(num);
-    TypesPtr r = reinterpret_cast<TypesPtr>(irObjOf(num));
-    switch (kind) {
+    int64_t w = irRP();
+    TPtr t{};
+    t.p.bits = uint64_t(w >> 15 & 077);
+    t.p.psize = uint64_t(w >> 21 & 077777);
+    t.p.pad = uint64_t(w >> 36 & 0377);
+    t.p.pk = uint64_t(w >> 44 & 7);
+    int64_t code = w & 077777;
+    if (code == 0)
+        return t;
+    if (code < 7) {
+        TypesPtr reps[] = { BooleanType.rep(), IntegerType.rep(),
+                            UnsignedType.rep(), CharType.rep(), voidPtr.rep(),
+                            flatMemType.rep() };
+        t.setRep(reps[code - 1]);
+        return t;
+    }
+    TypesPtr r = reinterpret_cast<TypesPtr>(
+        irAlloc((sizeof(Types) + 7) / 8));
+    t.setRep(r);
+    switch (irR()) {
     case kindArray:
-        r->base = irTypeIn(irRP());
+        r->base = irTypeIn();
         r->perword = irR();
         r->asize = irR();
         break;
-    case kindScalar: {
-        int64_t n = irR();
-        IdentRecPtr last = NULL;
-        r->enums = NULL;
-        while (n--) {
-            IdentRecPtr m = irIdIn(irR());
-            m->list() = NULL;
-            if (last)
-                last->list() = m;
-            else
-                r->enums = m;
-            last = m;
-        }
+    case kindScalar:
         r->numen = irRP();
         r->start = irR();
-    } break;
+        break;
     case kindPtr:
-        r->sbase = irTypeIn(irRP());
+        r->sbase = irTypeIn();
         break;
     case kindStruct:
-        r->variants = irTypeIn(irRP());
-        r->flag = irR();
         r->lsbord = irR();
         break;
     case kindRoutine:
-        r->rresult = irTypeIn(irRP());
+        r->rresult = irTypeIn();
         r->rparams = irSigIn();
         r->rflags = irRP();
         break;
     }
+    return t;
 }
 
-static void irDefIdIn()
+// The pin a register pointer's ordinal names: pinList is innermost first.
+static int64_t irPinOf(int64_t o)
 {
-    int64_t num = irR();
-    bool fresh = irDefined.insert(num).second;
-    IdentRecPtr id = irIdIn(num);
+    int64_t n = 0;
+    for (ExprPtr e = pinList; e; e = e->expr1)
+        ++n;
+    ExprPtr e = pinList;
+    for (int64_t k = n - 1 - o; e and k > 0; --k)
+        e = e->expr1;
+    return o < n ? reinterpret_cast<int64_t>(e) : 0;
+}
+
+static IdentRecPtr irIdIn()
+{
+    int64_t tag = irR();
+    if (tag == 0)
+        return NULL;
+    if (tag == 1)
+        return flatMemVar;
+    IdentRecPtr id = reinterpret_cast<IdentRecPtr>(
+        irAlloc((sizeof(IdentRec) + 7) / 8));
     id->pck.cl = irR();
     id->id = irRP();
     id->pck.offset = irR();
-    id->typ = irTypeIn(irRP());
+    id->typ = irTypeIn();
     switch (id->pck.cl) {
     case VARID:
     case STATICID: {
@@ -9915,22 +9800,25 @@ static void irDefIdIn()
             v = findExtern(id->id);
         id->value() = v;
     } break;
+    case REGID:
+        id->value() = irPinOf(irR());
+        break;
     case FIELDID:
-        id->uptype() = irTypeIn(irRP());
+        id->uptype() = irTypeIn();
         id->fpk.fpkword = irRP();
         break;
     case ENUMID:
         id->value() = irRP();
         break;
-    case ROUTINEID: {
-        int64_t fl = irRP();
-        id->flags() = fresh ? fl : (fl & ~irCgFlags()) |
-                                   (id->flags() & irCgFlags());
+    case ROUTINEID:
+        id->flags() = irRP();
+        id->r1.pos = irR();
         id->setSig(irSigIn());
-    } break;
+        break;
     default:
         break;
     }
+    return id;
 }
 
 static ExprPtr irTreeIn();
@@ -9959,36 +9847,33 @@ static ExprPtr irTreeIn()
     int64_t w = irR();
     if (w == IR_NULL)
         return NULL;
-    if (w >> 16 == IR_AGAIN)
-        return irNodes2.at(size_t(w & 0177777));
     ExprPtr e = new Expr;
-    irNodes2.push_back(e);
     e->op = Operator(w & 0377);
     bool has1 = (w >> 8) & 1, has2 = (w >> 9) & 1;
-    e->vt.typ = irTypeIn(irRP());
+    e->vt.typ = irTypeIn();
     e->expr1 = NULL;
     e->expr2 = NULL;
     switch (e->op) {
     case GETVAR:
-        e->id1 = irIdIn(irR());
+        e->id1 = irIdIn();
         break;
     case GETENUM:
         e->num1 = irRP();
         e->num2 = irR();
         break;
     case PROCADDR:
-        e->id2 = irIdIn(irR());
+        e->id2 = irIdIn();
         break;
     case GETFIELD:
         e->expr1 = irTreeIn();
-        e->id2 = irIdIn(irR());
+        e->id2 = irIdIn();
         break;
     case STANDPROC:
         e->expr1 = irTreeIn();
         e->num2 = irR();
         break;
     case ALNUM:
-        e->id2 = irIdIn(irR());
+        e->id2 = irIdIn();
         e->expr1 = irArgsIn();
         break;
     case INDCALL:
@@ -10009,6 +9894,7 @@ static void irReadAll()
 {
     std::vector<CgFrame *> frames;
     std::vector<ExprPtr> marks;
+    ExprPtr routMark = NULL, recMark;
     for (;;) {
         bool eof = false;
         int64_t h = irGetWord(eof);
@@ -10016,25 +9902,15 @@ static void irReadAll()
             fprintf(stderr, "%s: IR: no END record\n", progname);
             exit(1);
         }
-        int64_t kind = h >> 42, n = h & 077777;
-        irRec2.resize(size_t(n));
-        for (int64_t i = 0; i < n; ++i)
-            irRec2[size_t(i)] = irGetWord(eof);
-        if (eof) {
-            fprintf(stderr, "%s: IR: the file ends in a record\n", progname);
-            exit(1);
-        }
-        irPos = 0;
-        irNodes2.clear();
+        int64_t kind = h >> 42;
+        setup(recMark);
         switch (kind) {
         case IR_LINE: lineCnt = irR(); break;
-        case IR_TYPE: irDefTypeIn(); break;
-        case IR_ID: irDefIdIn(); break;
         case IR_END: {
             moduleDataSize = irR();
             int64_t ne = irR();
             while (ne--)
-                irExports.push_back(irIdIn(irR()));
+                irExports.push_back(irIdIn());
         } return;
         case IR_SETUP:
             checkTypes = irR();
@@ -10055,20 +9931,30 @@ static void irReadAll()
                 toPool(irRP());
             backToText();
         } break;
-        case IR_CALLSEEN: cgCallSeen(irIdIn(irR())); break;
-        case IR_EXTERN: {
-            cgExtern(irIdIn(irR()));
-        } break;
+        case IR_CALLSEEN:
+            cgCallSeen(irIdIn());
+            myrollup(recMark);
+            break;
+        case IR_EXTERN:
+            cgExtern(irIdIn());
+            myrollup(recMark);
+            break;
         case IR_ROUTINE: {
-            curRout.procName = irIdIn(irR());
+            if (routMark) {
+                fprintf(stderr, "%s: IR: a routine within a routine\n",
+                        progname);
+                exit(1);
+            }
+            routMark = recMark;
+            curRout.procName = irIdIn();
             curRout.localSize = irR();
             curProcNesting = irR();
             curFrameRegTemplate = irR();
             int64_t nf = irR();
             IdentRecPtr first = NULL, last = NULL;
             while (nf--) {
-                IdentRecPtr r = irIdIn(irR());
-                r->value() = reinterpret_cast<int64_t>(irIdIn(irR()));
+                IdentRecPtr r = irIdIn();
+                r->value() = reinterpret_cast<int64_t>(irIdIn());
                 r->list() = NULL;
                 if (last)
                     last->list() = r;
@@ -10081,11 +9967,14 @@ static void irReadAll()
         } break;
         case IR_ENDROUTINE: {
             bool framed = irR();
-            curRout.procName = irIdIn(irR());
+            curRout.procName = irIdIn();
             cgEndRoutine(framed);
+            if (routMark)
+                myrollup(routMark);
+            routMark = NULL;
         } break;
         case IR_INIT: {
-            IdentRecPtr var = irIdIn(irR());
+            IdentRecPtr var = irIdIn();
             int64_t off = irR(), size = irR(), ni = irR();
             InitItem * items = NULL;
             InitItem ** tail = &items;
@@ -10099,6 +9988,7 @@ static void irReadAll()
                 tail = &it->next;
             }
             cgInit(var, off, size, items);
+            myrollup(recMark);
         } break;
         case IR_STMT: {
             frames.push_back(new CgFrame());
@@ -10150,12 +10040,12 @@ static void irReadAll()
             cgCase(v);
         } break;
         case IR_ENDSWITCH: {
-            TPtr t = irTypeIn(irRP());
+            TPtr t = irTypeIn();
             cgEndSwitch(t, irR());
         } break;
         case IR_BLOCK: cgBlock(*frames.back()); break;
         case IR_PIN: {
-            IdentRecPtr name = irIdIn(irR());
+            IdentRecPtr name = irIdIn();
             cgPin(*frames.back(), name, irTreeIn());
         } break;
         case IR_ENDBLOCK: cgEndBlock(*frames.back(), irR()); break;
@@ -10173,11 +10063,6 @@ static void irReadAll()
         default:
             fprintf(stderr, "%s: IR: a record of kind %ld\n", progname,
                     (long)kind);
-            exit(1);
-        }
-        if (irPos != irRec2.size()) {
-            fprintf(stderr, "%s: IR: record of kind %ld not read through\n",
-                    progname, (long)kind);
             exit(1);
         }
     }
@@ -11255,8 +11140,6 @@ void initScalars()
     IdentRecPtr programObj;
 
     initBuiltins();
-    if (irPass == 1)
-        irBuiltinsDone();
     // The first token of the source is read here, not by the caller: sources
     // usually open with a type keyword (int, void), so the predefined type
     // names must already be registered.  lookupMode is still lookUse.
@@ -12001,7 +11884,7 @@ void programme(int64_t & argRetSizePtr, IdentRecPtr const argProcName,
                 curIdRec->setSig(NULL);
                 curIdRec->setPreDef(NULL);
                 curIdRec->flags() = BitRange(0,15);
-                curIdRec->r1.pos = 0;
+                curIdRec->r1.pos = ++routLabs;
                 curFrameRegTemplate = curFrameRegTemplate + frameRegTemplate;
                 /* A result wider than a word comes back through a pointer
                    passed ahead of the arguments: the first word is its. */
@@ -12492,10 +12375,6 @@ int main(int argc, char **argv)
     if (irPass == 2) {
         irFile = stdin;
         initBuiltins();
-        std::vector<int64_t> v = irBuiltinList();
-        for (size_t i = 0; i < v.size(); ++i)
-            irObj[int64_t(i) + 1] = v[i];
-        irPool = reinterpret_cast<int64_t *>(besm6_alloc_words(irPoolWords));
         irReadAll();
     } else {
         PASINPUT = getc(pasinput);
@@ -12523,8 +12402,8 @@ L9999:  printf(" IN %ld LINES %ld ERRORS\n", lineCnt-1, totalErrors);
         irW(moduleDataSize);
         irW(int64_t(exports.size()));
         for (IdentRecPtr id : exports)
-            irW(irId(id));
-        irClose();
+            irId(id);
+       
         fclose(irFile);
         exit(0);
     } else {
