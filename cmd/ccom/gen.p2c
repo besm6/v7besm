@@ -974,7 +974,8 @@ sigptr curSig;
         callee  =  exprToGen->id2;
         resTyp  =  callee->typ;
         curSig  =  callee->r1.sig;
-        calleeFl  =  callee->flags;
+        /* Every scratch register: what the callee itself uses is not kept. */
+        calleeFl  =  callee->flags | [0:15];
     }
     isProc  =  resTyp == voidType;
     isVarArg  =  (calleeFl >> (47-23)) & 1;

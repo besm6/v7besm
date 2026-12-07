@@ -236,8 +236,8 @@ an instruction for it and keeping the address field, and `work` calls `parseInit
 rather than through `statement()` with a flag in `freeRegs`. The instruction thrown away had taken a
 symbol-table slot when its address was large, so the units with initializers (`gen`, `parse`) now
 number their local symbols differently, and that is the only difference in the text (28 more). A routine's entry and exit followed (35 more): `cgRoutine` gives the registers out and
-writes the entry and the register formals' pins, `cgEndRoutine` the exit, the frame size and the
-flags; `defineRoutine` keeps the check of `main` and the body's statements, and passes whether the
+writes the entry and the register formals' pins, `cgEndRoutine` the exit and the frame size;
+`defineRoutine` keeps the check of `main` and the body's statements, and passes whether the
 routine needs a frame, which the parser learns from the calls it sees. Last came what the parser still did to
 the code generator's state: expression statements (`cgExpr`), an initializer's words (`cgInit`; the
 parser still lays out the module's data), the module's start and the tables (`cgSetup`, `cgModule`,
@@ -252,8 +252,9 @@ register or frame slot. The parser's lvalue checks test for the name (`isRegName
 the pin, which the code generator alone knows about now, and `cgPin` records what the name stands
 for. An external's symbol is `cgExtern`'s, which writes the slot into the variable's record; the
 parser only tells a value above 074000 from an offset in the module's data. `cgCallSeen` takes the
-routine, whose flags' low half the code generator writes, and a routine's type no longer copies that
-half. File scope's size comes back from `programme` as the parser laid it out, not as the code
+routine. A call takes every scratch register as clobbered, a routine of the file's as an external's:
+the registers `cgEndRoutine` once wrote into the routine's flags, and its no-frame bit, changed the
+text of no test and no unit, and nothing writes them now. File scope's size comes back from `programme` as the parser laid it out, not as the code
 generator's high-water mark, which it equalled there (63 more).
 
 ## Two passes
@@ -286,12 +287,11 @@ seven the code generator knows by identity -- the records of `bool`, `int`, `uns
 `void *` and the flat memory array, and `flatMemVar` -- are 1 to 7, and each pass makes its own; the
 rest take numbers as they are first named.
 A `TYPE` or `ID` record defines a number from the fields the code generator reads, and is written
-again whenever they change, which is how a routine's flags set after its first call, or an array
-sized by its initializer, reach pass 2. Numbers are not reused: an object the parser's arena gives
+again whenever they change, which is how an array sized by its initializer reaches pass 2. Numbers are not reused: an object the parser's arena gives
 back is forgotten, and whatever is made in its place later is a new number. In a type word the
 number takes the record's arena index; a pointer carried in the word refers to its base's record.
-What the code generator writes into an object stays its own: a routine's register flags, its
-symbol, an enumeration's name table. Pass 2 keeps its objects in a pool the statements' rollbacks
+What the code generator writes into an object stays its own: its symbol, an enumeration's name
+table. Pass 2 keeps its objects in a pool the statements' rollbacks
 never reach, and its trees in the arena, which each statement gives back as in pass 1.
 
 **Trees** are written in prefix order: a node's word (its operator, and which children follow), its

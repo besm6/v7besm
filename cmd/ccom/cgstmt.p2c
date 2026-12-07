@@ -558,7 +558,7 @@ extern void cgEndBesm() {
 /* The routine being compiled: where its code starts, the registers it was
    given, those its register formals pinned, and the entry's frame-size half
    and end. */
-static int rtStart, rtFree, rtPins, savedHalf, entryEnd;
+static int rtStart, rtPins, savedHalf, entryEnd;
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 /* The entry.  See lib/frame.s. */
@@ -624,7 +624,6 @@ extern void cgRoutine() {
     // [curProcNesting+1..6];
     freeRegs  = (all1 >> 1 >> curProcNesting) & (all1 << 42);
     auxRegs  =  freeRegs & (~(E48 >> minel(freeRegs)));
-    rtFree  =  freeRegs;
     usedRegs  =  [1:15] & (~freeRegs);
     if (curProcNesting != 1)
         cgEntry();
@@ -633,12 +632,11 @@ extern void cgRoutine() {
 } /* cgRoutine */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-/* The body is done: the exit, the frame size, the flags.  framed: the routine
+/* The body is done: the exit and the frame size.  framed: the routine
    calls, or is reached from elsewhere. */
 extern void cgEndRoutine(int framed) {
 int k;
     usedRegs |= rtPins;
-    curRout.procName->flags  =  usedRegs & [0:15] | curRout.procName->flags & ~rtFree;
     /* An empty body needs no frame: the return goes straight back through
        M13 and no register is disturbed.  A body with anything in it borrows
        a scratch display register to hold the link, and a routine without a
@@ -652,7 +650,6 @@ int k;
             (KUTM+SP + getValueOrAllocSymtab(1 - k)) << 24 | (KUJ+I13);
         objHalfIdx  =  4;
         moduleOffset  =  rtStart + 1;
-        curRout.procName->flags |= [25];
     } else {
         formReturn();
         objBuffer.halves[savedHalf]  =  curRout.sizeCount | (KUTM+SP);
@@ -768,7 +765,7 @@ extern int cgString() {
 /* A call to a routine with a value, as the parser reads it: the registers
    it clobbers hold nothing any longer. */
 extern void cgCallSeen(irptr routine) {
-    liveRegs &= ~(routine->flags & ~calleeSaved);
+    liveRegs &= ~((routine->flags | [0:15]) & ~calleeSaved);
 } /* cgCallSeen */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%

@@ -4944,7 +4944,8 @@ static void genEntry(ExprPtr exprToGen)
         callee = exprToGen->id2;
         resTyp = callee->typ;
         curSig = callee->sig();
-        calleeFl = callee->flags();
+        /* Every scratch register: what the callee itself uses is not kept. */
+        calleeFl = callee->flags() | BitRange(0,15);
     }
     isProc = (resTyp == NULL);
     isVarArg = has(calleeFl, 23);
@@ -9366,7 +9367,7 @@ void cgEndBesm()
 // The routine being compiled: where its code starts, the registers it was
 // given, those its register formals pinned, and the entry's frame-size half
 // and end.
-static int64_t rtStart, rtFree, rtPins;
+static int64_t rtStart, rtPins;
 
 /* The exit: A is the value, and a void main's is its exit status. */
 void formReturn()
@@ -9458,7 +9459,6 @@ void cgRoutine()
     pinRegs = Bits();
     freeRegs = BitRange(curProcNesting+1, 5);
     auxRegs = freeRegs & ~ Bits(minel(freeRegs));
-    rtFree = freeRegs;
     usedRegs = BitRange(1,15) & ~ freeRegs;
     if (curProcNesting != 1)
         cgEntry();
@@ -9468,7 +9468,7 @@ void cgRoutine()
 
 void outputObjFile();
 
-/* The body is done: the exit, the frame size, the flags.  framed: the routine
+/* The body is done: the exit and the frame size.  framed: the routine
    calls, or is reached from elsewhere. */
 void cgEndRoutine(bool framed)
 {
@@ -9481,7 +9481,6 @@ void cgEndRoutine(bool framed)
     int64_t k;
 
     usedRegs = usedRegs | rtPins;
-    procName->flags() = (usedRegs & BitRange(0,15)) | (procName->flags() & ~ rtFree);
     /* An empty body needs no frame: the return goes straight back through
        M13 and no register is disturbed.  A body with anything in it borrows
        a scratch display register to hold the link, and a routine without a
@@ -9495,7 +9494,6 @@ void cgEndRoutine(bool framed)
             int64_t(KUTM+SP + getValueOrAllocSymtab(1 - k)) << 24 | (KUJ+I13);
         objHalfIdx = 4;
         moduleOffset = rtStart + 1;
-        procName->flags() = procName->flags() | Bits(25);
     } else {
         formReturn();
         setObjHalf(savedHalf, sizeCount | (KUTM+SP));
@@ -9673,7 +9671,7 @@ void cgCallSeen(IdentRecPtr routine)
         irRecWord(IR_CALLSEEN, irId(routine));
         return;
     }
-    liveRegs = liveRegs & ~ (routine->flags() & ~ calleeSaved);
+    liveRegs = liveRegs & ~ ((routine->flags() | BitRange(0,15)) & ~ calleeSaved);
 } /* cgCallSeen */
 
 /* A variable of another module or the library: its symbol, a reference and
