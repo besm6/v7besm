@@ -71,8 +71,12 @@ use after it, which would have been wrong once `p` could change. The compiler's 
 `p` may be assigned and stepped with `++` and `--` (`test/run/169_register_assign.p2c`): a bare `p`
 is the address of its pin, which nothing else makes, so `=`, `++` and `--` know it for a target.
 In a register, `p = e` loads `e` and `ati`s it, and `p++;` is one `utm`, followed by an `ita` when
-its value is wanted; in a slot, `p` is an ordinary variable (`regPtrLval`). `p += n` and `&p` are
-error 27. A bare `p` read as a value -- compared, tested, passed -- is `ita r`, or one load from its
+its value is wanted; in a slot, `p` is an ordinary variable (`regPtrLval`). In arithmetic it is any
+pointer: `p - q` with either or both register pointers, `p + n`, `n + p`, `p - n`. `p += e` and
+`p -= e` the parser builds as `p = p + e` and `p = p - e`, `p` named afresh on the right, since the
+code generator rewrites a register pointer's name in place and the general read-modify-write path
+reads its target once (`test/run/register_ptr_arith.p2c`). Any other compound assignment, and `&p`,
+are error 27. A bare `p` read as a value -- compared, tested, passed -- is `ita r`, or one load from its
 slot (`test/run/171_register_compare.p2c`); it was taken as the address of the record by the general
 path, through M14, three instructions in a register and five in a slot. It is the general path still, with `ita r`
 in place of the M14 round trip: written as a branch of its own in `genFullExpr`'s chain of `else

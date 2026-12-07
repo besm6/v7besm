@@ -1,0 +1,47 @@
+// A register pointer in pointer arithmetic, as any pointer: the difference of
+// two pointers when either or both are register pointers, an integer added or
+// subtracted, either way round, and `+=' and `-=' of an integer, which are
+// p = p + e.  Seven in one block, more than the registers, so some live in
+// frame slots; a register formal stepped in a loop.
+int printf(char *, ...);
+typedef struct { int a, b, c; } rec;
+rec arr[20];
+int n = 2;
+int diff(register rec *p, register rec *q) { return p - q; }
+int diff2(register rec *p, rec *q) { return q - p; }
+int walk(register rec *p, int k) {
+    int s;
+    s = 0;
+    while (k > 0) { s += p->a; p += 2; --k; }
+    return s;
+}
+void main(int argc, char **argv) {
+    int i;
+    rec *e;
+    for (i = 0; i < 20; ++i) { arr[i].a = i; arr[i].b = i * 10; arr[i].c = i * 100; }
+    {
+        register rec *p1 = &arr[1];
+        register rec *p2 = &arr[2];
+        register rec *p3 = &arr[3];
+        register rec *p4 = &arr[4];
+        register rec *p5 = &arr[5];
+        register rec *p6 = &arr[6];
+        register rec *p7 = &arr[7];
+        e = &arr[19];
+        printf("%d %d %d %d\n", p7 - p1, p1 - p7, p6 - p5, e - p7);
+        printf("%d %d %d\n", p7 - e, p4 - arr, arr + 10 - p2);
+        printf("%d %d %d %d\n", (p7 + n)->a, (p7 - n)->b, (n + p1)->c, (p6 + 1 - 2)->a);
+        e = p7 + n * 3;
+        printf("%d %d\n", e->a, (p1 + (p7 - p2))->a);
+        p1 += 3;
+        p7 -= n;
+        p6 += n * 2 + 1;
+        printf("%d %d %d\n", p1->a, p7->b, p6->c);
+        printf("%d\n", (p2 += 4)->a);
+        for (i = 0; i < 3; p3 += 1, p4 -= 1, ++i) ;
+        printf("%d %d %d\n", p2->a, p3->a, p4->a);
+        p5 -= -2;
+        printf("%d %d\n", p5->a, p7 - p1);
+    }
+    printf("%d %d %d\n", diff(&arr[5], &arr[1]), diff2(&arr[1], &arr[6]), walk(&arr[0], 5));
+}

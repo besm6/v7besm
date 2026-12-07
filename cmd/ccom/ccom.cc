@@ -8290,6 +8290,22 @@ void parsePrc(int64_t minPrec)
                don't-care slot.  Codegen for RMWASSIGN walks lhs once,
                materialising its address into a spill slot when needed, then
                synthesises the equivalent ASSIGNOP for emission. */
+            if ((oper == PLUSOP or oper == MINUSOP) and isRegName(leftExpr)) {
+                /* A register pointer stepped by an integer is p = p + e:
+                   named afresh for the right, the code generator rewriting
+                   a register pointer's name in place. */
+                parsePrc(precAssign);
+                arg1Type = leftExpr->vt.typ;
+                arg2Type = curExpr->vt.typ;
+                match = typeCheck(arg1Type, arg2Type);
+                bldByPrc(opPrec[oper], oper,
+                         mkExpr(GETVAR, arg1Type, (ExprPtr)leftExpr->id1, NULL),
+                         match);
+                if (not typeCheck(arg1Type, curExpr->vt.typ))
+                    error(33); /* errIllegalTypesForAssignment */
+                curExpr = mkExpr(ASSIGNOP, arg1Type, leftExpr, curExpr);
+                continue;
+            }
             /* An array is never an lvalue: its name in a value context is
                an address, so there is nothing to assign to. */
             if (not has(lvalOpSet, leftExpr->op) or

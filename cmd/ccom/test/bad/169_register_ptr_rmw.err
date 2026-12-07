@@ -1,4 +1,11 @@
 Error 27: Variable needed before expression 
-    6        p += 1;
-^^^^^             0
- IN 8 LINES 1 ERRORS
+Error 21: Other types of operands required 
+    8        p *= 2;
+^^^^^             01
+Error 21: Other types of operands required 
+    9        p += q;
+^^^^^              0
+Error 33: Illegal types for assignment 
+   10        p -= q;
+^^^^^              0
+ IN 12 LINES 4 ERRORS
