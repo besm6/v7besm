@@ -8303,7 +8303,14 @@ void parsePrc(int64_t minPrec)
                          match);
                 if (not typeCheck(arg1Type, curExpr->vt.typ))
                     error(33); /* errIllegalTypesForAssignment */
-                curExpr = mkExpr(ASSIGNOP, arg1Type, leftExpr, curExpr);
+                /* A constant step is ++'s, which a pin in a register takes
+                   as one utm. */
+                if ((curExpr->op == INTPLUS or curExpr->op == INTMINUS) and
+                    curExpr->expr1->op == GETVAR and curExpr->expr2->op == GETENUM)
+                    curExpr = mkExpr(RMWASSIGN, arg1Type, leftExpr,
+                                     mkExpr(curExpr->op, arg1Type, curExpr->expr2, NULL));
+                else
+                    curExpr = mkExpr(ASSIGNOP, arg1Type, leftExpr, curExpr);
                 continue;
             }
             /* An array is never an lvalue: its name in a value context is

@@ -75,7 +75,9 @@ its value is wanted; in a slot, `p` is an ordinary variable (`regPtrLval`). In a
 pointer: `p - q` with either or both register pointers, `p + n`, `n + p`, `p - n`. `p += e` and
 `p -= e` the parser builds as `p = p + e` and `p = p - e`, `p` named afresh on the right, since the
 code generator rewrites a register pointer's name in place and the general read-modify-write path
-reads its target once (`test/run/register_ptr_arith.p2c`). Any other compound assignment, and `&p`,
+reads its target once (`test/run/register_ptr_arith.p2c`). A constant step, which `p + c` folds and
+scales, takes `++`'s shape instead, `RMWASSIGN(p, INTPLUS(step))`: in a register `p += 2` is `utm 4`
+and `p -= 1` is `p--`'s `utm -2`, in a slot the same load, add and store as `++` and `--`. Any other compound assignment, and `&p`,
 are error 27. A bare `p` read as a value -- compared, tested, passed -- is `ita r`, or one load from its
 slot (`test/run/171_register_compare.p2c`); it was taken as the address of the record by the general
 path, through M14, three instructions in a register and five in a slot. It is the general path still, with `ita r`
