@@ -21,7 +21,7 @@ static int irBuf[1024];
 static int irTop, irDepth;
 static int irStart[32];
 static int irLine = -1;
-static int irStrings, irExterns, irNext;
+static int irExterns, irNext;
 /* The numbered objects -- a type's record or an identifier -- by address,
    chained from 256 buckets: the number, flags that it has been sent and is
    being written, and a checksum of what was last sent for it. */
@@ -517,18 +517,15 @@ inititem *it;
     irClose();
 } /* cgInit */
 //
-/* A string wider than a word: pass 2 pools it, and the tree holds its
-   ordinal till then. */
-extern int cgString() {
+/* A string wider than a word, the k-th: pass 2 pools it under its label. */
+extern void cgString(int k) {
 int i;
     irOpen(IR_STRING);
     irW(strWords);
     for (i = 0; i < strWords; ++i)
         irW(strBuf[i]);
-    ++irStrings;
-    irW(irStrings);
+    irW(k);
     irClose();
-    return irStrings;
 } /* cgString */
 //
 /* An external variable: a stand-in above 074000, which pass 2 replaces

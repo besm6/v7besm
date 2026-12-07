@@ -43,7 +43,7 @@ extern void cgInit(irptr var, int off, int size, inititem *items);
 extern void cgSetup();
 extern void cgModule();
 extern void cgFlush();
-extern int cgString();
+extern void cgString(int k);
 extern void cgCallSeen(irptr routine);
 extern void cgExtern(irptr var);
 extern void cgDecls();

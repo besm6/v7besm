@@ -125,6 +125,7 @@ const int64_t
 // clear of the masks the flush loop applies.
 const int64_t
     macro = 0100000000,
+    strSym = 073777,              /* a string's label: .Ls<k> */
     mdNoElide = 8,
     insnNoElide = 8 * macro,      /* bit 27 */
     mcJUMP = 2,
@@ -1388,8 +1389,12 @@ void putSymRef(int64_t addr)
         putCode(040000 + (entry & 077777));
     else if (kind == 0) {
         /* The symbol is in 12 bits, as in a short address. */
-        putSymRef((entry >> 24 & 07777) + 070000);
-        putOffset(entry);
+        if ((entry >> 24 & 07777) + 070000 == strSym)
+            fprintf(asmOut, " .Ls%ld", (long)(entry & 077777));
+        else {
+            putSymRef((entry >> 24 & 07777) + 070000);
+            putOffset(entry);
+        }
     } else
         putAbs(entry & 077777);
 } /* putSymRef */
@@ -2235,15 +2240,15 @@ void backToText()
     fprintf(asmOut, "    .text\n");
 } /* backToText */
 
-// The buffered string, as setAddrTo wants it: where it starts in the pool.
-int64_t strToPool()
+// The buffered string, the k-th, in the pool under its label .Ls<k>, which is
+// what a reference to it names.
+void strToPool(int64_t k)
 {
-    int64_t start = openPool(), i;
-
-    for (i = 0; i < strWords; ++i)
+    openPool();
+    fprintf(asmOut, ".Ls%ld:\n", (long)k);
+    for (int64_t i = 0; i < strWords; ++i)
         toPool(strBuf[i]);
     backToText();
-    return start;
 } /* strToPool */
 
 // A value's symbol-table entry: a hash of 128 leads from one to the other, and
@@ -3295,7 +3300,9 @@ bool isIntTyp(TPtr t)
 } /* isIntTyp */
 
 // The code generator's side, which the parser calls (see cgstmt.p2c).
-int64_t cgString();
+void cgString(int64_t k);
+/* The string literals so far: a wide one is the label .Ls<n>. */
+static int64_t strLits;
 void cgCallSeen(IdentRecPtr routine);
 void cgExtern(IdentRecPtr var);
 
@@ -3354,8 +3361,11 @@ L99:        litType.setRep(NULL);
                char -- strIsText says which this one was. */
             litType = makeArrayType(strLen + 1,
                                      strIsText ? mkIntScl(6) : CharType);
-            if (strWords != 1)
-                litValue.ii = cgString();
+            if (strWords != 1) {
+                ++strLits;
+                cgString(strLits);
+                litValue.ii = strLits;
+            }
             break;
         default: break;
         } /* case */
@@ -4078,15 +4088,15 @@ void setAddrTo(int64_t reg)
     insnList->regsused = insnList->regsused | Bits(reg);
     if (insnList->ilm == ilCONST) {
         curVal = insnList->payload;
-        if (typeSize(insnList->typ) == 1)
-            {
+        symSeg = strSym;          /* a wide one is a string: its number */
+        if (typeSize(insnList->typ) == 1) {
             int64_t where = openPool();
             toPool(curVal.ii);
             backToText();
             curVal.ii = where;
+            symSeg = 074001;
         }
         addrOff = curVal.ii;
-        symSeg = 074001;
         goto L4654;
     } else if (addrMode == 18) {
 L4650:      addrOff = getOffset();
@@ -8395,7 +8405,7 @@ static std::set<int64_t> irBusy;
 static int64_t irNext;
 static std::vector<std::vector<int64_t>> irBuf;    // records being built
 static int64_t irLine = -1;
-static int64_t irStrings, irExterns;
+static int64_t irExterns;
 static std::map<ExprPtr, int64_t> irSeen;  // a record's nodes, for sharing
 static int64_t irNodes;
 
@@ -9648,19 +9658,19 @@ void cgFlush()
     outputObjFile();
 } /* cgFlush */
 
-/* A string literal wider than a word, in the constant pool: returns where. */
-int64_t cgString()
+/* A string literal wider than a word, the k-th, in the constant pool. */
+void cgString(int64_t k)
 {
     if (irPass == 1) {
         irOpen(IR_STRING);
         irW(strWords);
         for (int64_t i = 0; i < strWords; ++i)
             irWP(strBuf[i]);
-        irW(++irStrings);
+        irW(k);
         irClose();
-        return irStrings;
+        return;
     }
-    return strToPool();
+    strToPool(k);
 } /* cgString */
 
 /* A call to a routine with a value, as the parser reads it: the registers
@@ -9705,7 +9715,7 @@ static std::set<int64_t> irDefined;
 static int64_t * irPool;
 static int64_t irPoolUsed;
 static const int64_t irPoolWords = 16000;
-static std::map<int64_t, int64_t> irStrOff, irExtSym;
+static std::map<int64_t, int64_t> irExtSym;
 static std::vector<int64_t> irRec2;        // the record being read
 static size_t irPos;
 static std::vector<ExprPtr> irNodes2;
@@ -9938,9 +9948,6 @@ static ExprPtr irTreeIn()
     case GETENUM:
         e->num1 = irRP();
         e->num2 = irR();
-        // A string wider than a word: its place in this pass's pool.
-        if (e->vt.typ.p.pk == kindArray and typeSize(e->vt.typ) > 1)
-            e->num1 = irStrOff.at(e->num1);
         break;
     case PROCADDR:
         e->id2 = irIdIn(irR());
@@ -10013,8 +10020,7 @@ static void irReadAll()
             strWords = irR();
             for (int64_t i = 0; i < strWords; ++i)
                 strBuf[i] = irRP();
-            int64_t k = irR();
-            irStrOff[k] = cgString();
+            cgString(irR());
         } break;
         case IR_CALLSEEN: cgCallSeen(irIdIn(irR())); break;
         case IR_EXTERN: {

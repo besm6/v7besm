@@ -154,7 +154,11 @@ names it exports are equates, `name = .Lglob+N`, since `b6as` wants what an equa
 **Single-word constants are `#value`**, which `b6as` and `b6ld` pool. Register 8 in an instruction is
 only a mark saying that its address indexes the literal table, a hash of 256 that is emptied after
 each routine, so nothing that outlives a routine may hold such an index. What needs an address,
-strings and enum name tables, goes to `.Lpool` in `.strng`. `.Lbool` is the 0, 1 pair a condition's
+strings and enum name tables, goes to `.Lpool` in `.strng`. A string is the label `.Ls<k>` there,
+k counting the file's wide string literals from 1, and a reference names the label for `b6as` to
+resolve: the parser can number its strings, and neither pass needs to know where one lies in the
+pool. No reference points inside a string (checked over every test and unit), so the label carries
+no offset. `.Lbool` is the 0, 1 pair a condition's
 value steps along with `utc`.
 
 **The long branches are named.** `baseasm.cc` printed `vzm` and `vlm` as `$34` and `$37`, which are
@@ -299,7 +303,7 @@ type, then what the operator carries, a number, an identifier or the arguments o
 again within a record is named by its place, so a shared subtree stays shared.
 
 **Numbers only pass 2 knows.** A string wider than a word is a `STRING` record at the point it is
-pooled; the parser's tree holds its ordinal, and pass 2 puts the pool offset in its place. An
+pooled, under its label, which the parser's tree holds as well. An
 external variable's value is a stand-in above 074000 in pass 1, whose `EXTERN` record allocates the
 symbol in pass 2; the parser only tells the range from an offset in the data. A register pointer's
 name stays in the tree, as it does in one pass now, and its `PIN` record says what it stands for.

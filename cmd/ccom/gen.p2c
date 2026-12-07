@@ -264,14 +264,15 @@ int symVal, addrMode, opCode, baseReg, symSeg,
         il->regsused |= E48 >> reg;
         if (il->ilm == ilCONST) {
             curVal.i  =  il->payload;
+            symSeg  =  strSym;      /* a wide one is a string: its number */
             if (typeSize(il->typ) == 1) {
                 symVal  =  openPool();
                 toPool(curVal.i);
                 backToText();
                 curVal.i  =  symVal;
+                symSeg  =  074001;
             }
             addrOff  =  curVal.i;
-            symSeg  =  074001;
             goto L4654;
         } else if (addrMode == 18) {
 L4650:      addrOff  =  getOffset();

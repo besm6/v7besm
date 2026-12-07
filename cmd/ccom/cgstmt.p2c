@@ -757,8 +757,8 @@ extern void cgFlush() {
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 /* A string literal wider than a word, in the constant pool: returns where. */
-extern int cgString() {
-    return strToPool();
+extern void cgString(int k) {
+    strToPool(k);
 } /* cgString */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%

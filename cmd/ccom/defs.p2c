@@ -40,6 +40,7 @@ const int precNone = -2,  precComma = -1,  precAssign = 0,  precCond = 1,
 // bit 27 -- above every macro encoding (the largest is 3*macro + 4096) and
 // clear of the masks processInsn applies.
 const int macro = 0100000000,
+          strSym = 073777,              // a string's label: .Ls<k>
           mdNoElide = 8,
           insnNoElide = 8 * macro,      // bit 27
           mcJUMP = 2,

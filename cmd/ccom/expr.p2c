@@ -5,6 +5,8 @@ tptr charPtrType;
 tptr arg2Type;
 eptr uVarPtr;
 inptr internHead;
+/* The string literals so far: a wide one is the label .Ls<n>. */
+static int strLits;
 int maxHeap;
 int typeCheck(tptr type1, tptr type2);
 //
@@ -212,8 +214,11 @@ L99:    {
                char -- strIsText says which this one was. */
             ret = makeArrayType(litLen + 1,
                                  strIsText ? mkIntScl(6) : charType);
-            if (strWords != 1)
-                *litValue  =  cgString();
+            if (strWords != 1) {
+                ++strLits;
+                cgString(strLits);
+                *litValue  =  strLits;
+            }
         }; /* switch */
     return ret;
 } /* parseLiteral */

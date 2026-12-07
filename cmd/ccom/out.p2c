@@ -144,8 +144,12 @@ int entry, kind;
         putCode(040000 + (entry & 077777));
     else if (kind == 0) {
         /* The symbol is in 12 bits, as in a short address. */
-        putSymRef((entry >> 24 & 07777) + 070000);
-        putOffset(entry);
+        if ((entry >> 24 & 07777) + 070000 == strSym)
+            fprintf(asmOut, " .Ls%d", entry & 077777);
+        else {
+            putSymRef((entry >> 24 & 07777) + 070000);
+            putOffset(entry);
+        }
     } else
         putAbs(entry & 077777);
 } /* putSymRef */
@@ -257,14 +261,15 @@ extern void backToText() {
 } /* backToText */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-// The buffered string, as setAddrTo wants it: where it starts in the pool.
-extern int strToPool() {
-int start, i;
-    start  =  openPool();
+// The buffered string, the k-th, in the pool under its label .Ls<k>, which is
+// what a reference to it names.
+extern void strToPool(int k) {
+int i;
+    openPool();
+    fprintf(asmOut, ".Ls%d:\n", k);
     for (i = 0; i < strWords; ++i)
         toPool(strBuf[i]);
     backToText();
-    return start;
 } /* strToPool */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%

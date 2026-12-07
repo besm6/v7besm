@@ -45,7 +45,7 @@ const int irDef = 0200000;
 static int irObjs[1024];
 static int *irPool;
 static int irPoolLeft;
-static int irStrOff[1024], irExtSym[256];
+static int irExtSym[256];
 static eptr irNodes[512];
 static int irNodeCnt;
 /* The parser's frames, which lived on its stack. */
@@ -321,9 +321,6 @@ eptr e;
     case GETENUM:
         e->num1  =  irR();
         e->num2  =  irR();
-        /* A string wider than a word: its place in this pass's pool. */
-        if (e->typ.p.pk == kindArray && typeSize(e->typ) > 1)
-            e->num1  =  irStrOff[e->num1];
         break;
     case PROCADDR:
         e->id2  =  (irptr)irObjOf(irR());
@@ -467,10 +464,7 @@ eptr e1;
             strWords  =  irR();
             for (i = 0; i < strWords; ++i)
                 strBuf[i]  =  irR();
-            k  =  irR();
-            if (k >= 1024)
-                irFail("too many strings");
-            irStrOff[k]  =  cgString();
+            cgString(irR());
             break;
         case IR_CALLSEEN: cgCallSeen((irptr)irObjOf(irR())); break;
         case IR_EXTERN:
