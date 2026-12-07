@@ -45,7 +45,6 @@ const int irDef = 0200000;
 static int irObjs[1024];
 static int *irPool;
 static int irPoolLeft;
-static int irExtSym[256];
 static eptr irNodes[512];
 static int irNodeCnt;
 /* The parser's frames, which lived on its stack. */
@@ -242,8 +241,8 @@ irptr id;
     case VARID: case STATICID:
         v  =  irR();
         /* An external's value is the symbol this pass allocated for it. */
-        if (v >= 074000 && v < 074400 && irExtSym[v - 074000])
-            v  =  irExtSym[v - 074000];
+        if (v >= 074000 && findExtern(id->id))
+            v  =  findExtern(id->id);
         id->value  =  v;
         break;
     case FIELDID:
@@ -470,12 +469,7 @@ eptr e1;
             break;
         case IR_CALLSEEN: cgCallSeen((irptr)irObjOf(irR())); break;
         case IR_EXTERN:
-            var  =  (irptr)irObjOf(irR());
-            k  =  irR();
-            if (k >= 256)
-                irFail("too many externals");
-            cgExtern(var);
-            irExtSym[k]  =  var->value;
+            cgExtern((irptr)irObjOf(irR()));
             break;
         case IR_ROUTINE: irRoutine(); break;
         case IR_ENDROUTINE:

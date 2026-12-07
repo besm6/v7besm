@@ -2201,6 +2201,24 @@ int64_t allocExtSymbol(int64_t newSym)
     return pos;
 }
 
+// The symbol allocExtSymbol gave the external of that name, or 0.
+int64_t findExtern(int64_t name)
+{
+    name &= MASK48;
+    for (int64_t a = 074000; a < symTabPos; ++a) {
+        int64_t e = symTab[a - 074000];
+        if ((((e & halfWord) >> 18) & ~024) == 043) {
+            if (e & 020000000) {
+                if (symTab[a + 1 - 074000] == name)
+                    return a;
+                ++a;
+            } else if ((e >> 24 & halfWord) == name)
+                return a;
+        }
+    }
+    return 0;
+}
+
 int64_t getHelperProc(int64_t helper)
 {
     /* The external symbol allocated for each helper, remembered so that a
@@ -8400,7 +8418,6 @@ static std::set<int64_t> irBusy;
 static int64_t irNext;
 static std::vector<std::vector<int64_t>> irBuf;    // records being built
 static int64_t irLine = -1;
-static int64_t irExterns;
 static std::map<ExprPtr, int64_t> irSeen;  // a record's nodes, for sharing
 static int64_t irNodes;
 
@@ -9707,11 +9724,10 @@ void cgCallSeen(IdentRecPtr routine)
 void cgExtern(IdentRecPtr var)
 {
     if (irPass == 1) {
-        // A stand-in above 074000, which pass 2 replaces with the symbol.
-        var->value() = 074000 + ++irExterns;
+        // A value above 074000 says external; pass 2 finds the symbol by name.
+        var->value() = 074000;
         irOpen(IR_EXTERN);
         irW(irId(var));
-        irW(irExterns);
         irClose();
         return;
     }
@@ -9731,7 +9747,6 @@ static std::set<int64_t> irDefined;
 static int64_t * irPool;
 static int64_t irPoolUsed;
 static const int64_t irPoolWords = 16000;
-static std::map<int64_t, int64_t> irExtSym;
 static std::vector<int64_t> irRec2;        // the record being read
 static size_t irPos;
 static std::vector<ExprPtr> irNodes2;
@@ -9896,8 +9911,8 @@ static void irDefIdIn()
     case STATICID: {
         int64_t v = irR();
         // An external's value is its symbol, which this pass allocated.
-        if (v >= 074000 and irExtSym.count(v - 074000))
-            v = irExtSym[v - 074000];
+        if (v >= 074000 and findExtern(id->id))
+            v = findExtern(id->id);
         id->value() = v;
     } break;
     case FIELDID:
@@ -10042,10 +10057,7 @@ static void irReadAll()
         } break;
         case IR_CALLSEEN: cgCallSeen(irIdIn(irR())); break;
         case IR_EXTERN: {
-            IdentRecPtr var = irIdIn(irR());
-            int64_t k = irR();
-            cgExtern(var);
-            irExtSym[k] = var->value();
+            cgExtern(irIdIn(irR()));
         } break;
         case IR_ROUTINE: {
             curRout.procName = irIdIn(irR());

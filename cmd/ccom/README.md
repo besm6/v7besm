@@ -304,8 +304,9 @@ again within a record is named by its place, so a shared subtree stays shared.
 
 **Numbers only pass 2 knows.** A string wider than a word is a `STRING` record at the point it is
 pooled, under its label, which the parser's tree holds as well. An
-external variable's value is a stand-in above 074000 in pass 1, whose `EXTERN` record allocates the
-symbol in pass 2; the parser only tells the range from an offset in the data. A register pointer's
+external variable's value is 074000 in pass 1, which only tells it from an offset in the data; its
+`EXTERN` record allocates the symbol in pass 2, which finds it again by name in its own symbol table
+wherever the variable is named (`findExtern`). A register pointer's
 name stays in the tree, as it does in one pass now, and its `PIN` record says what it stands for.
 
 **Frames.** The parser's `cgframe`s live on its stack, which the IR cannot carry: pass 2 pushes one

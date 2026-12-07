@@ -21,7 +21,7 @@ static int irBuf[1024];
 static int irTop, irDepth;
 static int irStart[32];
 static int irLine = -1;
-static int irExterns, irNext;
+static int irNext;
 /* The numbered objects -- a type's record or an identifier -- by address,
    chained from 256 buckets: the number, flags that it has been sent and is
    being written, and a checksum of what was last sent for it. */
@@ -547,11 +547,10 @@ irptr m;
 /* An external variable: a stand-in above 074000, which pass 2 replaces
    with the symbol it allocates. */
 extern void cgExtern(irptr var) {
-    ++irExterns;
-    var->value  =  074000 + irExterns;
+    /* A value above 074000 says external; pass 2 finds the symbol by name. */
+    var->value  =  074000;
     irOpen(IR_EXTERN);
     irW(irId(var));
-    irW(irExterns);
     irClose();
 } /* cgExtern */
 //

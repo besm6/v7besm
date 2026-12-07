@@ -411,6 +411,24 @@ int pos;
 } /* allocExtSymbol */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+// The symbol allocExtSymbol gave the external of that name, or 0.
+extern int findExtern(int name) {
+int a, e;
+    for (a = 074000; a < symTabPos; ++a) {
+        e  =  symTab[a - 074000];
+        if (((e & halfWord) >> 18 & ~024) == 043) {
+            if (e & 020000000) {
+                if (symTab[a + 1 - 074000] == name)
+                    return a;
+                ++a;
+            } else if ((e >> 24 & halfWord) == name)
+                return a;
+        }
+    }
+    return 0;
+} /* findExtern */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 extern int getHelperProc(int helper) {
 /* The external symbol allocated for each helper, remembered so that a helper
    named twice costs one symbol.  Nothing else reads it, and it has to survive
