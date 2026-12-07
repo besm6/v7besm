@@ -1,4 +1,7 @@
 /* What lex.p2c offers the others. */
+#ifndef CCOM_LEX_H
+#define CCOM_LEX_H
+#include "defs.h"
 extern NumberFormat numFormat;
 extern operator charClass;
 extern int linePos;
@@ -29,3 +32,4 @@ extern void skip(int toset);
 extern void errAndSkip(int errno, int toset);
 extern void checkSymAndRead(symbol sym);
 extern void regResWord(int keyword);
+#endif

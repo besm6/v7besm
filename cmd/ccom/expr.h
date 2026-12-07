@@ -1,4 +1,7 @@
 /* What expr.p2c offers the others. */
+#ifndef CCOM_EXPR_H
+#define CCOM_EXPR_H
+#include "defs.h"
 extern extfilerec *externFileList;
 extern tptr intType;
 extern tptr charPtrType;
@@ -46,3 +49,4 @@ extern void bldRelOp(operator oper, eptr ex2);
 extern void bldLogOp(operator oper, eptr leftExpr, int match);
 extern void bldCondOp(eptr condExpr, eptr thenExpr);
 extern int poolLabs;
+#endif

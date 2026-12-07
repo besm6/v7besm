@@ -1,4 +1,7 @@
 /* What cgstmt.p2c offers the others. */
+#ifndef CCOM_CGSTMT_H
+#define CCOM_CGSTMT_H
+#include "defs.h"
 extern eptr pinList;
 extern int moduleOffset;
 extern int arithMode;
@@ -48,3 +51,4 @@ extern void cgEnumNames(int k, irptr names);
 extern void cgCallSeen(irptr routine);
 extern void cgExtern(irptr var);
 extern void cgDecls();
+#endif

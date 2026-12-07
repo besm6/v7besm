@@ -5,6 +5,14 @@
  * never looks into.  This is the second pass's half of statement(), and the
  * calls are the records the intermediate representation will carry.
  */
+#include "defs.h"
+#include "lex.h"
+#include "out.h"
+#include "types.h"
+#include "gen.h"
+#include "parse.h"
+#include "stmt.h"
+#include "work.h"
 /* The break and continue targets of the statements now open, innermost first:
    a chain of jumps waiting for its address, or, for a while's continue, the
    loop head itself. */

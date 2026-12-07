@@ -1,4 +1,7 @@
 /* What types.p2c offers the others. */
+#ifndef CCOM_TYPES_H
+#define CCOM_TYPES_H
+#include "defs.h"
 extern int typeBits(tptr typtr);
 extern unsigned typeSize(tptr typtr);
 extern int byteSize(tptr t);
@@ -17,3 +20,4 @@ extern eptr dropValue(eptr e);
 extern int isCompactP(tptr t);
 extern char textChar(int code);
 extern int isMain(irptr rout);
+#endif

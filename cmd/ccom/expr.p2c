@@ -1,4 +1,12 @@
 /* Types and expressions: what they are made of and how they combine. */
+#include "defs.h"
+#include "lex.h"
+#include "types.h"
+#include "gen.h"
+#include "parse.h"
+#include "stmt.h"
+#include "cgstmt.h"
+#include "work.h"
 extfilerec *externFileList;
 tptr intType;
 tptr charPtrType;

@@ -27,7 +27,9 @@ for f in "$root"/cmd/ccom/test/run/*.p2c "$root"/cmd/ccom/test/bad/*.p2c; do
         cp "$f" "$tmp/in/$n.p2c"
     fi
 done
-for f in "$tmp"/ref/*.p2c; do
+# The units as the one-pass ccom reads them, x.one.p2c where native.sh makes both.
+units=$(ls "$tmp"/ref/*.one.p2c 2>/dev/null) || units=$(ls "$tmp"/ref/*.p2c)
+for f in $units; do
     cp "$f" "$tmp/in/unit-$(basename "$f")"
 done
 export B6CCOMERR="$root/cmd/ccom/ccom.err"

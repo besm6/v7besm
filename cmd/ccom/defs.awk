@@ -1,9 +1,9 @@
-# defs.p2c cut down to what one unit reaches: unit.sh's filter.
+# defs.h cut down to what one unit reaches, for the one-pass ccom: unit.sh -1.
 #
-#   awk -f defs.awk -v unit=x.p2c -v defs=defs.p2c <def-lines
+#   awk -f defs.awk -v unit=x.p2c -v defs=defs.h <declaration-lines
 #
-# A declaration of defs.p2c is kept when a name it declares is a word of the
-# unit, of the .def lines it gets (stdin), or of a declaration already kept;
+# A declaration of defs.h is kept when a name it declares is a word of the
+# unit, of the header lines it gets (stdin), or of a declaration already kept;
 # a const list keeps only the constants so reached.  Every name declared costs
 # the compiler arena.  Comments are dropped with what they precede.
 function words(s, set,    n, i, w) {
@@ -42,7 +42,7 @@ function commas(s, part,    n, i, c, d, b) {
 BEGIN {
     while ((getline line <unit) > 0)
         words(line, used)
-    # Cut defs.p2c into items, each ending at a ';' outside braces and comments.
+    # Cut defs.h into items, each ending at a ';' outside braces and comments.
     nit = 0; cur = ""; st = 0; d = 0
     while ((getline line <defs) > 0) {
         line = line "\n"

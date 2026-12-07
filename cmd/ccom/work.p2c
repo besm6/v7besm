@@ -1,4 +1,12 @@
 /* The declarations and the statements. */
+#include "defs.h"
+#include "lex.h"
+#include "types.h"
+#include "expr.h"
+#include "parse.h"
+#include "stmt.h"
+#include "cgstmt.h"
+#include "decl.h"
 int statEndSys = [SEMICOLON, ENDSY, ELSESY, WHILESY];
 static int blockBegSys = [CONSTSY, TYPEDEFSY, TYPESY, STATICSY, BEGINSY];
 static int statBegSys = [IDENT, EXPROP, LPAREN, INTCONST, REALCONST,

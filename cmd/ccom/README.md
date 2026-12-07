@@ -9,8 +9,8 @@ uses this tree's C ABI and links with `libc.a`. Real C is still ahead.
 | `ccom.cc` | **`b6ccom`**, the host cross-compiler: P2C source in, `b6as` text out |
 | `lex.p2c` `out.p2c` `types.p2c` `expr.p2c` `gen.p2c` `parse.p2c` `stmt.p2c` `cgstmt.p2c` `decl.p2c` `work.p2c` `workmain.p2c` | **`ccom`**, the same compiler in its own language |
 | `irw.p2c` `main1.p2c`, `irr.p2c` | the writer and the reader of the IR: with the units, **`ccom1`** and **`ccom2`**, its two passes |
-| `defs.p2c`, `*.def` | what those units share, and what each offers the others |
-| `unit.sh`, `native.sh` | put a unit together; build `ccom`, `ccom1` and `ccom2` with `b6ccom` |
+| `defs.h`, `*.h` | what those units share, and what each offers the others |
+| `unit.sh`, `defs.awk`, `native.sh` | make a unit what the compiler reads; build `ccom`, `ccom1` and `ccom2` with `b6ccom` |
 | `lib/` | `libccom.a`, the support library |
 | `test/` | the tests, below |
 
@@ -170,12 +170,18 @@ raw *short* opcodes and different instructions.
 ## The units
 
 P2C had the compiler in one module, as Dubna's linker wanted. Split, each unit is a smaller job for
-the machine. The language has no include, so `unit.sh` glues a unit from `defs.p2c`, the lines of the
-others' `.def` files that name something the unit mentions, and its own text. Of `defs.p2c` it keeps
-only what the unit reaches (`defs.awk`): a declaration that declares a name the unit, its `.def` lines
-or a declaration already kept mentions, and of a `const` list the constants so named. An enum stays
-whole, its values depending on their order. An unused declaration would cost arena all the same: the
-cut gave every unit 945 to 1,247 words, each unit's text the same to the byte. Each shared variable is defined in the unit that uses it most, which
+the machine. Each unit includes `defs.h` and the headers of the other units it uses, as C would,
+but never its own: ccom refuses a variable declared `extern` and then defined. For the two passes
+`unit.sh` runs the unit through `cpp`, and that is all; `ccom1`, with 12,544 words of arena, needs at
+most 6,399 of them for the whole headers (compiling `gen`), and on the machine `cc x.p2c` would do
+the same. The one-pass `ccom` cannot afford them: its 5,632 words run out on most units. For it
+`unit.sh -1` puts the unit together as the units always were, before there were headers: the
+declarations it reaches and its own text. Of the headers it keeps the lines that name something
+the unit mentions, the headers' preprocessor lines left out, and of `defs.h` what the unit reaches
+(`defs.awk`): a declaration that declares a name the unit, its header lines or a declaration
+already kept mentions, and of a `const` list the constants so named. An enum stays whole, its values
+depending on their order. The cut gives every unit 1,600 to 2,500 words; the text is the same either
+way but for the numbers of the routines' labels, the headers declaring more routines. Each shared variable is defined in the unit that uses it most, which
 reaches it off r1; the others pay a `utc`, in some 400 places.
 
 | Unit | Text | Arena while compiling it |
@@ -202,8 +208,8 @@ That cost 77 words of image, in the `utc`s of the shared variables, and gave `wo
 at file scope: of the groups its static routines form, it had the fewest entry points, `statement` and
 `parseConstDeclValue`, and the switch and initializer state for statics of its own. It reaches 37 of
 `work`'s variables and seven of its routines; that cost 109 words of image, and gave `work` 302 of
-arena. The `declarator` type went to `defs.p2c` for `parseOneDeclarator`'s prototype, which with the
-new `.def` lines their text mentions raised the other units' arena by some 130 words, of which they
+arena. The `declarator` type went to the shared declarations for `parseOneDeclarator`'s prototype, which with the
+new header lines their text mentions raised the other units' arena by some 130 words, of which they
 have plenty. Two names had to change on becoming shared, `strLen` and
 `abort`, libc's `printf` being none too pleased with a variable called `strlen`.
 `parse`, the expression parser, came next (`tools/groups.py` shows who calls whom in a unit): from
@@ -662,11 +668,11 @@ prototype at file scope declares an external routine unless it is `static`; one 
 defines after all is the same routine, its earlier calls naming it. Error 85 is left for a `static`
 routine never defined, and for P2C's nested routines. A routine nested in another may not be
 `static`. The compiler's own routines that no other unit calls say `static`; the rest are
-declared in the `.def` files, or by `workmain.p2c` for itself.
+declared in the headers, or by `workmain.p2c` for itself.
 
 Nothing of the library is built in any more: `printf` used to be predeclared, by text the lexer read
 before the source, and that is gone with the machinery for it, so `<stdio.h>` declares it, or a
-prototype does (`defs.p2c` has one). `_Noreturn` is a keyword the lexer drops. With `const` and tags
+prototype does (`defs.h` has one). `_Noreturn` is a keyword the lexer drops. With `const` and tags
 this is what `<stdio.h>`, `<string.h>` and `<unistd.h>` needed (`test/run/headers.p2c`).
 
 A declaration at file scope shadows a built-in routine (`abs`, `malloc`, found at scope 0), so

@@ -7,7 +7,7 @@ set(_dir ${CMAKE_CURRENT_BINARY_DIR})
 set(_src ${CMAKE_CURRENT_SOURCE_DIR}/..)
 set(_out ${B6_ROOTFS}/usr/bin/ccom1)
 set(_out2 ${B6_ROOTFS}/usr/bin/ccom2)
-file(GLOB _units ${_src}/*.p2c ${_src}/*.def)
+file(GLOB _units ${_src}/*.p2c ${_src}/*.h)
 
 add_custom_command(OUTPUT ${_out} ${_out2}
     COMMAND ${CMAKE_COMMAND} -E make_directory ${B6_ROOTFS}/usr/bin
@@ -17,7 +17,7 @@ add_custom_command(OUTPUT ${_out} ${_out2}
     COMMAND ${CMAKE_COMMAND} -E copy ${_dir}/ccom2 ${_out2}
     COMMAND sh -c "${B6NM} -n ${_dir}/ccom > ccom.nm"
     COMMAND sh -c "${B6DISASM} -c ${_dir}/ccom > ccom.dis"
-    DEPENDS ${_units} ${_src}/unit.sh ${_src}/defs.awk ${_src}/native.sh b6ccom
+    DEPENDS ${_units} ${_src}/unit.sh ${_src}/native.sh b6ccom b6cpp
             ${CMAKE_BINARY_DIR}/cmd/ccom/lib/libccom.a
             ${B6_LIBC_DIR}/crt0.o ${B6_LIBC_DIR}/libc.a
     WORKING_DIRECTORY ${_dir}

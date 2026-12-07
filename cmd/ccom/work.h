@@ -1,4 +1,7 @@
 /* What work.p2c offers the others. */
+#ifndef CCOM_WORK_H
+#define CCOM_WORK_H
+#include "defs.h"
 extern int statEndSys;
 extern int skipToSet;
 extern int needsFrame;
@@ -45,3 +48,4 @@ extern irptr enterType(int name, int bkt, tptr typ);
 extern int knownInType(irptr *rec, int name);
 extern int curProcNesting;
 extern int fileExports(irptr **ids);
+#endif

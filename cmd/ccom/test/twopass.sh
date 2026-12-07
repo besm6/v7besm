@@ -20,7 +20,7 @@ for f in "$root"/cmd/ccom/test/run/*.p2c "$root"/cmd/ccom/test/bad/*.p2c; do
         cp "$f" "$tmp/in/$n.p2c"
     fi
 done
-for u in $(ls "$root"/cmd/ccom/*.def | sed 's|.*/||; s|\.def$||') workmain; do
+for u in lex out types expr gen parse stmt cgstmt decl work workmain; do
     sh "$root/cmd/ccom/unit.sh" $u >"$tmp/in/unit-$u.p2c"
 done
 bad=0

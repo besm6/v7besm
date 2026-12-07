@@ -1,5 +1,10 @@
 /* The types: their sizes and shapes, and the trees, as both passes need them.
    The code generator reads them as much as the parser does. */
+#include "defs.h"
+#include "expr.h"
+#include "parse.h"
+#include "cgstmt.h"
+#include "work.h"
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 extern int isCompactP(tptr t) {

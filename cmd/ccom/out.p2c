@@ -1,4 +1,11 @@
 /* Writing the assembly text: instructions, literals, symbols, data. */
+#include "defs.h"
+#include "lex.h"
+#include "types.h"
+#include "expr.h"
+#include "gen.h"
+#include "cgstmt.h"
+#include "work.h"
 int objHalfIdx;
 int jumpType;
 int symTabPos;

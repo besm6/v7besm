@@ -1,4 +1,11 @@
 /* The expression parser. */
+#include "defs.h"
+#include "lex.h"
+#include "types.h"
+#include "expr.h"
+#include "cgstmt.h"
+#include "decl.h"
+#include "work.h"
 int lvalOpSet = [GETELT, GETVAR, GETFIELD, DEREF];
 /* The construct an error is reported against, as the one word its six
    characters occupy: an array is not assignable, so it is held as a word,

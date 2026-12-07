@@ -4,6 +4,11 @@
  * record of the call, with the types, identifiers and trees it names.  README,
  * "Two passes", is the account; b6ccom -1 writes the same bytes.
  */
+#include "defs.h"
+#include "lex.h"
+#include "types.h"
+#include "expr.h"
+#include "work.h"
 const int IR_LINE = 1, IR_TYPE = 2, IR_ID = 3, IR_END = 4,
     IR_SETUP = 5, IR_MODULE = 6, IR_DECLS = 7, IR_FLUSH = 8, IR_STRING = 9,
     IR_CALLSEEN = 10, IR_EXTERN = 11, IR_ROUTINE = 12, IR_ENDROUTINE = 13,

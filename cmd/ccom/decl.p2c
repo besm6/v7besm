@@ -1,4 +1,10 @@
 /* The type-specs and the declarators: what a declaration says a name is. */
+#include "defs.h"
+#include "lex.h"
+#include "types.h"
+#include "expr.h"
+#include "parse.h"
+#include "work.h"
 // The declarator parser constructs and consumes array sizes.
 typedef struct {
             int asize;

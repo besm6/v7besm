@@ -4,7 +4,7 @@
 #
 #   outdiff.sh dir [revision]    then, after the change,   outdiff.sh dir2 [revision]; diff -r dir dir2
 #
-# The units are compiled as unit.sh assembles them, from the revision's sources
+# The units are compiled as unit.sh makes them, from the revision's sources
 # when one is given -- so that a change to the units themselves compares the
 # same input -- and from the working tree otherwise.
 root=$(cd "$(dirname "$0")/../../.." && pwd)
@@ -23,8 +23,9 @@ for f in "$w"/test/run/*.p2c "$w"/test/bad/*.p2c; do
     n=$(basename "$f" .p2c)
     "$root/build/cmd/ccom/b6ccom" "$f" "$out/$n.s" >"$out/$n.err" 2>&1
 done
-for u in $(ls "$uw"/*.def | sed 's|.*/||; s|\.def$||') workmain; do
-    sh "$uw/unit.sh" $u >"$out/unit-$u.p2c"
+for u in lex out types expr gen parse stmt cgstmt decl work workmain; do
+    [ -f "$uw/$u.p2c" ] || continue
+    B6CPP=$root/build/cmd/cpp/b6cpp sh "$uw/unit.sh" $u >"$out/unit-$u.p2c"
     "$root/build/cmd/ccom/b6ccom" "$out/unit-$u.p2c" "$out/unit-$u.s" >"$out/unit-$u.err" 2>&1
     rm -f "$out/unit-$u.p2c"
 done

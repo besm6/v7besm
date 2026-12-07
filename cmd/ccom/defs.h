@@ -2,6 +2,8 @@
  * The compiler itself, in the language it compiles: ccom.cc's twin, which must
  * write the same text for the same source.  README.md has the account.
  */
+#ifndef CCOM_DEFS_H
+#define CCOM_DEFS_H
 const int fnABS = 0, fnSIZEOF = 1, fnOFFSETOF = 2, fnMALLOC = 3,
           fnCARD = 4, fnMINEL = 5, fnABSI = 6;
 //
@@ -519,3 +521,4 @@ int fputc(int, int *);
 int fgetc(int *);
 int putchar(int);
 int has(int, int);
+#endif

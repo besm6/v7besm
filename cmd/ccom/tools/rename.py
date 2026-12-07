@@ -7,7 +7,7 @@ MAP has a line `routine:old=new` for each rename: the name `old` declared by
 `routine` (or `file`, for one declared at file scope) becomes `new` throughout
 that routine, its comments included, except inside nested routines that declare
 `old` again; a name after `->` or `.` is a member and stays.  A `file` rename
-also applies to each EXTRA file (the .def files, other units) as a whole word.
+also applies to each EXTRA file (the headers, other units) as a whole word.
 A new name already used in the unit is refused, so that no rename can capture
 another variable.  Lines starting with # are ignored.  FILE is rewritten.
 """

@@ -1,4 +1,7 @@
 /* What out.p2c offers the others. */
+#ifndef CCOM_OUT_H
+#define CCOM_OUT_H
+#include "defs.h"
 extern int objHalfIdx;
 extern int jumpType;
 extern int symTabPos;
@@ -38,3 +41,4 @@ extern void outputObjFile();
 extern void genOneOp();
 extern void finalize(irptr *exports, int n);
 extern int findExtern(int name);
+#endif

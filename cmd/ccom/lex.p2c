@@ -1,4 +1,11 @@
 /* Reading the source: characters, symbols, messages about errors. */
+#include "defs.h"
+#include "types.h"
+#include "expr.h"
+#include "parse.h"
+#include "stmt.h"
+#include "decl.h"
+#include "work.h"
 NumberFormat numFormat;
 operator charClass;
 int linePos;
