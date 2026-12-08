@@ -6718,13 +6718,18 @@ SigPtr parseSignature()
 // a typedef name, or a field).
 void parseGroupedDecls(int64_t skipTarget,
                        std::function<void(Declarator&)> reg,
-                       bool fieldWidths = false)
+                       bool fieldWidths = false, const TPtr * given = nullptr)
 {
     TPtr baseTy{};
     // reg() runs once parseTypeRef has put the enclosing record's state back:
     // packOneField reads that record's running bit-packing state in ts.cases.
+    // given: the type-spec, already read by the caller.
     bool forwardRef;
-    baseTy = parseTypeRef(skipTarget | Bits(COMMA, SEMICOLON));
+    if (given) {
+        baseTy = *given;
+    } else {
+        baseTy = parseTypeRef(skipTarget | Bits(COMMA, SEMICOLON));
+    }
     forwardRef = isForwardRef;
     bool more;
     do {
@@ -6869,6 +6874,57 @@ L11523:     curSlot = &ts.cases.pairs[pairIdx];
     }
 } /* packOneField */
 
+// An anonymous member, `struct { ... };' in a record body: a record of its
+// own, recTy, in a field that has no name, whose names -- its own aliases
+// among them -- become this record's too, each at its place inside it.
+// cases1 is a union's base, cases2 its running extent.
+static void promoteMember(TPtr recTy, bool isUnion, const caserec & cases1,
+                          caserec & cases2, bool recIsLsb)
+{
+    IdentRecPtr hidden = besm6_alloc_record<IdentRec>(
+        offsetof(IdentRec, szField));
+    hidden->id = 0;
+    hidden->pck.nidx = 0;
+    hidden->pck.cl = FIELDID;
+    hidden->list() = NULL;
+    hidden->uptype() = ts.curType;
+    hidden->fpk.pckfield = false;
+    hidden->fpk.shift = 0;
+    hidden->fpk.width = 0;
+    hidden->typ = recTy;
+    if (ts.curType.rep()->fields == NULL)
+        ts.curType.rep()->fields = hidden;
+    else
+        ts.lastEnum->list() = hidden;
+    ts.lastEnum = hidden;
+    if (isUnion)
+        ts.cases = cases1;
+    packOneField(hidden, recTy, recIsLsb);
+    if (isUnion and unionMemberBigger(cases2, ts.cases))
+        cases2 = ts.cases;
+    for (IdentRecPtr f = recTy.rep()->fields; f; f = f->list()) {
+        if (f->id == 0)
+            continue;
+        int64_t b = bucketOf(f->id);
+        for (IdentRecPtr g = fieldHash[b]; g; g = g->next())
+            if (g->id == f->id and g->uptype() == ts.curType)
+                error(errIdentAlreadyDefined);
+        IdentRecPtr a = besm6_alloc_record<IdentRec>(
+            offsetof(IdentRec, szField));
+        a->id = f->id;
+        a->pck.nidx = ord(fieldHash[b]);
+        a->pck.cl = FIELDID;
+        a->pck.offset = f->pck.offset + hidden->pck.offset;
+        a->list() = NULL;
+        a->uptype() = ts.curType;
+        a->fpk = f->fpk;
+        a->typ = f->typ;
+        fieldHash[b] = a;
+        ts.lastEnum->list() = a;
+        ts.lastEnum = a;
+    }
+} /* promoteMember */
+
 static void parseRecordDecl(TPtr & rectype, bool isOuterDecl_, bool isUnion,
                             int64_t skipTarget)
 {
@@ -6894,34 +6950,26 @@ static void parseRecordDecl(TPtr & rectype, bool isOuterDecl_, bool isUnion,
     // A record body is a member list terminated by ENDSY. In a struct the
     // members are laid out sequentially; in a union they overlap at the base
     // (cases1) and the record spans the largest of them (cases2). A member is
-    // either a C field group ('TYPE a, b;' -- one FIELDID per declarator,
-    // packed onto the shared flat field chain; TYPE may be a named nested
-    // record) or an inline anonymous nested struct/union, whose fields are
-    // parsed straight into curType (promoted -- true-C anonymous members).
-    // Inline 'struct {'/'union {' in a body is always anonymous; a named
-    // nested record uses a typedef'd type name.
+    // a C field group ('TYPE a, b;' -- one FIELDID per declarator, packed
+    // onto the shared flat field chain).  'struct { ... }' written there is a
+    // record type of its own, as anywhere: with declarators it is their type,
+    // and without, an anonymous member (promoteMember).
     cases1 = ts.cases;                     // union base: offset + packing state
     cases2 = ts.cases;                     // running max extent (union only)
     while (has(Bits(IDENT, TYPESY, ENUMSY, STRUCTSY) | Bits(UNIONSY, LSBSY, CONSTSY), SY)) {
-        // 'struct {' is an anonymous member; 'struct X' begins a type.
+        // 'struct {' may be an anonymous member; 'struct X' begins a type.
         bool anonymous = false;
         if (SY == STRUCTSY or SY == UNIONSY) {
             while (skipSp()) ;
             anonymous = CH == '{';
         }
-        if (anonymous) {
-            bool nestedIsUnion = (SY == UNIONSY);
-            if (isUnion)
-                ts.cases = cases1;
+        TPtr selType = parseTypeRef(skipTarget |
+                                    Bits(UNIONSY, STRUCTSY, ENDSY) |
+                                    Bits(COMMA, SEMICOLON));
+        if (anonymous and SY == SEMICOLON) {
+            promoteMember(selType, isUnion, cases1, cases2, recIsLsb);
             lookupMode = lookField;
-            inSymbol();                 // consume 'struct'/'union'
-            parseRecordDecl(ts.curType, false, nestedIsUnion, skipTarget);   // consumes { ... }
-            if (isUnion and unionMemberBigger(cases2, ts.cases))
-                cases2 = ts.cases;
-            if (SY == SEMICOLON) {
-                lookupMode = lookField;
-                inSymbol();
-            }
+            inSymbol();
         } else {
             parseGroupedDecls(skipTarget | Bits(UNIONSY, STRUCTSY, ENDSY),
                 [&](Declarator & d) {
@@ -6952,7 +7000,7 @@ static void parseRecordDecl(TPtr & rectype, bool isOuterDecl_, bool isUnion,
                     packOneField(ts.curEnum, d.type, recIsLsb);
                     if (isUnion and unionMemberBigger(cases2, ts.cases))
                         cases2 = ts.cases;
-                }, true);
+                }, true, &selType);
         }
         lookupMode = lookField;
     }

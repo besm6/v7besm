@@ -574,12 +574,68 @@ pair *curSlot;
 //
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* An anonymous member, `struct { ... };' in a record body: a record of its
+   own, recTy, in a field that has no name, whose names -- its own aliases
+   among them -- become this record's too, each at its place inside it.
+   cases1 is a union's base, *cases2 its running extent. */
+static void promoteMember(tptr recTy, int isUnion, caserec cases1,
+                          caserec *cases2, int recIsLsb) {
+irptr hidden, f, a, g;
+int b;
+    hidden = malloc(offsetof(identrec, szField));
+    { register identrec *ir = hidden;
+        ir->id  =  0;
+        ir->pck.p.next  =  NULL;
+        ir->pck.p.cl  =  FIELDID;
+        ir->list  =  NULL;
+        ir->uptype  =  ts.curType;
+        ir->fpk.w  =  0;
+        ir->typ  =  recTy;
+    }
+    if (ts.curType.rep->fields == NULL)
+        ts.curType.rep->fields  =  hidden;
+    else
+        ts.lastEnum->list  =  hidden;
+    ts.lastEnum  =  hidden;
+    if (isUnion)
+        ts.cases  =  cases1;
+    ts.curField  =  hidden;
+    packOneField(recIsLsb);
+    if (isUnion && ((cases2->size < ts.cases.size) ||
+        (ts.cases.size == 1) && (cases2->size == 1) &&
+        (ts.cases.count == 1) && (cases2->count == 1) &&
+        (ts.cases.pairs[0].first < cases2->pairs[0].first)))
+        *cases2  =  ts.cases;
+    for (f = recTy.rep->fields; f; f = f->list) {
+        if (f->id) {
+            b  =  bucketOf(f->id);
+            for (g = fieldHash[b]; g; g = g->pck.p.next)
+                if (g->id == f->id && g->uptype == ts.curType)
+                    error(errIdentAlreadyDefined);
+            a = malloc(offsetof(identrec, szField));
+            { register identrec *ir = a;
+                ir->id  =  f->id;
+                ir->pck.p.next  =  fieldHash[b];
+                ir->pck.p.cl  =  FIELDID;
+                ir->pck.p.offset  =  f->pck.p.offset + hidden->pck.p.offset;
+                ir->list  =  NULL;
+                ir->uptype  =  ts.curType;
+                ir->fpk  =  f->fpk;
+                ir->typ  =  f->typ;
+            }
+            fieldHash[b]  =  a;
+            ts.lastEnum->list  =  a;
+            ts.lastEnum  =  a;
+        }
+    }
+} /* promoteMember */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 static void parseRecordDecl(tptr *rectype, int isOuterDecl, int isUnion,
                             int skipTarget) { /* parseRecordDecl */
 int cond;
 tptr selType;
 irptr prevField;
-int nestedIsUnion;
 caserec cases1, cases2;
 // lsbOrder is a single shared global, which parsing a field's own type-spec
 // resets, so the record's own order is kept here.
@@ -599,42 +655,26 @@ int recIsLsb, fieldIsInt, fieldIsNarrow, declWidth, anonymous;
     // A record body is a member list terminated by ENDSY. In a struct the
     // members are laid out sequentially; in a union they overlap at the base
     // (cases1) and the record spans the largest of them (cases2). A member is
-    // either a C field group ('TYPE a, b;' -- one FIELDID per declarator,
-    // packed onto the shared flat field chain; TYPE may be a named nested
-    // record) or an inline anonymous nested struct/union, whose fields are
-    // parsed straight into curType (promoted -- true-C anonymous members).
-    // Inline 'struct {'/'union {' in a body is always anonymous; a named
-    // nested record uses a typedef'd type name.
+    // a C field group ('TYPE a, b;' -- one FIELDID per declarator, packed
+    // onto the shared flat field chain).  'struct { ... }' written there is
+    // a record type of its own, as anywhere: with declarators it is their
+    // type, and without, an anonymous member (promoteMember).
     cases1  =  ts.cases;
     cases2  =  ts.cases;
     while (has([IDENT, TYPESY, ENUMSY, STRUCTSY, UNIONSY, LSBSY, CONSTSY], SY)) {
-        /* 'struct {' is an anonymous member; 'struct X' begins a type. */
+        /* 'struct {' may be an anonymous member; 'struct X' begins a type. */
         anonymous  =  false;
         if (has([STRUCTSY, UNIONSY], SY)) {
             while (skipSp());
             anonymous  =  CH == '{';
         }
-        if (anonymous) {
-            nestedIsUnion  =  SY == UNIONSY;
-            if (isUnion)
-                ts.cases  =  cases1;
+        selType = parseTypeRef(skipTarget | [UNIONSY, STRUCTSY, ENDSY]);
+        lsbOrder  =  recIsLsb;
+        if (anonymous && SY == SEMICOLON) {
+            promoteMember(selType, isUnion, cases1, &cases2, recIsLsb);
             lookupMode  =  lookField;
             inSymbol();
-            parseRecordDecl(&ts.curType, false, nestedIsUnion, skipTarget);
-            /* Anonymous members promote their fields into this record and
-               share its layout state. */
-            if (isUnion && ((cases2.size < ts.cases.size) ||
-                (ts.cases.size == 1) && (cases2.size == 1) &&
-                (ts.cases.count == 1) && (cases2.count == 1) &&
-                (ts.cases.pairs[0].first < cases2.pairs[0].first)))
-                cases2  =  ts.cases;
-            if (SY == SEMICOLON) {
-                lookupMode  =  lookField;
-                inSymbol();
-            }
         } else {
-            selType = parseTypeRef(skipTarget | [UNIONSY, STRUCTSY, ENDSY]);
-            lsbOrder  =  recIsLsb;
             prevField  =  NULL;
             do {
                 parseOneDeclarator(&curDeclarator, selType, isForwardRef);

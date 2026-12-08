@@ -1,0 +1,65 @@
+// A structure or union written in a member is a record of its own: named, a
+// member of that type, as sys/inode.h and sys/user.h have them; anonymous,
+// its names are the outer record's, each where it lies inside it.  Sizes and
+// places as b6cc has them.
+int printf(char *, ...);
+struct inode {
+    int i_mode;
+    union {
+        struct {
+            int addr[13];
+            int lastr;
+        } i_s0;
+        struct {
+            int rdev;
+            int group[3];
+        } i_s1;
+    } i_un;
+    int i_last;
+};
+struct user {
+    int u_error;
+    union {
+        struct {
+            int val1;
+            int val2;
+        } u_r0;
+        int r_off;
+    } u_r;
+    struct {
+        unsigned ux_mag;
+        int ux_tsize;
+    } u_exdata;
+};
+struct anon {
+    int tag;
+    union {
+        struct { int x, y; };
+        int z;
+    };
+    int after;
+};
+struct inode ino;
+struct user u;
+struct anon an;
+int at(int *p, int *base) { return p - base; }
+int main(int argc, char **argv) {
+    ino.i_un.i_s0.addr[2] = 5;
+    ino.i_un.i_s1.rdev = 7;
+    ino.i_last = 9;
+    printf("%d %d %d %d\n", (int)sizeof(struct inode), ino.i_un.i_s0.addr[0],
+           ino.i_un.i_s0.addr[2], ino.i_last);
+    printf("%d %d\n", at(&ino.i_un.i_s1.group[0], &ino.i_mode),
+           at(&ino.i_last, &ino.i_mode));
+    u.u_r.u_r0.val2 = 3;
+    u.u_r.r_off = 4;
+    u.u_exdata.ux_tsize = 6;
+    printf("%d %d %d %d\n", (int)sizeof(struct user), u.u_r.u_r0.val1,
+           u.u_r.u_r0.val2, at(&u.u_exdata.ux_tsize, &u.u_error));
+    an.y = 11;
+    an.z = 12;
+    an.after = 13;
+    printf("%d %d %d %d %d\n", (int)sizeof(struct anon), an.x, an.y,
+           at(&an.y, &an.tag), at(&an.after, &an.tag));
+    return 0;
+}
