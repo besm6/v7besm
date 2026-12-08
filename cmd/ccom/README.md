@@ -100,6 +100,27 @@ limits it: pass 1 needs 5,523 of its 11,328 words at most (`dev/tty.c`), pass 2 
 (`slp.c`). Whether a kernel built this way links and boots is a later question: `-lruntime`'s calls,
 `besm6.o` first and `KEND` would have to be checked.
 
+**A kernel built by ccom** (2026-12-08): `BOOT=1 sh test/kernel.sh` compiles the 38 files with the
+native passes, assembles them, adds the regular build's assembly objects and links in
+`build/kernel-ccom/` as `kernel/CMakeLists.txt` does, `libccom.a` before `-lruntime`. The one name in
+the way was `intrframe`, defined in `besm6.S` and read from C, which ccom cut to `intrfram`: it is
+`intrfrm` now. Sizes in words, `b6size -w`:
+
+| | const | text | data | bss | all | below `KEND` |
+|---|---|---|---|---|---|---|
+| `b6cc` | 401 | 16,363 | 563 | 4,178 | 21,505 | 1,023 |
+| ccom | 466 | 9,754 | 4,115 | 1,266 | 15,601 | 6,927 |
+
+The code is what shrinks: the C files' text goes from 15,648 words to 9,155, 41% less, every file
+smaller (`dev/tty.c` 1,556 to 840, `sys1.c` 1,290 to 694). Data and bss together grow by 640 words,
+and move: `b6cc` makes an uninitialized variable a common, which lands in bss, and ccom puts it in
+its module's `.Lglob`, in data once the module initializes anything (`conf.c`'s `proc[]` and the
+other tables). **It boots part of the way:** `main()` runs, the root is mounted, process 1 enters user
+mode and makes its first system call, but its `exec` of `/etc/init` comes back to the icode, which
+parks in `spin`, with 11 in r14 -- `EAGAIN`, which only `fork` sets, so most likely not a true error
+number but a sign of something compiled wrongly on the way through `exec` or the system call's
+return. Not looked into yet.
+
 **A register pointer lives in one place for its whole block**: `register T *p = e;` pins `p` in a
 free register of r2..r6, or, when none is left, in a frame slot that is loaded into M14 before each
 use, so nothing is reloaded after a call; `genEntry` used to reload M14 after every call for each
