@@ -104,15 +104,16 @@ limits it: pass 1 needs 5,523 of its 11,328 words at most (`dev/tty.c`), pass 2 
 native passes, assembles them, adds the regular build's assembly objects and links in
 `build/kernel-ccom/` as `kernel/CMakeLists.txt` does, `libccom.a` before `-lruntime`. The one name in
 the way was `intrframe`, defined in `besm6.S` and read from C, which ccom cut to `intrfram`: it is
-`intrfrm` now. Sizes in words, `b6size -w`:
+`intrfrm` now. Sizes in words, `b6size -w`, as the kernel stood when it first passed `boot`, `multi` and
+`core`:
 
 | | const | text | data | bss | all | below `KEND` |
 |---|---|---|---|---|---|---|
 | `b6cc` | 401 | 16,363 | 563 | 4,178 | 21,505 | 1,023 |
-| ccom | 466 | 9,754 | 4,115 | 1,266 | 15,601 | 6,927 |
+| ccom | 466 | 9,757 | 4,115 | 1,266 | 15,604 | 6,924 |
 
-The code is what shrinks: the C files' text goes from 15,648 words to 9,155, 41% less, every file
-smaller (`dev/tty.c` 1,556 to 840, `sys1.c` 1,290 to 694). Data and bss together grow by 640 words,
+The code is what shrinks: the C files' text goes from 15,648 words to 9,158, 41% less, every file
+with code smaller (`dev/tty.c` 1,556 to 840, `sys1.c` 1,290 to 694). Data and bss together grow by 640 words,
 and move: `b6cc` makes an uninitialized variable a common, which lands in bss, and ccom puts it in
 its module's `.Lglob`, in data once the module initializes anything (`conf.c`'s `proc[]` and the
 other tables). **It boots to the shell's prompt** under `kernel/test`'s `boot` dialogue. It did not at
