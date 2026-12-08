@@ -6380,16 +6380,21 @@ void formOperator(OpGen op)
    construction a constant expression is already a GETENUM node, so read it
    directly instead of lowering it through genFullExpr, which saves an insnList
    allocation per constant (case labels, const decls, array sizes, besm). */
+// After an error the value is still taken -- left as it was, every case
+// label after it would equal the one before -- only what is not a constant
+// goes unreported then.
 void takeConstFromExpr()
 {
-    if (errors or curExpr == NULL)
+    if (curExpr == NULL)
         return;
-    if (curExpr->op != GETENUM)
-        error(errNoConstant);
-    else if (typeSize(curExpr->vt.typ) != 1)
-        error(errConstOfOtherTypeNeeded);
-    else
+    if (curExpr->op == GETENUM and typeSize(curExpr->vt.typ) == 1)
         curVal = curExpr->lit;
+    else if (errors)
+        ;
+    else if (curExpr->op != GETENUM)
+        error(errNoConstant);
+    else
+        error(errConstOfOtherTypeNeeded);
 }
 
 void markTypeSym()

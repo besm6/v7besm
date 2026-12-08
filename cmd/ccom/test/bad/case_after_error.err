@@ -1,0 +1,4 @@
+Error 11: Unknown identifier 
+    4      argc = nosuch;
+^^^^^                  0
+ IN 11 LINES 1 ERRORS

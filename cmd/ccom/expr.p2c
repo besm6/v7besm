@@ -657,15 +657,20 @@ int step;
    construction a constant expression is already a GETENUM node, so read it
    directly instead of lowering it through genFullExpr, which saves an
    insnList allocation per constant. */
+/* After an error the value is still taken -- left as it was, every case
+   label after it would equal the one before -- only what is not a constant
+   goes unreported then. */
 extern void takeConstFromExpr() {
-    if (errors || curExpr == NULL)
+    if (curExpr == NULL)
         return;
-    if (curExpr->op != GETENUM)
-        error(errNoConstant);
-    else if (typeSize(curExpr->typ) != 1)
-        error(errConstOfOtherTypeNeeded);
-    else
+    if (curExpr->op == GETENUM && typeSize(curExpr->typ) == 1)
         curVal.i  =  curExpr->num1;
+    else if (errors)
+        ;
+    else if (curExpr->op != GETENUM)
+        error(errNoConstant);
+    else
+        error(errConstOfOtherTypeNeeded);
 } /* takeConstFromExpr */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%

@@ -1,0 +1,11 @@
+// After an error the case labels still have their own values: only the
+// unknown name is reported, not every label as equal to the first.
+void main(int argc, char **argv) {
+    argc = nosuch;
+    switch (argc) {
+    case 3:
+    case 4:
+    case 5:
+        argc = 0;
+    }
+}
