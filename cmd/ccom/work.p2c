@@ -1432,7 +1432,7 @@ static int resWordName[20] = {
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 extern void initTables() { /* initTables */
     cgSetup();
-    skipToSet  =  blockBegSys | statBegSys & (~[SWITCHSY]);
+    skipToSet  =  (blockBegSys | statBegSys) & ~[CASESY];
     regKeywords();
     internHead  =  NULL;
     numLabTop  =  0;
