@@ -326,25 +326,29 @@ int regOk;
 // pinned is released here, at the closing brace.
 static void blockStatement(cgframe *f) {
 irptr blockDecls, nextDecl, unlinked, r, outer;
-int savedSize, savedPins, bound;
+int savedSize, savedPins, savedTop, bound;
     cgBlock(f);
     inSymbol();
     blockDecls  =  NULL;
     savedSize  =  curRout.localSize;
     savedPins  =  blockPins;
+    savedTop  =  curRout.frontTop;
     registerDecls(&blockDecls, f);
     bound  =  0;
     if (has([TYPESY, LSBSY, STRUCTSY, UNIONSY, ENUMSY, EXTERNSY, STATICSY], SY)) {
-        /* The block's own variables, in frame words above any a pin of the
-           routine or of an open block may have taken, which pass 2 is told
-           of; their names go at the closing brace. */
-        curRout.localSize += blockPins;
+        /* The block's own variables, in frame words above the parser's and
+           above any a pin of the routine or of an open block may have taken,
+           which pass 2 is told of; their names go at the closing brace.  The
+           parser's own count: compiled in one pass, localSize is pass 2's
+           too. */
+        curRout.localSize  =  curRout.frontTop + blockPins;
         for (r = curRout.regFormals; r; r = r->list)
             ++curRout.localSize;
         bound  =  setup();
         inBlock  =  true;
         declRun();
         inBlock  =  false;
+        curRout.frontTop  =  curRout.localSize;
         cgLocals(curRout.localSize);
         doInits();
     }
@@ -365,6 +369,7 @@ int savedSize, savedPins, bound;
         curRout.scopeBound  =  outer;
     }
     curRout.localSize  =  savedSize;
+    curRout.frontTop  =  savedTop;
     blockPins  =  savedPins;
     inSymbol();
 } /* blockStatement */

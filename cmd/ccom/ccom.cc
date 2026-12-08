@@ -1555,6 +1555,7 @@ void programme(int64_t & argRetSizePtr, IdentRecPtr argProcName,
    programme was called with, and the state of its declarations. */
 struct RoutState {
     int64_t localSize, sizeCount;
+    int64_t frontTop;           // the frame as the parser alone has filled it
     int64_t *retSizePtr;
     IdentRecPtr procName;
     bool bodyBlock;
@@ -11465,6 +11466,7 @@ void Statement()
                 // as a `with`'s do.
                 IdentRecPtr blockDecls = NULL, nextDecl, unlinked;
                 int64_t savedSize = curRout.localSize, savedPins = blockPins;
+                int64_t savedTop = curRout.frontTop;
                 IdentRecPtr bound = NULL;
                 cgBlock(f);
               L_rep:
@@ -11472,17 +11474,19 @@ void Statement()
                 registerDecls(blockDecls, f);
                 if (has(Bits(TYPESY, LSBSY, STRUCTSY, UNIONSY) |
                         Bits(ENUMSY, EXTERNSY, STATICSY), SY)) {
-                    // The block's own variables, in frame words above any a
-                    // pin of the routine or of an open block may have taken,
-                    // which pass 2 is told of; their names go at the closing
-                    // brace.
-                    curRout.localSize += blockPins;
+                    // The block's own variables, in frame words above the
+                    // parser's and above any a pin of the routine or of an
+                    // open block may have taken, which pass 2 is told of;
+                    // their names go at the closing brace.  The parser's own
+                    // count: compiled in one pass, localSize is pass 2's too.
+                    curRout.localSize = curRout.frontTop + blockPins;
                     for (IdentRecPtr r = curRout.regFormals; r; r = r->list())
                         ++curRout.localSize;
                     setup(bound);
                     inBlock = true;
                     declRun();
                     inBlock = false;
+                    curRout.frontTop = curRout.localSize;
                     cgLocals(curRout.localSize);
                     doInits();
                 }
@@ -11516,6 +11520,7 @@ void Statement()
                     curRout.scopeBound = outer;
                 }
                 curRout.localSize = savedSize;
+                curRout.frontTop = savedTop;
                 blockPins = savedPins;
                 {
                 }
@@ -11786,6 +11791,7 @@ void defineRoutine(bool bodyBlock = false)
         }
     }
     lookup2 = lookUse;
+    curRout.frontTop = curRout.localSize;
     cgRoutine();
     doInits();
     if (not bodyBlock and SY != BEGINSY and CH)

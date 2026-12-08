@@ -327,6 +327,7 @@ typedef struct {
    programme was called with, and the state of its declarations. */
 typedef struct {
     int localSize, sizeCount;
+    int frontTop;               // the frame as the parser alone has filled it
     int *retSizePtr;
     irptr procName;
     int bodyBlock;

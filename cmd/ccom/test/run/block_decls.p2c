@@ -25,6 +25,18 @@ int walk(struct node *head) {
     }
     return total;
 }
+/* More register pointers than registers: some pins take frame words, which
+   the block's variable must not meet. */
+int many(struct node *h) {
+    register struct node *a, *b, *c, *d, *e;
+    a = h; b = h->next; c = b->next; d = h; e = b;
+    if (a) {
+        int k;
+        k = a->v + b->v + c->v;
+        return k * 10 + d->v + e->v;
+    }
+    return 0;
+}
 int main(int argc, char **argv) {
     int i, sum;
     sum = 0;
@@ -49,6 +61,6 @@ int main(int argc, char **argv) {
         sum += c;
     }
     n1.v = 1; n1.next = &n2; n2.v = 2; n2.next = &n3; n3.v = 3; n3.next = 0;
-    printf("%d %d %d\n", sum, fact(5), walk(&n1));
+    printf("%d %d %d %d\n", sum, fact(5), walk(&n1), many(&n1));
     return 0;
 }

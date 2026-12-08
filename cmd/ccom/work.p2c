@@ -302,6 +302,7 @@ sigptr mainSig;
         }
     }
     lookup2  =  lookUse;
+    curRout.frontTop  =  curRout.localSize;
     cgRoutine();
     doInits();
     if (! bodyBlock && SY != BEGINSY && CH != '\0')
