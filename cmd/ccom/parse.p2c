@@ -100,7 +100,8 @@ L55:
             /* A char of an array that need not begin a word: through a char
                pointer to its first byte, with the bound checked here. */
             if ((curExpr->op == GETENUM) &&
-                ((curExpr->num1 < 0) || (opTyp.rep->asize <= curExpr->num1)))
+                ((curExpr->num1 < 0) || (opTyp.rep->asize != 0 &&
+                                         opTyp.rep->asize <= curExpr->num1)))
                 error(29); /* errIndexOutOfBounds */
             curExpr = flatMemAt(mkByteAdd(charArrFat(postNode), curExpr));
         } else {

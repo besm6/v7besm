@@ -1,0 +1,25 @@
+// A logical operator used as a number inside an operand of && or ||, in a
+// condition: its 0 or 1 is made in the code, and the outer jumps must still
+// reach the branch (they were left dangling once).
+int printf(char *, ...);
+int f(int a, int b, int c, int d, int e) {
+    int r, n;
+    r = 0;
+    if (a || b + (c && d) <= e)
+        r += 1;
+    if (a && b + (c || d) <= e)
+        r += 10;
+    n = 0;
+    while (n < 3 && (n || (c && d) + b > e))
+        ++n;
+    return r + 100 * n + 1000 * (a || (c && d) + b ? 1 : 0);
+}
+int main(int argc, char **argv) {
+    int a, c, d;
+    for (a = 0; a < 2; ++a)
+        for (c = 0; c < 2; ++c)
+            for (d = 0; d < 2; ++d)
+                printf("%d ", f(a, 2, c, d, 2));
+    printf("\n");
+    return 0;
+}

@@ -698,7 +698,9 @@ this is what `<stdio.h>`, `<string.h>` and `<unistd.h>` needed (`test/run/header
 A declaration at file scope shadows a built-in routine (`abs`, `malloc`, found at scope 0), so
 after `<stdlib.h>` they are libc's, as in any C program; without it the built-ins stay, which is
 what the compiler's own sources, using no header, count on. An `extern` array may leave its size
-out. And an `extern` variable is a reference to a symbol defined elsewhere, no longer a common
+out, and then takes any index, a constant one included: its extent is 0 until a definition gives one
+(`test/run/extern_unsized.p2c`). The address one past an array's end, `&a[N]`, is C's and passes the
+bound check; `a[N]` and `&a[N+1]` do not (`addrElt` in `gen`, `test/bad/index_past_end.p2c`). And an `extern` variable is a reference to a symbol defined elsewhere, no longer a common
 of its declared size: a common satisfies the linker, which then never pulls in the library's
 definition, so `<ctype.h>`'s `_ctype_` came out a block of zeros. `<ctype.h>` works now;
 `<stdlib.h>` stops at `div_t div(int, int)`, a routine returning a struct of two words.

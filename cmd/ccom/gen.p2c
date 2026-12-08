@@ -173,7 +173,9 @@ int isSimple;
                 addToInsnList(KAEX+E1);
             break;
         case ilCOND:
-            if (forValue)
+            /* A chain with jumps of its own is a value here even in a
+               condition: an operand of arithmetic, say. */
+            if (forValue || il->payload)
                 addInsnAndOffset(macro+mcCOND2INT,
                     ((il->regsused >> (47-16)) & 1)*010000 + il->payload);
         } /* switch */
@@ -740,7 +742,11 @@ int allRegs, oldFVal;
 } /* genBoolAnd */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* The element whose address is being taken: its last index may be the
+   extent, the address one past the end. */
+static eptr addrElt;
 static void genGetElt(register eptr exprToGen) { /* genGetElt */
+int pastEnd = exprToGen == addrElt;
 int idxReg, dimCnt, curDim, eltIdx, perWord, eltShift,
         lowBound, eltSize;
 insnltyp insnCopy;
@@ -813,8 +819,9 @@ int idxOffsets[10];
             insnCopy.disp  =  insnCopy.disp - eltSize * lowBound;
         if (idxMode == ilCONST) {
             curVal.i  =  insnList->payload;
-            if ((curVal.i < lowBound) ||
-               (insnCopy.typ.rep->asize <= curVal.i))
+            /* An extent of 0 is an extern array's unknown one. */
+            if ((curVal.i < lowBound) || (insnCopy.typ.rep->asize != 0 &&
+               insnCopy.typ.rep->asize + (pastEnd && curDim == 0) <= curVal.i))
                 error(29); /* errIndexOutOfBounds */
             if (isPacked) {
                 eltIdx  =  curVal.i - lowBound;
@@ -2135,7 +2142,9 @@ L10122:         insnList->tail->mode  =  insnMode;
             if (pin->op == NOOP && pin->typ.p.psize)
                 genFullExpr(pin->expr2->expr1);
             else {
+                addrElt  =  pin;
                 genFullExpr(pin);
+                addrElt  =  NULL;
                 if (insnList->ilm == ilCONST && pin->typ.p.pk != kindArray)
                     error(201);
                 if (pin->op == NOOP && pin->typ.p.pad <= 6) {

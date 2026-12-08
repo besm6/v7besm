@@ -1,0 +1,4 @@
+Error 29: Index out of bounds 
+    9      p = &a[5];
+^^^^^               0
+ IN 12 LINES 1 ERRORS

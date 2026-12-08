@@ -3738,6 +3738,8 @@ static void processInsn(int64_t bufPos)
             if (not F3413())
                 error(211);
             fixup(0, lab->code);
+            // Defined: else the label left open at the end is this one.
+            lab->offset = moduleOffset;
         }
         form1Insn(KXTA + i);
         return;
@@ -4110,7 +4112,9 @@ void prepLoad()
                 addToInsnList(KAEX+E1);
         } break;
         case ilCOND: {
-            if (forValue)
+            // A chain with jumps of its own is a value here even in a
+            // condition: an operand of arithmetic, say.
+            if (forValue or insnList->payload.ii)
                 addInsnAndOffset(macro+mcCOND2INT,
                                  has(insnList->regsused, 16)*010000 + insnList->payload.ii);
         } break;
@@ -4751,8 +4755,13 @@ ExprPtr stripIdx(ExprPtr idx, int64_t &offset)
     return idx;
 } /* stripIdx */
 
+// The element whose address is being taken: its last index may be the
+// extent, the address one past the end.
+static ExprPtr addrElt;
+
 static void genGetElt(ExprPtr exprToGen)
 {
+    bool pastEnd = exprToGen == addrElt;
     int64_t idxReg, dimCnt, curDim, eltIdx, perWord, eltShift,
         lowBound, eltSize;
     InsnList insnCopy;
@@ -4821,8 +4830,9 @@ static void genGetElt(ExprPtr exprToGen)
             insnCopy.disp = insnCopy.disp - eltSize * lowBound;
         if (idxMode == ilCONST) {
             curVal = insnList->payload;
-            if (curVal.ii < lowBound or
-                insnCopy.typ.rep()->asize <= curVal.ii)
+            // An extent of 0 is an extern array's unknown one.
+            if (curVal.ii < lowBound or (insnCopy.typ.rep()->asize != 0 and
+                insnCopy.typ.rep()->asize + (pastEnd and curDim == 0) <= curVal.ii))
                 error(29); /* errIndexOutOfBounds */
             if (isPacked) {
                 eltIdx = curVal.ii - lowBound;
@@ -6001,7 +6011,9 @@ L10122:
             if (pin->op == NOOP and pin->vt.typ.p.psize)
                 genFullExpr(pin->expr2->expr1);
             else {
+                addrElt = pin;
                 genFullExpr(pin);
+                addrElt = NULL;
                 if (insnList->ilm == ilCONST and pin->vt.typ.p.pk != kindArray)
                     error(201);
                 if (pin->op == NOOP and pin->vt.typ.p.pad <= 6) {
@@ -7627,7 +7639,8 @@ L55:        lookupMode = lookField;
             /* A char of an array that need not begin a word: through a char
                pointer to its first byte, with the bound checked here. */
             if (curExpr->op == GETENUM and
-                (curExpr->num1 < 0 or opTyp.rep()->asize <= curExpr->num1))
+                (curExpr->num1 < 0 or (opTyp.rep()->asize != 0 and
+                                    opTyp.rep()->asize <= curExpr->num1)))
                 error(29); /* errIndexOutOfBounds */
             curExpr = flatMemAt(mkByteAdd(charArrFat(postNode), curExpr));
         } else {
@@ -10612,7 +10625,8 @@ static bool initDisp(ExprPtr e, int64_t &disp)
         if (not initDisp(e->expr1, disp) or e->expr2->op != GETENUM)
             return false;
         at = e->expr1->vt.typ;
-        if (e->expr2->num1 < 0 or at.rep()->asize <= e->expr2->num1)
+        if (e->expr2->num1 < 0 or
+            (at.rep()->asize != 0 and at.rep()->asize <= e->expr2->num1))
             error(29); /* errIndexOutOfBounds */
         if (at.p.pad)
             return false;

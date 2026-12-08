@@ -1,0 +1,26 @@
+// An extern array of unknown extent takes any index, constant or not, as
+// C's 'extern struct proc proc[];': the bound is checked once the
+// definition gives one.  The address one past the last element is C's too.
+int printf(char *, ...);
+struct proc { int pid; char stat; char flag; };
+extern struct proc proc[];
+extern int tbl[];
+extern char name[];
+int first() { return proc[0].pid + proc[2].pid; }
+int last() { return tbl[0] + tbl[5]; }
+char third() { return name[3]; }
+struct proc proc[3];
+int tbl[6] = { 1, 2, 3, 4, 5, 60 };
+char name[8] = "abcdefg";
+int main(int argc, char **argv) {
+    int i, n;
+    struct proc *p;
+    for (i = 0; i < 3; ++i)
+        proc[i].pid = 10 * i + 1;
+    proc[1].stat = 'R';
+    n = 0;
+    for (p = &proc[0]; p < &proc[3]; p++)
+        n += p->pid;
+    printf("%d %d %c %c %d %d\n", first(), last(), third(), proc[1].stat, tbl[2], n);
+    return 0;
+}

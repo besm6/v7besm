@@ -320,7 +320,8 @@ tptr at;
         if (! initDisp(e->expr1, disp) || e->expr2->op != GETENUM)
             return false;
         at  =  e->expr1->typ;
-        if (e->expr2->num1 < 0 || at.rep->asize <= e->expr2->num1)
+        if (e->expr2->num1 < 0 ||
+            (at.rep->asize != 0 && at.rep->asize <= e->expr2->num1))
             error(29); /* errIndexOutOfBounds */
         if (at.p.pad)
             return false;

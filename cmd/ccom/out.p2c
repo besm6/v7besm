@@ -657,6 +657,8 @@ int noElide, i, tempInsn, cond;
                 if (! findLabel())
                     error(211);
                 fixup(0, lab->code);
+                /* Defined: else the label left open at the end is this one. */
+                lab->offset  =  moduleOffset;
             }
             form1Insn(KXTA + i);
             return;
