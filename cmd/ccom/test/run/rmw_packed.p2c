@@ -1,0 +1,36 @@
+// A compound assignment to a packed member or element whose address is not
+// cheap to reach twice: the word's address is saved once, the slice's
+// shift and width ride with it.
+int printf(char *, ...);
+struct proc { int pid; char stat; char flag; } proc[3], *pp;
+struct user { struct proc *procp; char pofile[20]; int fd; } u, *up;
+int idx(int i) { return i; }
+char buf[8] = "abcdefg";
+char *cp;
+int main(int argc, char **argv) {
+    int i;
+    pp = &proc[1];
+    u.procp = &proc[2];
+    up = &u;
+    proc[0].flag = 2;
+    proc[0].flag |= 1;
+    proc[idx(1)].stat += 5;
+    u.procp->flag |= 4;
+    u.procp->flag |= 8;
+    u.fd = 3;
+    u.pofile[up->fd] = 16;
+    u.pofile[up->fd] |= 1;
+    pp->stat -= 1;
+    proc[0].pid = 77;
+    for (i = 0; i < 3; ++i)
+        printf("%d %d %d ", proc[i].pid, proc[i].stat, proc[i].flag);
+    printf("%d %d %d\n", u.pofile[3], u.pofile[2], u.pofile[4]);
+    cp = buf;
+    i = 1;
+    *(cp + i) |= 040 - 040 + 1;
+    cp[idx(2)] += 2;
+    buf[idx(3)]++;
+    ++u.pofile[up->fd];
+    printf("%s %d\n", buf, u.pofile[3]);
+    return 0;
+}

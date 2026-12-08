@@ -2013,12 +2013,15 @@ TPtr getPtrType(TPtr toType)
     return t;
 }
 
+ExprPtr rmwLval(ExprPtr lv);
+
 ExprPtr bldIncDec(ExprPtr lval, bool isInc, bool isPost)
 {
     ExprPtr one, rmw;
     Operator op1, op2;
     TPtr t;
     int64_t step;
+    lval = rmwLval(lval);
     /* A pointer steps by its pointee, and keeps its type; anything else is
        an integer step of one. */
     if (isCharPtr(lval->vt.typ)) {
@@ -4701,6 +4704,7 @@ static void genRMWAssign(ExprPtr exprToGen)
     ExprPtr innerNode, rhsExpr, lhsExpr, rmwLhs;
     ExprPtr synthOp, synthAsn;
     Operator innerOp;
+    int64_t sliceShift, sliceWidth;
 
     lhsExpr = exprToGen->expr1;
     innerNode = exprToGen->expr2;
@@ -4710,18 +4714,39 @@ static void genRMWAssign(ExprPtr exprToGen)
         rhsMode = false;
         (void) genFullExpr(lhsExpr);
         rhsMode = true;
-        if (insnList->st != stWORD) {
-            error(errVarTooComplex);
-            return;
+        // A slice (a packed member) keeps its shift and width in the
+        // sentinel; the word's address is what goes on the stack.
+        sliceShift = insnList->shift;
+        sliceWidth = 0;
+        if (insnList->st == stPACKED and sliceShift) {
+            // A byte through a char pointer: the pointer in the accumulator
+            // goes to a frame slot, which the sentinel, told by a negative
+            // width, loads for the read and for the store alike.
+            sliceShift = curRout.localSize;
+            sliceWidth = -8;
+            curRout.localSize = curRout.localSize + 1;
+            if (curRout.sizeCount < curRout.localSize)
+                curRout.sizeCount = curRout.localSize;
+            addInsnAndOffset(curFrameRegTemplate, sliceShift);
+        } else {
+            if (insnList->st == stSLICE) {
+                sliceWidth = insnList->width;
+                insnList->st = stWORD;
+            } else if (insnList->st != stWORD) {
+                error(errVarTooComplex);
+                return;
+            }
+            setAddrTo(14);
+            addToInsnList(KITA + 14);
+            addToInsnList(macro + mcPUSH);
+            addToInsnList(KITA + 14);
+            addToInsnList(macro + mcPUSH);
         }
-        setAddrTo(14);
-        addToInsnList(KITA + 14);
-        addToInsnList(macro + mcPUSH);
-        addToInsnList(KITA + 14);
-        addToInsnList(macro + mcPUSH);
         genOneOp();
         insnList = NULL;
         rmwLhs = mkExpr(STKLVAL, lhsExpr->vt.typ, NULL, NULL);
+        rmwLhs->num1 = sliceShift;
+        rmwLhs->num2 = sliceWidth;
     } else {
         rmwLhs = lhsExpr;
     }
@@ -5977,13 +6002,21 @@ L10122:
             insnList->typ = exprToGen->vt.typ;
             insnList->regsused = Bits();
             insnList->ilm = ilLVAL;
-            insnList->st = stWORD;
+            insnList->st = exprToGen->num2 ? stSLICE : stWORD;
             insnList->addrmd = 16;
             insnList->payload.ii = 0;
             insnList->disp = 0;
-            insnList->width = 0;
-            insnList->shift = 0;
-            addToInsnList(KWTC + SP);
+            insnList->width = exprToGen->num2;
+            insnList->shift = exprToGen->num2 ? exprToGen->num1 : 0;
+            if (exprToGen->num2 < 0) {
+                // A byte: the char pointer back from its slot.
+                insnList->st = stPACKED;
+                insnList->width = 8;
+                insnList->shift = 1;
+                insnList->regsused = insnList->regsused | Bits(0, 11, 12, 13) | Bits(14);
+                addInsnAndOffset(curFrameRegTemplate + KXTA, exprToGen->num1);
+            } else
+                addToInsnList(KWTC + SP);
         } else if (curOP == PROCADDR) {
             /* A function designator: its entry address as a value.  VTM
                lands the address the loader relocates into the instruction
@@ -7545,6 +7578,24 @@ ExprPtr decayArray(ExprPtr e)
     return mkFat(mkRef(e, IntegerType), charPtrType, e->vt.typ.p.pad == 0);
 } /* decayArray */
 
+/* The lvalue of a compound assignment or of ++/--: a char of a packed array
+   at an index that is not cheap to compute twice goes through a char
+   pointer, which the code generator saves once. */
+ExprPtr rmwLval(ExprPtr lv)
+{
+    ExprPtr idx;
+    if (lv->op != GETELT or not isCharArray(lv->expr1->vt.typ) or
+        (lv->expr1->op == GETVAR and lv->expr1->id1 == flatMemVar))
+        return lv;
+    idx = lv->expr2;
+    while ((idx->op == INTPLUS or idx->op == INTMINUS) and
+           idx->expr2->op == GETENUM)
+        idx = idx->expr1;
+    if (idx->op == GETVAR or idx->op == GETENUM)
+        return lv;
+    return flatMemAt(mkByteAdd(decayArray(lv->expr1), lv->expr2));
+} /* rmwLval */
+
 void expression();
 void fullExpression();
 void parseCallArgs(IdentRecPtr subroutine, ExprPtr callee);
@@ -8646,6 +8697,8 @@ void parsePrc(int64_t minPrec)
                 arg2Type = curExpr->vt.typ;
             }
             leftExpr = cpDsLval(leftExpr);
+            if (oper != ASSIGNOP)
+                leftExpr = rmwLval(leftExpr);
             /* An array assigned to a pointer decays, as in C.  An array is
                not assignable at all, again as in C: it is not a modifiable
                lvalue, and its name in a value context is an address. */

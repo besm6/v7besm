@@ -704,7 +704,16 @@ bound check; `a[N]` and `&a[N+1]` do not (`addrElt` in `gen`, `test/bad/index_pa
 array cast to a type of another size is its first element's address, as in C (`(caddr_t)buf`,
 `(unsigned)tbl`; `test/run/array_cast.p2c`), where it used to be error 21. A one-word array cast to
 a word is still its contents, as P2C's text comparisons want (`(uword)s1 == (uword)s2`, tests 19 and
-109), so `char b[6]` cast to a pointer reads the six chars, not their address: C code must write `&b[0]`. And an `extern` variable is a reference to a symbol defined elsewhere, no longer a common
+109), so `char b[6]` cast to a pointer reads the six chars, not their address: C code must write `&b[0]`.
+
+A compound assignment or `++`/`--` whose lvalue is not cheap to reach twice (`isCheapLval`) saves its
+address once, on the stack, and a sentinel (`STKLVAL`) stands for it in the read and in the store. A
+packed member there, `proc[0].p_flag |= 1` or `u.u_procp->p_flag |= 4`, used to be error 48; the
+sentinel now carries the slice's shift and width beside the word's address. A byte reached through a
+char pointer keeps the pointer in a frame slot instead (the store pushes its value, which would cover
+a second copy on the stack), and a char of a packed array at an index worth computing once,
+`u.u_pofile[uap->fdes] |= 1`, is made such a byte first (`rmwLval` in `expr`;
+`test/run/rmw_packed.p2c`). And an `extern` variable is a reference to a symbol defined elsewhere, no longer a common
 of its declared size: a common satisfies the linker, which then never pulls in the library's
 definition, so `<ctype.h>`'s `_ctype_` came out a block of zeros. `<ctype.h>` works now;
 `<stdlib.h>` stops at `div_t div(int, int)`, a routine returning a struct of two words.

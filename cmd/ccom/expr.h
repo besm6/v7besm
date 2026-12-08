@@ -37,6 +37,7 @@ extern eptr mkRef(eptr lval, tptr typ);
 extern int isRegName(eptr e);
 extern eptr scaleIdx(eptr n, int step);
 extern eptr decayArray(eptr e);
+extern eptr rmwLval(eptr lv);
 extern eptr bldIncDec(eptr lval, int isInc, int isPost);
 extern void takeConstFromExpr();
 extern void markTypeSym();

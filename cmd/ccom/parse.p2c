@@ -823,6 +823,8 @@ int match;
             if (leftExpr && leftExpr->op == DEREF &&
                 isCharPtr(leftExpr->expr1->typ))
                 leftExpr = flatMemAt(leftExpr->expr1);
+            if (oper != ASSIGNOP)
+                leftExpr = rmwLval(leftExpr);
             /* An array assigned to a pointer decays, as in C.  An array is
                not assignable at all, again as in C: it is not a modifiable
                lvalue, and its name in a value context is an address. */

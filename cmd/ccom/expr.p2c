@@ -621,11 +621,30 @@ extern eptr decayArray(register eptr e) {
 } /* decayArray */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* The lvalue of a compound assignment or of ++/--: a char of a packed array
+   at an index that is not cheap to compute twice goes through a char
+   pointer, which the code generator saves once. */
+extern eptr rmwLval(eptr lv) {
+eptr idx;
+    if (lv->op != GETELT || ! isCharArray(lv->expr1->typ) ||
+        lv->expr1->op == GETVAR && lv->expr1->id1 == flatMemVar)
+        return lv;
+    idx  =  lv->expr2;
+    while ((idx->op == INTPLUS || idx->op == INTMINUS) &&
+           idx->expr2->op == GETENUM)
+        idx  =  idx->expr1;
+    if (idx->op == GETVAR || idx->op == GETENUM)
+        return lv;
+    return flatMemAt(mkByteAdd(decayArray(lv->expr1), lv->expr2));
+} /* rmwLval */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 extern eptr bldIncDec(eptr lval, int isInc, int isPost) {
 eptr one, rmw;
 operator op;
 tptr t;
 int step;
+    lval  =  rmwLval(lval);
     /* A pointer steps by its pointee, and keeps its type; anything else is
        an integer step of one. */
     if (isCharPtr(lval->typ)) {
