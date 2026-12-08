@@ -7466,8 +7466,24 @@ void castToReal(ExprPtr & value)
    castToReal; narrowing drops the fraction.  Returns false if the mismatch
    is not one of those,
    leaving the caller to report it. */
+/* An integer constant 0 where a pointer t is wanted: C's null, a 0 of type
+   t, or NULL for anything else. */
+static ExprPtr nullFor(TPtr t, ExprPtr e)
+{
+    if (t.p.pk != kindPtr or e->op != GETENUM or
+        e->vt.typ.p.pk != kindScalar or e->lit.ii != 0)
+        return NULL;
+    ExprPtr n = mkIntLit(0);
+    n->vt.typ = t;
+    return n;
+} /* nullFor */
+
 bool castArith(TPtr dest, ExprPtr & value)
 {
+    if (nullFor(dest, value)) {
+        value = nullFor(dest, value);
+        return true;
+    }
     if (dest == RealType and typeCheck(IntegerType, value->vt.typ)) {
         castToReal(value);
         return true;
@@ -7482,6 +7498,15 @@ bool castArith(TPtr dest, ExprPtr & value)
 
 bool areTypesCompatible(ExprPtr & other)
 {
+    // A pointer against 0 is against its null.
+    if (nullFor(arg1Type, curExpr)) {
+        curExpr = nullFor(arg1Type, curExpr);
+        return true;
+    }
+    if (nullFor(arg2Type, other)) {
+        other = nullFor(arg2Type, other);
+        return true;
+    }
     if (arg1Type == RealType) {
         if (typeCheck(IntegerType, arg2Type)) {
             castToReal(curExpr);
@@ -7816,6 +7841,14 @@ void bldCondOp(ExprPtr condExpr, ExprPtr thenExpr)
     arg1Type = thenExpr->vt.typ;
     curExpr = decayArray(curExpr);
     arg2Type = curExpr->vt.typ;
+    // One arm 0 and the other a pointer: the 0 is that pointer's null.
+    if (nullFor(arg1Type, curExpr)) {
+        curExpr = nullFor(arg1Type, curExpr);
+        arg2Type = arg1Type;
+    } else if (nullFor(arg2Type, thenExpr)) {
+        thenExpr = nullFor(arg2Type, thenExpr);
+        arg1Type = arg2Type;
+    }
     if (not typeCheck(arg1Type, arg2Type)) {
         error(errNeedOtherTypesOfOperands);
         return;
