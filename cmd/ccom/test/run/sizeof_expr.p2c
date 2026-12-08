@@ -1,0 +1,11 @@
+// sizeof applied to an expression without parentheses, as C allows: an
+// array keeps its own size, and a following + binds outside it.
+int printf(char *, ...);
+struct st { int a; char b[10]; } sf, *sp;
+int tbl[7];
+int main(int argc, char **argv) {
+    char c;
+    sp = &sf;
+    printf("%d %d %d %d %d %d\n", sizeof sf, sizeof tbl, sizeof tbl[0], sizeof *sp, sizeof c, sizeof sp->b + 1);
+    return 0;
+}

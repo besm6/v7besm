@@ -8142,6 +8142,12 @@ static void stdCall(IdentRecPtr routine)
 
     curVal.ii = routine->low();
     stProcNo = curVal.ii;
+    if (SY != LPAREN and stProcNo == fnSIZEOF) {
+        // sizeof unary-expression: an array keeps its own size.
+        parseUnaryExpression();
+        curExpr = mkIntLit(byteSize(curExpr->vt.typ));
+        return;
+    }
     if (SY != LPAREN) {
         requiredSymErr(LPAREN);
         badExpr();
@@ -8273,7 +8279,7 @@ void factor()
                     inSymbol();
                     if (routine->pck.offset == 0) {
                         if (routine->typ != voidType and
-                            SY == LPAREN) {
+                            (SY == LPAREN or routine->low() == fnSIZEOF)) {
                             stdCall(routine);
                         } else {
                             error(44); /* errIncorrectUsageOfStandProcOrFunc */

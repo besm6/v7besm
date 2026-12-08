@@ -252,6 +252,12 @@ tptr argTyp;
 int asBitset;
 int stProcNo  =  routine->low, checkMode, resultValue;
 int hasFields;
+    if (SY != LPAREN && stProcNo == fnSIZEOF) {
+        /* sizeof unary-expression: an array keeps its own size. */
+        parseUnaryExpression();
+        curExpr  =  mkIntLit(byteSize(curExpr->typ));
+        return;
+    }
     if (SY != LPAREN) {
         requiredSymErr(LPAREN);
         badExpr();
@@ -384,7 +390,7 @@ int firstElt;
                 inSymbol();
                 if (routine->pck.p.offset == 0) {
                     if ((routine->typ != voidType) &&
-                       (SY == LPAREN)) {
+                       (SY == LPAREN || routine->low == fnSIZEOF)) {
                         stdCall(routine);
                     } else {
                         error(44); /* errIncorrectUsageOfStandProcOrFunc */

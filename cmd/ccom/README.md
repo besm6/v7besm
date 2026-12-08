@@ -503,7 +503,8 @@ parts that begin mid-word included.
   included, and anything else six to a word; a packed `char` member's offset is its byte. The
   built-in `malloc` takes bytes too, rounding up to the arena's words, so the compiler's own
   `malloc(offsetof(identrec, szBase))` came through unchanged; its one `talloc`, which takes words,
-  divides by six.
+  divides by six. `sizeof` takes an expression without parentheses too, `sizeof sf`, a unary expression
+  whose array keeps its own size (`test/run/sizeof_expr.p2c`).
 
 An array that begins a word, a whole object or a member or row that happens to, is indexed as it
 always was. One that need not is reached through a char pointer to its first byte: `charAligned()`
