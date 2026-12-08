@@ -39,9 +39,9 @@ add_test(NAME ccom_twopass COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/twopass.sh)
 set_tests_properties(ccom_twopass PROPERTIES LABELS ccom)
 
 # The native first pass: ccom1 writes the IR b6ccom -1 writes.
-add_test(NAME ccom_pass1 COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/pass1.sh)
+add_test(NAME ccom_pass1 COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/pass.sh 1)
 set_tests_properties(ccom_pass1 PROPERTIES LABELS ccom)
 
 # The native second pass: from b6ccom -1's IR, ccom2 writes what b6ccom -2 writes.
-add_test(NAME ccom_pass2 COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/pass2.sh)
+add_test(NAME ccom_pass2 COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/pass.sh 2)
 set_tests_properties(ccom_pass2 PROPERTIES LABELS ccom)

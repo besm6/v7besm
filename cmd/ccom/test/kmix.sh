@@ -13,20 +13,18 @@
 # kwrite.ini, which writes a file on a writable copy of the root.
 #
 # Works in build/kernel-mix/.
-root=$(cd "$(dirname "$0")/../../.." && pwd)
-b=$root/build/cmd
+. "$(dirname "$0")/common.sh"
 k=$root/build/kernel
 c=$root/build/kernel-ccom
-w=$root/build/kernel-mix
+mx=$root/build/kernel-mix
 [ -e "$c/unix" ] || { echo "$c/unix is missing: run LINK=1 kernel.sh"; exit 2; }
-rm -rf "$w" && mkdir -p "$w/test" && cd "$w" || exit 2
+rm -rf "$mx" && mkdir -p "$mx/test" && cd "$mx" || exit 2
 # The names longer than eight characters, from b6cc's image: a sed script
 # turning each cut name back into the whole one.
 awk 'length($NF) > 8 && $NF !~ /\./ { print $NF }' "$k/unix.nm" | sort -u |
     awk '{ printf "s/\\<%s\\>/%s/g\n", substr($0, 1, 8), $0 }' >long.sed
 objs=""
-for f in $(sed -n '/^set(KSRC/,/)/p' "$root/kernel/CMakeLists.txt" | tr -d ')' | tr ' ' '\n' |
-           grep '\.[csS]$'); do
+for f in $(ksrc); do
     o=$(basename "$f" | sed 's/\.[csS]$//').o
     src=$k
     for m in "$@"; do
@@ -42,24 +40,24 @@ for f in $(sed -n '/^set(KSRC/,/)/p' "$root/kernel/CMakeLists.txt" | tr -d ')' |
 done
 cp "$k/besm6.o" . || exit 2
 "$b/ar/b6ar" cr libunix.a $objs && "$b/ranlib/b6ranlib" libunix.a || exit 2
-rt=$(sed -n 's/^B6RUNTIME_LIB:FILEPATH=//p' "$root/build/CMakeCache.txt")
+rt=$(cachevar B6RUNTIME_LIB)
 "$b/ld/b6ld" besm6.o libunix.a "$root/build/cmd/ccom/lib/libccom.a" -o unix \
     -L"$(dirname "$rt")" -lruntime || exit 2
 "$b/nm/b6nm" -n unix >unix.nm
 cd test || exit 2
-cmake=$(sed -n 's/^CMAKE_COMMAND:INTERNAL=//p' "$root/build/CMakeCache.txt")
+cmake=$(cachevar CMAKE_COMMAND)
 if [ -n "$WRITE" ]; then
-    cp "$root/cmd/ccom/test/kwrite.ini" boot.ini
+    cp "$w/test/kwrite.ini" boot.ini
     cp "$k/test/root.img" w.img &&
         "$b/fsutil/b6fsutil" -S --volume=3085 w.img root3085.disk >/dev/null || exit 2
 elif [ -n "$CMD" ]; then
-    cp "$root/cmd/ccom/test/kcmd.ini" boot.ini
+    cp "$w/test/kcmd.ini" boot.ini
 else
     "$cmake" -DNM=../unix.nm -DSYMS=spin -DIN="$root/kernel/test/boot.ini.in" \
         -DOUT=boot.ini -P "$root/kernel/test/genboot.cmake" >/dev/null || exit 2
 fi
 ln -s "$k/test/root3072.disk" .
-besm6=$(sed -n 's/^BESM6:FILEPATH=//p' "$root/build/CMakeCache.txt")
+besm6=$(cachevar BESM6)
 timeout 300 "$besm6" boot.ini >boot.log 2>&1
 if grep -aq "PASS: boot\|PASS: date\|PASS: a file" boot.log; then
     echo PASS

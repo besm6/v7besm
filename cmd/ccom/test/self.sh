@@ -7,15 +7,13 @@
 #
 # With -k the passes are kept in dir, as ccom1 and ccom2, with what each
 # compiler wrote.
-root=$(cd "$(dirname "$0")/../../.." && pwd)
+. "$(dirname "$0")/common.sh"
 dir=
 [ "$1" = -k ] && { dir=$(cd "$2" && pwd); shift 2; }
 [ -z "$dir" ] && { dir=$(mktemp -d) || exit 2; trap 'rm -rf "$dir"' EXIT; }
-b=$root/build/cmd
-export B6CCOMERR=$root/cmd/ccom/ccom.err
-sh "$root/cmd/ccom/native.sh" "$root/build" "$dir" || exit 1
+sh "$w/native.sh" "$root/build" "$dir" || exit 1
 units=
-for u in lex out types expr gen parse stmt cgstmt decl work irw main1 irr; do
+for u in $UNITS; do
     units="$units $dir/$u.p2c"
 done
 bad=0

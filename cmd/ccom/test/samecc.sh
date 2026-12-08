@@ -8,32 +8,22 @@
 # runs them and the ones in the build tree, all under b6sim, on every test and
 # on the revision's own units, and reports each text or message that differs.
 # The fixpoint cannot tell: both compilers there compile the same source.
-root=$(cd "$(dirname "$0")/../../.." && pwd)
-b=$root/build/cmd
+. "$(dirname "$0")/common.sh"
 rev=${1:-HEAD}
-tmp=$(mktemp -d) || exit 2
-[ -n "$KEEP" ] && echo "$tmp" || trap 'rm -rf "$tmp"' EXIT
+mktmp
 mkdir "$tmp/src" "$tmp/ref" "$tmp/in" "$tmp/a" "$tmp/b"
 git -C "$root" archive "$rev" cmd/ccom | tar -x -C "$tmp/src" || exit 2
 # Only the passes are wanted of it: the revision's other programs may not link
 # with today's library.
 sh "$tmp/src/cmd/ccom/native.sh" "$root/build" "$tmp/ref" >/dev/null 2>&1
 [ -x "$tmp/ref/ccom1" ] && [ -x "$tmp/ref/ccom2" ] || exit 2
-for f in "$root"/cmd/ccom/test/run/*.p2c "$root"/cmd/ccom/test/bad/*.p2c; do
-    n=$(basename "$f" .p2c)
-    if grep -q '^#include' "$f"; then
-        "$b/cpp/b6cpp" -I"$root/build/rootfs/usr/include" "$f" "$tmp/in/$n.p2c" || exit 2
-    else
-        cp "$f" "$tmp/in/$n.p2c"
-    fi
-done
+tests "$tmp/in"
 # The revision's units, as native.sh left them; not a one-pass compiler's
 # x.one.p2c, which an older revision leaves too.
 for f in "$tmp"/ref/*.p2c; do
     case $f in *.one.p2c) continue ;; esac
     cp "$f" "$tmp/in/unit-$(basename "$f")"
 done
-export B6CCOMERR="$root/cmd/ccom/ccom.err"
 bad=0
 for f in "$tmp"/in/*.p2c; do
     n=$(basename "$f" .p2c)

@@ -6,23 +6,11 @@
 #
 # Only the assembly text is compared: a source with errors writes no IR, and an
 # error the code generator finds is reported without the source line in pass 2.
-root=$(cd "$(dirname "$0")/../../.." && pwd)
-b=$root/build/cmd
+. "$(dirname "$0")/common.sh"
 cc=$b/ccom/b6ccom
-tmp=$(mktemp -d) || exit 2
-[ -n "$KEEP" ] && echo "$tmp" || trap 'rm -rf "$tmp"' EXIT
+mktmp
 mkdir "$tmp/in" "$tmp/a" "$tmp/b"
-for f in "$root"/cmd/ccom/test/run/*.p2c "$root"/cmd/ccom/test/bad/*.p2c; do
-    n=$(basename "$f" .p2c)
-    if grep -q '^#include' "$f"; then
-        "$b/cpp/b6cpp" -I"$root/build/rootfs/usr/include" "$f" "$tmp/in/$n.p2c" || exit 2
-    else
-        cp "$f" "$tmp/in/$n.p2c"
-    fi
-done
-for u in lex out types expr gen parse stmt cgstmt decl work; do
-    sh "$root/cmd/ccom/unit.sh" $u >"$tmp/in/unit-$u.p2c"
-done
+gather "$tmp/in"
 bad=0
 for f in "$tmp"/in/*.p2c; do
     n=$(basename "$f" .p2c)

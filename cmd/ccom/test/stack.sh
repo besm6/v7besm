@@ -5,11 +5,8 @@
 #
 # Links it with an entry helper that keeps the highest stack pointer and with
 # an exit() that prints it.  Prints each pass's peak in words, of 4096, and its arena's.
-root=$(cd "$(dirname "$0")/../../.." && pwd)
-tmp=$(mktemp -d) || exit 2
-trap 'rm -rf "$tmp"' EXIT
-b=$root/build/cmd w=$root/cmd/ccom
-export B6CCOMERR=$root/cmd/ccom/ccom.err
+. "$(dirname "$0")/common.sh"
+mktmp
 export B6AS=$b/as/b6as B6LD=$b/ld/b6ld B6CPP=$b/cpp/b6cpp
 # At the label `save' A holds a return address and r10 is free.
 sed 's/^save:$/save:\

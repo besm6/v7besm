@@ -3,15 +3,14 @@
 # and run a program there, then compile the compiler with its two passes and
 # compare the text with what b6ccom writes.  By hand: not a ctest.
 #
-#   simh.sh [unit ...]          units to compile; all ten by default
+#   simh.sh [unit ...]          units to compile; all of them by default
 #
 # Uses the disks of a finished `make', copied, and a scratch pack for md2.
-root=$(cd "$(dirname "$0")/../../.." && pwd)
-units=${*:-out lex types expr gen parse stmt cgstmt decl work}
-k=$root/build/kernel b=$root/build/cmd
-tmp=$(mktemp -d) || exit 2
-trap 'rm -rf "$tmp"' EXIT
-sh "$root/cmd/ccom/native.sh" "$root/build" "$tmp" || exit 1
+. "$(dirname "$0")/common.sh"
+units=${*:-$UNITS}
+k=$root/build/kernel
+mktmp
+sh "$w/native.sh" "$root/build" "$tmp" || exit 1
 cd "$tmp" || exit 1
 cat >hello.p2c <<'EOF'
 int printf(char *, ...);

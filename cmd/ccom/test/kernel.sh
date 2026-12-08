@@ -13,27 +13,22 @@
 # LINK=1 (implies NATIVE) then builds a kernel of it in build/kernel-ccom/: the
 # native text assembled, the assembly objects of the regular build added, linked
 # as kernel/CMakeLists.txt links, libccom.a before -lruntime; and compares its
-# size with build/kernel/unix's, in all and file by file.  BOOT=1 (implies LINK)
-# then runs kernel/test's boot dialogue on it, if it ends below KEND.
-root=$(cd "$(dirname "$0")/../../.." && pwd)
-b=$root/build/cmd
-[ -n "$BOOT" ] && LINK=1
+# size with build/kernel/unix's, in all and file by file.  The ctests
+# ccom_kernel_* boot it (kerntest.sh).
+. "$(dirname "$0")/common.sh"
 [ -n "$LINK" ] && NATIVE=1
 if [ -n "$LINK" ]; then
     tmp=$root/build/kernel-ccom
     rm -rf "$tmp" && mkdir -p "$tmp" || exit 2
 else
-    tmp=$(mktemp -d) || exit 2
-    [ -n "$KEEP" ] && echo "$tmp" || trap 'rm -rf "$tmp"' EXIT
+    mktmp
 fi
 if [ $# -eq 0 ]; then
-    set -- $(sed -n '/^set(KSRC/,/)/p' "$root/kernel/CMakeLists.txt" |
-             tr ' ' '\n' | grep '\.c$')
+    set -- $(ksrc | grep '\.c$')
 fi
 export B6CPP="$b/cpp/b6cpp"
-export B6CCOMERR="$root/cmd/ccom/ccom.err"
 if [ -n "$NATIVE" ]; then
-    mkdir "$tmp/nat" && sh "$root/cmd/ccom/native.sh" "$root/build" "$tmp/nat" >/dev/null || exit 2
+    mkdir "$tmp/nat" && sh "$w/native.sh" "$root/build" "$tmp/nat" >/dev/null || exit 2
 fi
 total=0
 for f in "$@"; do
@@ -76,7 +71,7 @@ for f in "$@" brz.o uarea.o seg.o usermem.o switch.o; do
     objs="$objs $(basename "$f" .c | sed 's/\.o$//').o"
 done
 "$b/ar/b6ar" cr libunix.a $objs && "$b/ranlib/b6ranlib" libunix.a || exit 1
-rt=$(sed -n 's/^B6RUNTIME_LIB:FILEPATH=//p' "$root/build/CMakeCache.txt")
+rt=$(cachevar B6RUNTIME_LIB)
 "$b/ld/b6ld" besm6.o libunix.a "$root/build/cmd/ccom/lib/libccom.a" -o unix \
     -L"$(dirname "$rt")" -lruntime || exit 1
 "$b/nm/b6nm" -n unix >unix.nm
@@ -96,17 +91,3 @@ for f in "$@"; do
     "$b/size/b6size" -w "$k/$o" "$o" | awk -v f="$f" 'NR == 2 { a = $2 } NR == 3 { print a, $2, $2 - a, f }'
 done | sort -k3 -n | awk '{ printf "  %-14s %6d %6d %+6d\n", $4, $1, $2, $3; s1 += $1; s2 += $2 }
     END { printf "  %-14s %6d %6d %+6d\n", "all C", s1, s2, s2 - s1 }'
-[ -n "$BOOT" ] || exit 0
-dec=$("$b/size/b6size" -w unix | awk 'NR == 2 { print $5 }')
-[ "$dec" -lt 22528 ] || { echo "no boot: the image does not end below KEND"; exit 1; }
-mkdir test && cd test || exit 2
-cmake=$(sed -n 's/^CMAKE_COMMAND:INTERNAL=//p' "$root/build/CMakeCache.txt")
-"$cmake" -DNM=../unix.nm -DSYMS=spin -DIN="$root/kernel/test/boot.ini.in" \
-    -DOUT=boot.ini -P "$root/kernel/test/genboot.cmake" || exit 1
-ln -s "$k/test/root3072.disk" .
-besm6=$(sed -n 's/^BESM6:FILEPATH=//p' "$root/build/CMakeCache.txt")
-echo
-timeout 300 "$besm6" boot.ini >boot.log 2>&1
-rc=$?
-grep -a "PASS\|FAIL" boot.log || tail -5 boot.log
-exit $rc

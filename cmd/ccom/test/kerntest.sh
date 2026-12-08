@@ -8,13 +8,13 @@
 #
 # Each test runs in build/kernel-ccom/<name>/, so the dialogue's `../unix' is
 # the ccom image; the disks are the regular build's, in build/kernel/test.
-root=$(cd "$(dirname "$0")/../../.." && pwd)
+. "$(dirname "$0")/common.sh"
 kc=$root/build/kernel-ccom
 kt=$root/build/kernel/test
 src=$root/kernel/test
 what=$1
 if [ "$what" = build ]; then
-    LINK=1 sh "$root/cmd/ccom/test/kernel.sh" || exit 1
+    LINK=1 sh "$w/test/kernel.sh" || exit 1
     cp "$root/build/kernel/date.ini" "$kc/" || exit 1
     exit 0
 fi
@@ -23,7 +23,7 @@ b6fsutil=$2 besm6=$3 ttyhost=$4
 rm -rf "$kc/$what" && mkdir "$kc/$what" && cd "$kc/$what" || exit 1
 case $what in
 boot)
-    cmake=$(sed -n 's/^CMAKE_COMMAND:INTERNAL=//p' "$root/build/CMakeCache.txt")
+    cmake=$(cachevar CMAKE_COMMAND)
     "$cmake" -DNM=../unix.nm -DSYMS=spin -DIN="$src/boot.ini.in" \
         -DOUT=boot.ini -P "$src/genboot.cmake" || exit 1
     ln -s "$kt/root3072.disk" . &&

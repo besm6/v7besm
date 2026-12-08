@@ -100,7 +100,7 @@ limits it: pass 1 needs 5,523 of its 11,328 words at most (`dev/tty.c`), pass 2 
 (`slp.c`). Whether a kernel built this way links and boots is a later question: `-lruntime`'s calls,
 `besm6.o` first and `KEND` would have to be checked.
 
-**A kernel built by ccom** (2026-12-08): `BOOT=1 sh test/kernel.sh` compiles the 38 files with the
+**A kernel built by ccom** (2026-12-08): `LINK=1 sh test/kernel.sh` compiles the 38 files with the
 native passes, assembles them, adds the regular build's assembly objects and links in
 `build/kernel-ccom/` as `kernel/CMakeLists.txt` does, `libccom.a` before `-lruntime`. The one name in
 the way was `intrframe`, defined in `besm6.S` and read from C, which ccom cut to `intrfram`: it is
@@ -205,7 +205,7 @@ compiling `work` takes 1,291 words of stack.
 unit's code shrinks: 27 formals did, nine of them once a register pointer could be an `int *`, `genFullExpr`'s `exprToGen` saving 12. A formal costs a `wtc`
 and a `vtm` on entry and saves a `wtc` on each `->`, so it pays from the second use, less the
 registers it takes from expressions. A local pays rarely, having no value to start with. The rest
-is a global pinned for a whole routine (`tools/pinwrap.py`): `insnList` in `prepStore` and
+is a global pinned for a whole routine (`tools/pinwrap.py` did it, a one-off since removed): `insnList` in `prepStore` and
 `genDeref`, `ts.curField` in `packOneField` (12), `curRout.procName` in `returnOp` and
 `parseDecls`, `curIdRec` in `parseParameters`, each only where nothing in the routine, or called
 from it, assigns the global. `genEntry`, `genGetElt` and `genComparison`, the routines with the
@@ -308,7 +308,7 @@ arena. The `declarator` type went to the shared declarations for `parseOneDeclar
 new header lines their text mentions raised the other units' arena by some 130 words, of which they
 have plenty. Two names had to change on becoming shared, `strLen` and
 `abort`, libc's `printf` being none too pleased with a variable called `strlen`.
-`parse`, the expression parser, came next (`tools/groups.py` shows who calls whom in a unit): from
+`parse`, the expression parser, came next (`tools/groups.py`, since removed, showed who calls whom in a unit): from
 `parsePostfix` to `fullExpression` nothing in `work` called it but `constExpr`, which stayed, since
 it alone uses `work`'s `ceTyp` and `ceVal`; in return it calls only `readTypeName`. Five variables
 used nowhere else in `work` went with it, `curExpr` the busiest, and `needsFrame`, which
@@ -432,7 +432,7 @@ passes in 43 seconds of the host's time.
 
 **The native first pass.** `ccom1` is the front units with `irw.p2c` in place of `cgstmt`, `gen` and
 `out`: the same `cg*` entry points, each writing its record, and `main1.p2c` for a driver. It writes
-the bytes `b6ccom -1` writes, of every case and unit (`test/pass1.sh`, ctest `ccom_pass1`). Getting
+the bytes `b6ccom -1` writes, of every case and unit (`test/pass.sh 1`, ctest `ccom_pass1`). Getting
 the two to agree byte for byte found what the text never showed: two places in the host that kept a
 stale descriptor when making a new type (`mkIntScl`, `getPtrType`'s fallback), `void *` given 15 bits
 in the host and 48 in the native, words the native left as the arena had them (a routine type's
@@ -447,7 +447,7 @@ facts the code generator reads -- the built-in types, `curRout`, the nesting and
 generator's own state (`liveRegs`, `pinList`, `objHalfIdx` ...) moved from `work` into its units, and
 `finalize` takes the exported variables as a list, the parser's in `ccom` and the END record's in
 `ccom2`. From `b6ccom -1`'s IR it writes what `b6ccom -2` writes, of every case and unit
-(`test/pass2.sh`, ctest `ccom_pass2`). `ccom2` is 14,270 words with 13,312 of arena;
+(`test/pass.sh 2`, ctest `ccom_pass2`). `ccom2` is 14,270 words with 13,312 of arena;
 compiling `work`'s IR takes 2,586 of them.
 
 The IR of `work` is 18,598 words in 4,464 records: expression trees 7,540, the 381 identifier records
@@ -663,7 +663,7 @@ it fail, and made a system call per character. A program of one's own starts wit
 Before the port I had estimated 28,297 in all, arena included.
 
 **Taking the nesting out of the compiler's own source**, since C has none: of its 82 nested routines,
-`tools/nesting.py` tells which reach a frame around them and which can move to file scope as they are,
+`tools/nesting.py` (since removed, with the other one-off tools of the move) told which reach a frame around them and which could move to file scope as they were,
 and `test/samecc.sh` proves a move changed nothing, running the native compiler of a revision and the
 new one on every test and on that revision's units. The fixpoint cannot: both of its compilers compile
 the same source, so a name that came to mean a different variable would pass. A moved routine is
@@ -678,7 +678,7 @@ Reached through a pinned pointer instead, `P->x`, they cost code and, worse, tre
 one in every expression, and only 19 words of arena would have been left; made file-scope statics,
 they cost their storage in the image. So `gen` was split off first, to make the room, and then
 `programme`'s variables became `work`'s statics and its 28 routines left it as they were (`tools/hoist.py`
-does the moving): 190 words of image, the frame that had been on the stack. `programme` recurses, once
+did the moving): 190 words of image, the frame that had been on the stack. `programme` recurses, once
 for each routine with a body, and what the nested call sets up afresh and the caller still needs is
 one struct, `curRout`, its frame and parameters among it, saved and put back by two assignments; what
 is always back at its start value when a routine is declared, `freshState()` sets again. The struct
