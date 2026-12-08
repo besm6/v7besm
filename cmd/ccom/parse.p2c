@@ -338,22 +338,19 @@ int hasFields;
     else
         checkMode  =  0U;
     asBitset  =  E48 >> stProcNo;
-    if ((stProcNo != fnSIZEOF) && ((asBitset & checkMode) == 0U))
+    /* sizeof and offsetof have returned above. */
+    if ((asBitset & checkMode) == 0U)
         error(errNeedOtherTypesOfOperands);
-    if ((asBitset & (E48>>fnABS | E48>>fnSIZEOF)) == 0U) {
+    if (stProcNo != fnABS) {
         arg1Type  =  routine->typ;
-    } else if (isIntTyp(arg1Type) && (stProcNo == fnABS)) {
+    } else if (isIntTyp(arg1Type)) {
         stProcNo  =  fnABSI;
     }
-    if (stProcNo == fnSIZEOF)
-      curExpr  =  mkIntLit(byteSize(arg1Type));
-    else {
-      /* malloc counts bytes, as C's does, and the arena words. */
-      if (stProcNo == fnMALLOC)
-          curExpr  =  mkExprFold(IDIVOP, intType,
-              mkExprFold(INTPLUS, intType, curExpr, mkIntLit(5)), mkIntLit(6));
-      curExpr  =  mkExpr(STANDPROC, arg1Type, curExpr, (eptr)stProcNo);
-    }
+    /* malloc counts bytes, as C's does, and the arena words. */
+    if (stProcNo == fnMALLOC)
+        curExpr  =  mkExprFold(IDIVOP, intType,
+            mkExprFold(INTPLUS, intType, curExpr, mkIntLit(5)), mkIntLit(6));
+    curExpr  =  mkExpr(STANDPROC, arg1Type, curExpr, (eptr)stProcNo);
     checkSymAndRead(RPAREN);
 } /* stdCall */
 //
@@ -682,11 +679,11 @@ int bit;
     }
 } /* parseUnaryExpression */
 //
-static void bldByPrc(int prec, operator oper, eptr leftExpr, int match) {
+static void bldByPrc(int prec, operator oper, eptr leftExpr) {
     switch (prec) {
     case precMul:
     case precAdd:
-        bldArithOp(oper, leftExpr, match);
+        bldArithOp(oper, leftExpr);
         break;
     case precRel:
     case precEq:
@@ -700,7 +697,7 @@ static void bldByPrc(int prec, operator oper, eptr leftExpr, int match) {
         break;
     case precAnd:
     case precOr:
-        bldLogOp(oper, leftExpr, match);
+        bldLogOp(oper, leftExpr);
         break;
     case precComma:
         /* The value and the type are the right operand's; the left one is
@@ -733,7 +730,6 @@ static int opPrec[ALTERN+1] = {
 operator oper;
 eptr leftExpr, thenExpr;
 int curPrec;
-int match;
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
     /* Parse left operand with unary operators */
@@ -797,10 +793,8 @@ int match;
                 parsePrc(precAssign);
                 arg1Type  =  leftExpr->typ;
                 arg2Type  =  curExpr->typ;
-                match  =  typeCheck(arg1Type, arg2Type);
                 bldByPrc(opPrec[oper], oper,
-                         mkExpr(GETVAR, arg1Type, (eptr)leftExpr->id1, NULL),
-                         match);
+                         mkExpr(GETVAR, arg1Type, (eptr)leftExpr->id1, NULL));
                 if (! typeCheck(arg1Type, curExpr->typ))
                     error(33); /* errIllegalTypesForAssignment */
                 /* A constant step is ++'s, which a pin in a register takes
@@ -828,8 +822,7 @@ int match;
                    the leftExpr slot of the result so it stores op(rhs, NULL)
                    ready for RMWASSIGN.expr2.  RMWASSIGN.expr1 carries the
                    original lvalue subtree, evaluated once at codegen time. */
-                match = typeCheck(arg1Type, arg2Type);
-                bldByPrc(opPrec[oper], oper, leftExpr, match);
+                bldByPrc(opPrec[oper], oper, leftExpr);
                 curExpr->expr1 = curExpr->expr2;
                 curExpr->expr2 = NULL;
                 arg2Type = curExpr->typ;
@@ -869,9 +862,7 @@ int match;
             /* Build AST node based on operator type */
             arg1Type = leftExpr->typ;
             arg2Type = curExpr->typ;
-            match = typeCheck(arg1Type, arg2Type);
-
-            bldByPrc(curPrec, oper, leftExpr, match);
+            bldByPrc(curPrec, oper, leftExpr);
         }
     }
 } /* parsePrc */

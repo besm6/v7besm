@@ -3,7 +3,6 @@
 #define CCOM_GEN_H
 #include "defs.h"
 extern int jumpTarget;
-extern int heapCallsCnt;
 extern int forValue;
 extern int curInsnTemplate;
 extern int condLabCnt;

@@ -770,7 +770,6 @@ int idx;
     for (idx = 1; idx < 16; ++idx)
         indexreg[idx]  =  idx << 20;
     jumpType  =  KUJ;
-    heapCallsCnt  =  0;
     objHalfIdx  =  2;
     moduleOffset  =  040000;
     condLabCnt  =  1;

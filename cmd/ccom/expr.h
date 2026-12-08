@@ -45,9 +45,9 @@ extern int isTextWord(tptr arg);
 extern void badExpr();
 extern int castArith(tptr dest, eptr *value);
 extern void bldBitOp(operator oper, eptr leftArg);
-extern void bldArithOp(operator oper, eptr leftExpr, int match);
+extern void bldArithOp(operator oper, eptr leftExpr);
 extern void bldRelOp(operator oper, eptr ex2);
-extern void bldLogOp(operator oper, eptr leftExpr, int match);
+extern void bldLogOp(operator oper, eptr leftExpr);
 extern void bldCondOp(eptr condExpr, eptr thenExpr);
 extern int poolLabs;
 #endif

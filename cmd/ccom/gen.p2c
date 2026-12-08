@@ -9,7 +9,6 @@
 #include "cgstmt.h"
 #include "work.h"
 int jumpTarget;
-int heapCallsCnt;
 int forValue;
 int curInsnTemplate;
 int condLabCnt;
@@ -77,15 +76,8 @@ int isSimple, sh, wd, ends;
     wd  =  insnList->width;
     ends  =  sh + wd;
     if (isSimple) {
-// The commented out optimization is specific to the original BESM-6
-// without a barrel shifter; it is not needed here.
-//      if (30 < sh) {
-//          addToInsnList(ASN64-48 + sh);
-//          addToInsnList(KYTA);
-//      } else {
-            if (sh)
-                addToInsnList(ASN64 + sh);
-//      }
+        if (sh)
+            addToInsnList(ASN64 + sh);
         if (ends != 48) {
             curVal.i  =  all1 >> (48 - wd);
             addToInsnList(KAAX+getFCSToffset());
@@ -1450,7 +1442,7 @@ int mode, size;
     if (size != 1) {
         prepMultiWord(otherIns);
         addInsnAndOffset(KVTM+I11, 1 - size);
-        work = cmpIdx == 4 ? 26 : 23 + (cmpIdx >> 1);
+        work = 23 + (cmpIdx >> 1);      /* p$eq: only == and != reach here */
         addToInsnList(getHelperProc(work)); /* P/EQ */
         insnList->ilm  =  ilRVAL;
         negate  =  ! negate;
@@ -1854,9 +1846,6 @@ L7567:
                         break;
                     }
                     tryFlip(has([MUL,PLUSOP,SETOR,SETAND,INTPLUS,IMULOP], curOP), otherIns);
-                    break;
-                case opfHELP:
-                    genHelper(otherIns);
                     break;
                 case opfASSN:
                     genCopy(otherIns);
@@ -2282,14 +2271,11 @@ L10122:         insnList->tail->mode  =  insnMode;
     } else if (curOP == STANDPROC) {
         genFullExpr(exprToGen->expr1);
         work  =  exprToGen->num2;
-        if (work == fnMALLOC)
-            ++heapCallsCnt;
         if (insnList->ilm == ilCONST) {
             arg1Const  =  true;
             arg1Val.i  =  insnList->payload;
         } else
             arg1Const  =  false;
-        arg2Const  =  (insnList->typ == realType);
         if (arg1Const) {
             switch (work) {
             case fnABS:   arg1Val.r  =  abs(arg1Val.r); break;

@@ -778,9 +778,9 @@ int recIsLsb, fieldIsInt, fieldIsNarrow, declWidth, anonymous;
 tptr parseTypeRef(int skipTarget) {
 int typeIsUnion;
 trstate savedTs;
-int numBits, bitWidth, span, rangeCnt, curDim;
+int bitWidth, span, rangeCnt, curDim;
 int nextEnum, hasExplicit, enumName, enumBucket, enumLookup;
-tptr arrayType, nestedType, tempType;
+tptr tempType;
 rangeList ranges;
 rangeRec curRange;
 tptr outerOwner;
@@ -1005,7 +1005,6 @@ L12460:
     for (curDim = rangeCnt - 1; curDim >= 0; --curDim) {
         ts.curType  =  makeArrayType(ranges[curDim].asize, ts.curType);
     }
-L13020:
     if (errors)
         skip(skipToSet | [RPAREN, RBRACK, SEMICOLON]);
     tempType  =  ts.curType;

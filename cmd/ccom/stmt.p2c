@@ -325,7 +325,7 @@ int regOk;
 // '{' register-declarations? statement* '}'.  Whatever the declarations
 // pinned is released here, at the closing brace.
 static void blockStatement(cgframe *f) {
-irptr blockDecls, nextDecl, unlinked, r, outer;
+irptr blockDecls, nextDecl, r, outer;
 int savedSize, savedPins, savedTop, bound;
     cgBlock(f);
     inSymbol();
@@ -358,7 +358,7 @@ int savedSize, savedPins, savedTop, bound;
     cgEndBlock(f, blockDecls != NULL);
     while (blockDecls) {
         nextDecl  =  blockDecls->list;
-        unlinked  =  hash(NULL, blockDecls);
+        hash(NULL, blockDecls);
         blockDecls  =  nextDecl;
     }
     if (bound) {

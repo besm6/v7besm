@@ -137,12 +137,8 @@ const int64_t
     mcMULTI = 7,
     mcADDSTK2REG = 8,
     mcADDACC2REG = 9,
-    /* Adjacent, and in this order: genEntry picks between them with
-       'mcACC2ADDR - needPush', argument 1 being on the stack or not. */
-    mcSTK2ADDR = 10,
     mcACC2ADDR = 11,
     mcMALLOC = 12,
-    mcMINEL = 15,           // unused: minel() is __besm6_anx(x, 0) - 1
     mcPOP2ADDR = 19,
     mcCOND2INT = 20,
     mcPCKSTORE = 22;
@@ -173,26 +169,17 @@ const int64_t
     KAOX =      0150000,
     KDIV =      0160000,
     KMUL =      0170000,
-    KAPX =      0200000,
-    KAUX =      0210000,
-    KACX =      0220000,
-    KANX =      0230000,
     KYTA =      0310000,
-//  KASN =      0360000,
     KNTR =      0370000,
     KATI =      0400000,
     KSTI =      0410000,
     KITA =      0420000,
     KITS =      0430000,
-    KMTJ =      0440000,
     KMADDJ =    0450000,
-    KE74 =      0740000,
     KUTC =      02200000,
     KWTC =      02300000,
     KVTM =      02400000,
     KUTM =      02500000,
-//  KUZA =      02600000,
-//  KU1A =      02700000,
     KUJ =       03000000,
     KVJM =      03100000,
     KVZM =      03400000,
@@ -201,8 +188,6 @@ const int64_t
 
     I1 =        04000000,       /* the module's data */
     I8 =        040000000,      /* not a register: the mark of a literal */
-    I9 =        044000000,      /* temp register */
-    I10 =       050000000,      /* temp register */
     I11 =       054000000,      /* temp register */
     I12 =       060000000,      /* temp register */
     I13 =       064000000,      /* link register */
@@ -325,7 +310,6 @@ inline int64_t BitRange(int64_t b1, int64_t b2) {
 inline bool has(int64_t s, int64_t b) { return b < 48 && ((s >> (47-b)) & 1); }
 inline bool subset(int64_t a, int64_t b) { return (a & ~b) == 0; }
 inline int64_t shl48(int64_t a, int x) { return (a << x) & MASK48; }
-inline int64_t shr48(int64_t a, int x) { return (a >> x) & MASK48; }
 
 typedef int64_t SetOfSYs; // set of ident .. selectsy;
 
@@ -360,7 +344,6 @@ struct Real {
     operator double() const {
         return ldexp(mantissa, exponent-104);
     }
-    std::string print() const;
     void operator=(double d) {
         int exp;
         double mant = frexp(d, &exp);
@@ -515,13 +498,6 @@ static Real mkReal(int64_t i)
     Real r;
     r = i;
     return r;
-}
-
-std::string Real::print() const
-{
-    std::ostringstream ostr;
-    ostr << double(*this);
-    return ostr.str();
 }
 
 int64_t heap[32768];
@@ -706,16 +682,7 @@ struct Alfa {
         c ^= (*this)[i];
         val = (val ^ (uint64_t(c) << (48-8*i))) & 0xFFFFFFFFFFFFL;
     }
-    std::string print() const;
 };
-
-std::string Alfa::print() const
-{
-    std::string ret;
-    for (int i = 1; i <= 6; ++i)
-        ret += (*this)[i];
-    return ret;
-}
 
 // Host-native equivalents of the runtime's pck/packt externals -- work.p2c
 // calls the real ones; base.cc, running on the host rather than under the
@@ -753,7 +720,6 @@ struct Word {
     Word() : ii(0) {}
     bool operator==(const Word & x) const;
     bool operator!=(const Word & x) const;
-    std::string pt() const;
 
 };
 
@@ -1152,7 +1118,6 @@ int64_t curInsnTemplate,
         bucket,
         strLen,
         strWords,
-        heapCallsCnt,
         arithMode;
 
 std::string stmtName;
@@ -1222,7 +1187,6 @@ int64_t numLabTop;
 Word curToken, curVal;
 const int64_t extSymMask = 043000000L;
 const int64_t halfWord = 077777777L;
-const int64_t leftAddr = 077777L << 24;
 int64_t curIdent;
 int64_t usedRegs, liveRegs, freeRegs, auxRegs;
 // The registers of 2..6 that pin a pointer now: live for the pin's whole block.
@@ -1569,10 +1533,8 @@ static RoutState curRout;
 static IdentRecPtr curIdRec, workidr, prevVar;
 static bool isPredefined, declFlag, inTypeDef, externDecl;
 static bool done, retSeen, hadParens, typedefPending;
-static int64_t errName;
 static TPtr specType, typedRetType, ceTyp;
 static Word ceVal;
-static SetOfSYs bodyStatSys;
 /* An ordinary item carries a value and a repeat count.  A string wider than
    a word is in the constant pool already, six characters to the word: words
    names how long it is and value where it sits. */
@@ -1617,7 +1579,6 @@ static void freshState()
     inTypeDef = false;
     typedefPending = false;
     retSeen = false;
-    bodyStatSys = statBegSys;
     switchDepth = 0;
     loopDepth = 0;
 } /* freshState */
@@ -1694,11 +1655,6 @@ void printTextWord(int64_t val)
     // whitespace alone.
     putchar(' ');
     fputs(toAscii(val).c_str(), stdout);
-}
-
-std::string Word::pt() const
-{
-    return toAscii(ii);
 }
 
 
@@ -2391,35 +2347,6 @@ int64_t card(int64_t b)
         val &= val-1;
     }
     return ret;
-}
-
-std::string bset(int64_t t)
-{
-    std::ostringstream ostr;
-    ostr <<'[';
-    int64_t start = minel(t);
-    int64_t last = start;
-    t = t & ~ Bits(start);
-    while (t) {
-        int64_t m = minel(t);
-        if (m != last + 1) {
-            if (ostr.str().size() != 1) ostr << ',';
-            ostr << start;
-            if (start != last)
-                ostr << (last-start == 1 ? "," : "..") << last;
-            start = m;
-        }
-        last = m;
-        t = t & ~ Bits(m);
-    }
-    if (ostr.str().size() != 1) ostr << ',';
-    if (start >= 0) {
-        ostr << start;
-        if (start != last)
-            ostr << (last-start == 1 ? "," : "..") << last;
-    }
-    ostr << ']';
-    return ostr.str();
 }
 
 TPtr mkIntScl(int64_t bitWid)
@@ -3822,9 +3749,6 @@ void genOneOp() {
                 addInsnToBuf(InsnTemp[NTR]);
                 arithMode = 2;
             } break;
-        case 4:
-            arithMode = 2;
-            break;
         }; /* case */
         elt = elt->next;
         if (bufPos >= 0) {
@@ -3892,11 +3816,6 @@ L3556:
             case mcACC2ADDR:
                 add2InsnsToBuf(KATI+14, KUTC+I14);
                 break;
-            case mcSTK2ADDR:
-                /* The same, for a call whose argument 1 is on the stack:
-                   STI takes the address and pops the argument back. */
-                add2InsnsToBuf(KSTI+14, KUTC+I14);
-                break;
             case mcMULTI: {
                 addInsnToBuf(getHelperProc(7));        /* C/MI */
             } break;
@@ -3905,9 +3824,6 @@ L3556:
                 break;
             case mcADDACC2REG:
                 add2InsnsToBuf(KATI+14, KMADDJ+I14 + curInsn.ii);
-                break;
-            case 14:
-                add2InsnsToBuf(indexreg[curInsn.ii] + KVTM, KITA + curInsn.ii);
                 break;
             case mcPOP2ADDR: {
                 addInsnToBuf(KVTM+I14);
@@ -4040,15 +3956,8 @@ void genSliceExtract()
     wd = insnList->width;
     ends = sh + wd;
     if (isSimple) {
-// The commented out optimization is specific to the original BESM-6
-// without a barrel shifter; it is not needed here.
-//      if (30 < sh) {
-//          addToInsnList(ASN64-48 + sh);
-//          addToInsnList(KYTA);
-//      } else {
-            if (sh)
-                addToInsnList(ASN64 + sh);
-//      }
+        if (sh)
+            addToInsnList(ASN64 + sh);
         if (ends != 48) {
             curVal.ii = MASK48 >> (48 - wd);
             addToInsnList(KAAX+getFCSToffset());
@@ -5528,7 +5437,7 @@ static void genComparison(Operator curOP, InsnList * otherIns)
     if (size != 1) {
         prepMultiWord(otherIns);
         addInsnAndOffset(KVTM+I11, 1 - size);
-        work = cmpIdx == 4 ? 26 : 23 + (cmpIdx >> 1);
+        work = 23 + (cmpIdx >> 1);      // p$eq: only == and != reach here
         addToInsnList(getHelperProc(work)); /* P/EQ */
         insnList->ilm = ilRVAL;
         negate = not negate;
@@ -5752,9 +5661,6 @@ L7567:
                     }
                     tryFlip(has((Bits(MUL,PLUSOP,SETOR,SETAND) |
                              Bits(INTPLUS,IMULOP)), curOP), otherIns);
-                    break;
-                case opfHELP:
-                    genHelper(otherIns);
                     break;
                 case opfASSN:
                     genCopy(otherIns);
@@ -6171,14 +6077,11 @@ L10122:
         if (curOP == STANDPROC) {
             genFullExpr(exprToGen->expr1);
             work = exprToGen->num2;
-            if (work == fnMALLOC)
-                heapCallsCnt = heapCallsCnt + 1;
             if (insnList->ilm == ilCONST) {
                 arg1Const = true;
                 arg1Val = insnList->payload;
             } else
                 arg1Const = false;
-            arg2Const = (insnList->typ == RealType);
             if (arg1Const) {
                 switch (work) {
                 case fnABS:   arg1Val.r = fabs(arg1Val.r);
@@ -7550,23 +7453,14 @@ bool isMain(IdentRecPtr rout)
     return rout->id == toText("main") and curProcNesting == 2;
 } /* isMain */
 
-void parseDecls(int64_t declKind)
+// Names an identifier and the line curIdRec's offset holds, for error 79.
+void showName(int64_t name)
 {
-    switch (declKind) {
-    case 0: {
-        lookupMode = lookDef;
-        inSymbol();
-        if (SY != IDENT)
-            errAndSkip(3, skipToSet | Bits(IDENT));
-    } break;
-    case 1: {
-        prevErrPos = 0;
-        printf("IDENT ");
-        printTextWord(errName);
-        printf(" IN LINE %ld\n", (long)curIdRec->pck.offset);
-    } break;
-    } /* case */
-} /* parseDecls */
+    prevErrPos = 0;
+    printf("IDENT ");
+    printTextWord(name);
+    printf(" IN LINE %ld\n", (long)curIdRec->pck.offset);
+} /* showName */
 
 /* A goto label mentioned, defined when isDef: its slot, or -1 for an error;
    isNew when this mention made it. */
@@ -7810,8 +7704,8 @@ static ExprPtr nullFor(TPtr t, ExprPtr e)
 
 bool castArith(TPtr dest, ExprPtr & value)
 {
-    if (nullFor(dest, value)) {
-        value = nullFor(dest, value);
+    if (ExprPtr n = nullFor(dest, value)) {
+        value = n;
         return true;
     }
     if (dest == RealType and typeCheck(IntegerType, value->vt.typ)) {
@@ -7829,12 +7723,12 @@ bool castArith(TPtr dest, ExprPtr & value)
 bool areTypesCompatible(ExprPtr & other)
 {
     // A pointer against 0 is against its null.
-    if (nullFor(arg1Type, curExpr)) {
-        curExpr = nullFor(arg1Type, curExpr);
+    if (ExprPtr n = nullFor(arg1Type, curExpr)) {
+        curExpr = n;
         return true;
     }
-    if (nullFor(arg2Type, other)) {
-        other = nullFor(arg2Type, other);
+    if (ExprPtr n = nullFor(arg2Type, other)) {
+        other = n;
         return true;
     }
     if (arg1Type == RealType) {
@@ -7985,7 +7879,7 @@ void bldBitOp(Operator oper, ExprPtr leftArg)
     curExpr = mkExprFold(oper, arg2Type, leftArg, curExpr);
 } /* bldBitOp */
 
-void bldArithOp(Operator oper, ExprPtr leftExpr, [[maybe_unused]] bool match)
+void bldArithOp(Operator oper, ExprPtr leftExpr)
 {
     Kind k1, k2;
     Operator resOp;
@@ -8141,14 +8035,13 @@ void bldRelOp(Operator oper, ExprPtr ex2)
         curExpr = mkExpr(oper, BooleanType, ex2, curExpr);
 } /* bldRelOp */
 
-void bldLogOp(Operator oper, ExprPtr leftExpr, [[maybe_unused]] bool match)
+void bldLogOp(Operator oper, ExprPtr leftExpr)
 {
     // Each operand is a condition in its own right -- genBoolAnd branches on
     // each and short-circuits between them -- so each has only to be
     // branchable, by the same kind test ifWhileStatement and bldCondOp use.
-    // They need not be compatible with one another, which is why match, the
-    // typeCheck of one against the other, is not consulted: it would keep a
-    // packed field, whose int:N is a type of its own, out of an && with an
+    // They need not be compatible with one another, so no typeCheck of one
+    // against the other is made: it would keep a packed field, whose int:N is a type of its own, out of an && with an
     // int, which is exactly the mismatch the kind test exists to end.
     if ((arg1Type.p.pk > (uint64_t)kindPtr) or
         (arg2Type.p.pk > (uint64_t)kindPtr))
@@ -8172,11 +8065,11 @@ void bldCondOp(ExprPtr condExpr, ExprPtr thenExpr)
     curExpr = decayArray(curExpr);
     arg2Type = curExpr->vt.typ;
     // One arm 0 and the other a pointer: the 0 is that pointer's null.
-    if (nullFor(arg1Type, curExpr)) {
-        curExpr = nullFor(arg1Type, curExpr);
+    if (ExprPtr n = nullFor(arg1Type, curExpr)) {
+        curExpr = n;
         arg2Type = arg1Type;
-    } else if (nullFor(arg2Type, thenExpr)) {
-        thenExpr = nullFor(arg2Type, thenExpr);
+    } else if (ExprPtr m = nullFor(arg2Type, thenExpr)) {
+        thenExpr = m;
         arg1Type = arg2Type;
     }
     if (not typeCheck(arg1Type, arg2Type)) {
@@ -8289,22 +8182,19 @@ static void stdCall(IdentRecPtr routine)
     else
         checkMode = 0;
     asint64_t = Bits(stProcNo);
-    if (stProcNo != fnSIZEOF and not subset(asint64_t, checkMode))
+    // sizeof and offsetof have returned above.
+    if (not subset(asint64_t, checkMode))
         error(errNeedOtherTypesOfOperands);
-    if (not (subset(asint64_t, Bits(fnABS, fnSIZEOF)))) {
+    if (stProcNo != fnABS) {
         arg1Type = routine->typ;
-    } else if (isIntTyp(arg1Type) and subset(asint64_t, Bits(fnABS))) {
+    } else if (isIntTyp(arg1Type)) {
         stProcNo = fnABSI;
     }
-    if (stProcNo == fnSIZEOF)
-        curExpr = mkIntLit(byteSize(arg1Type));
-    else {
-        /* malloc counts bytes, as C's does, and the arena words. */
-        if (stProcNo == fnMALLOC)
-            curExpr = mkExprFold(IDIVOP, IntegerType,
-                mkExprFold(INTPLUS, IntegerType, curExpr, mkIntLit(5)), mkIntLit(6));
-        curExpr = mkExpr(STANDPROC, arg1Type, curExpr, (ExprPtr)stProcNo);
-    }
+    /* malloc counts bytes, as C's does, and the arena words. */
+    if (stProcNo == fnMALLOC)
+        curExpr = mkExprFold(IDIVOP, IntegerType,
+            mkExprFold(INTPLUS, IntegerType, curExpr, mkIntLit(5)), mkIntLit(6));
+    curExpr = mkExpr(STANDPROC, arg1Type, curExpr, (ExprPtr)stProcNo);
     checkSymAndRead(RPAREN);
 } /* stdCall */
 
@@ -8641,12 +8531,12 @@ void parseUnaryExpression()
     }
 } /* parseUnaryExpression */
 
-static void bldByPrc(int64_t prec, Operator oper, ExprPtr leftExpr, bool match)
+static void bldByPrc(int64_t prec, Operator oper, ExprPtr leftExpr)
 {
     switch (prec) {
     case precMul:
     case precAdd:
-        bldArithOp(oper, leftExpr, match);
+        bldArithOp(oper, leftExpr);
         break;
     case precRel:
     case precEq:
@@ -8660,7 +8550,7 @@ static void bldByPrc(int64_t prec, Operator oper, ExprPtr leftExpr, bool match)
         break;
     case precAnd:
     case precOr:
-        bldLogOp(oper, leftExpr, match);
+        bldLogOp(oper, leftExpr);
         break;
     case precComma:
         /* The value and the type are the right operand's; the left one is
@@ -8678,7 +8568,6 @@ void parsePrc(int64_t minPrec)
     Operator oper;
     ExprPtr leftExpr, thenExpr;
     int64_t curPrec;
-    bool match;
 
     /* Parse left operand with unary operators */
     parseUnaryExpression();
@@ -8734,10 +8623,8 @@ void parsePrc(int64_t minPrec)
                 parsePrc(precAssign);
                 arg1Type = leftExpr->vt.typ;
                 arg2Type = curExpr->vt.typ;
-                match = typeCheck(arg1Type, arg2Type);
                 bldByPrc(opPrec[oper], oper,
-                         mkExpr(GETVAR, arg1Type, (ExprPtr)leftExpr->id1, NULL),
-                         match);
+                         mkExpr(GETVAR, arg1Type, (ExprPtr)leftExpr->id1, NULL));
                 if (not typeCheck(arg1Type, curExpr->vt.typ))
                     error(33); /* errIllegalTypesForAssignment */
                 /* A constant step is ++'s, which a pin in a register takes
@@ -8765,8 +8652,7 @@ void parsePrc(int64_t minPrec)
                    the leftExpr slot of the result so it stores op(rhs, NIL)
                    ready for RMWASSIGN.expr2.  RMWASSIGN.expr1 carries the
                    original lvalue subtree, evaluated once at codegen time. */
-                match = typeCheck(arg1Type, arg2Type);
-                bldByPrc(opPrec[oper], oper, leftExpr, match);
+                bldByPrc(opPrec[oper], oper, leftExpr);
                 curExpr->expr1 = curExpr->expr2;
                 curExpr->expr2 = NULL;
                 arg2Type = curExpr->vt.typ;
@@ -8808,9 +8694,7 @@ void parsePrc(int64_t minPrec)
             /* Build AST node based on operator type */
             arg1Type = leftExpr->vt.typ;
             arg2Type = curExpr->vt.typ;
-            match = typeCheck(arg1Type, arg2Type);
-
-            bldByPrc(curPrec, oper, leftExpr, match);
+            bldByPrc(curPrec, oper, leftExpr);
         }
     }
 } /* parsePrc */
@@ -10014,7 +9898,6 @@ void cgInit(IdentRecPtr var, int64_t off, int64_t size, InitItem *items)
                 irW(it->str);
             }
         }
-       
         return;
     }
     emitInit(off, size, items);
@@ -10056,7 +9939,6 @@ void cgSetup()
     }
     clearLits();
     initInsnTemplates();
-    heapCallsCnt = 0;
     objHalfIdx = 2;
     moduleOffset = 040000;
     condLabCnt = 1;
@@ -10107,7 +9989,6 @@ void cgString(int64_t k)
         for (int64_t i = 0; i < strWords; ++i)
             irWP(strBuf[i]);
         irW(k);
-       
         return;
     }
     strToPool(k);
@@ -10125,7 +10006,6 @@ void cgEnumNames(int64_t k, IdentRecPtr names)
         irW(n);
         for (; names; names = names->list())
             irWP(names->id);
-       
         return;
     }
     poolLabel(k);
@@ -10157,7 +10037,6 @@ void cgExtern(IdentRecPtr var)
         var->value() = 074000;
         irOpen(IR_EXTERN);
         irId(var);
-       
         return;
     }
     curVal.ii = var->id;
@@ -12042,9 +11921,7 @@ void initScalars()
     cgModule();
     programObj->setSig(NULL);
     programObj->flags() = int64_t();
-    lookupMode = lookDef;
     externFileList = NULL;
-
     lookupMode = lookUse;
     topSize = 1;        // not 0, which is what brought us here
     moduleDataSize = 0;
@@ -12941,9 +12818,8 @@ void programme(int64_t & argRetSizePtr, IdentRecPtr const argProcName,
     // typedefs are over.  Not between two of them: the next may define it.
     if (SY != TYPEDEFSY and curRout.typelist) {
         while (curRout.typelist) {
-            errName = curRout.typelist->id;
             curIdRec = curRout.typelist;
-            parseDecls(1);
+            showName(curIdRec->id);
             error(79); /* errNotFullyDefined */
             curRout.typelist = curRout.typelist->next();
         }
@@ -12968,14 +12844,14 @@ void programme(int64_t & argRetSizePtr, IdentRecPtr const argProcName,
         return;
     }
     if (curRout.bodyBlock) {
-        if (not has((bodyStatSys | blockBegSys), SY) and
+        if (not has((statBegSys | blockBegSys), SY) and
             not has(declStartSys | Bits(ENDSY), SY))
             errAndSkip(84 /* errErrorInDeclarations */,
-                       skipToSet | bodyStatSys | blockBegSys | Bits(ENDSY));
+                       skipToSet | statBegSys | blockBegSys | Bits(ENDSY));
     } else if (CH and not has(blockBegSys, SY) and
                not has(declStartSys, SY))
         errAndSkip(84 /* errErrorInDeclarations */, skipToSet);
-    } while (not ((curRout.bodyBlock and (has(bodyStatSys, SY) or
+    } while (not ((curRout.bodyBlock and (has(statBegSys, SY) or
                                   has(declStartSys | Bits(ENDSY), SY))) or
                   (not curRout.bodyBlock and (CH == 0 or has(statBegSys, SY) or
                                       has(declStartSys, SY)))));
@@ -13397,7 +13273,6 @@ L9999:  printf(" IN %ld LINES %ld ERRORS\n", lineCnt-1, totalErrors);
         irW(int64_t(exports.size()));
         for (IdentRecPtr id : exports)
             irId(id);
-       
         fclose(irFile);
         exit(0);
     } else {

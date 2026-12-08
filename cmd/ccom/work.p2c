@@ -119,7 +119,6 @@ irptr np;
 static irptr curIdRec, workidr, prevVar;
 int isPredefined, declFlag, retSeen, inTypeDef, hadParens, externDecl,
     staticDecl, undefSeen, regDecl;
-static int bodyStatSys;
 /* The routines so far: one with a body is the label .Lr<n> (r1.pos). */
 static int routLabs;
 static int errName;
@@ -163,7 +162,6 @@ static void freshState() {
     declOpCount  =  0;
     inTypeDef  =  false;
     retSeen  =  false;
-    bodyStatSys  =  statBegSys;
     switchDepth  =  0;
     loopDepth  =  0;
 } /* freshState */
@@ -216,22 +214,13 @@ static int isRegisterWord() {
 } /* isRegisterWord */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-static void parseDecls(int declKind) {
-    switch (declKind) {
-    case 0:
-        lookupMode  =  lookDef;
-        inSymbol();
-        if (SY != IDENT)
-            errAndSkip(3, skipToSet | [IDENT]);
-        break;
-    case 1:
-        prevErrPos  =  0;
-        printf("IDENT ");
-        printTextWord(errName);
-        printf(" IN LINE %d\n", curIdRec->pck.p.offset);
-        break;
-    } /* switch */
-} /* parseDecls */
+/* Names an identifier and the line curIdRec's offset holds, for error 79. */
+static void showName(int name) {
+    prevErrPos  =  0;
+    printf("IDENT ");
+    printTextWord(name);
+    printf(" IN LINE %d\n", curIdRec->pck.p.offset);
+} /* showName */
  /* labCheckAndDefine */
 //
  /* statement */
@@ -489,7 +478,6 @@ irptr programObj;
     cgModule();
     programObj->r1.sig  =  NULL;
     programObj->flags  =  0U;
-    lookupMode  =  lookDef;
     externFileList  =  NULL;
     lookupMode  =  lookUse;
     topSize  =  1;          // not 0, which is what brought us here
@@ -1317,17 +1305,8 @@ extern void programme(int *argRetSizePtr, irptr argProcName, int argBodyBlock) {
                     error(errIdentAlreadyDefined);
                 if (knownInType(&curIdRec, curDeclarator.name)) {
                     standIn  =  curIdRec->typ;
-                    if (standIn.rep->base == boolType) {
-                        if (curDeclarator.typ.p.pk != kindPtr) {
-                            errName  =  curDeclarator.name;
-                            parseDecls(1);
-                            error(78); /* errPredefinedAsPointer */
-                        }
-                        standIn.rep->base  =  curDeclarator.typ.rep->base;
-                    } else {
-                        standIn.rep->base  =  curDeclarator.typ;
-                        curIdRec->typ  =  curDeclarator.typ;
-                    }
+                    standIn.rep->base  =  curDeclarator.typ;
+                    curIdRec->typ  =  curDeclarator.typ;
                     curRout.typelist = hash(curRout.typelist, curIdRec);
                     /* definePtrType parks lineCnt in offset so error 79 can
                        name the line of an unresolved forward reference.  The
@@ -1362,9 +1341,8 @@ extern void programme(int *argRetSizePtr, irptr argProcName, int argBodyBlock) {
     // routine declarations.
     if (SY != TYPEDEFSY && curRout.typelist) {
         while (curRout.typelist) {
-            errName  =  curRout.typelist->id;
             curIdRec  =  curRout.typelist;
-            parseDecls(1);
+            showName(curIdRec->id);
             error(79); /* errNotFullyDefined */
             curRout.typelist  =  curRout.typelist->pck.p.next;
         }
@@ -1394,15 +1372,15 @@ extern void programme(int *argRetSizePtr, irptr argProcName, int argBodyBlock) {
         return;
     }
     if (curRout.bodyBlock) {
-        if (! has(bodyStatSys | blockBegSys, SY) &&
+        if (! has(statBegSys | blockBegSys, SY) &&
             ! has([TYPESY,LSBSY,STRUCTSY,ENUMSY,STATICSY,ENDSY], SY))
             errAndSkip(84 /* errErrorInDeclarations */,
-                       skipToSet | bodyStatSys | blockBegSys | [ENDSY]);
+                       skipToSet | statBegSys | blockBegSys | [ENDSY]);
     } else if (CH != '\0' && (SY != BEGINSY) &&
        ! has([TYPESY,LSBSY,STRUCTSY,ENUMSY,STATICSY], SY) &&
        ! has(blockBegSys, SY))
         errAndSkip(84 /* errErrorInDeclarations */, skipToSet);
-    } while (! ((curRout.bodyBlock && (has(bodyStatSys, SY) ||
+    } while (! ((curRout.bodyBlock && (has(statBegSys, SY) ||
                                has([TYPESY,LSBSY,STRUCTSY,ENUMSY,
                                     STATICSY,ENDSY], SY))) ||
                 (! curRout.bodyBlock && ((CH == '\0') || has(statBegSys, SY) ||

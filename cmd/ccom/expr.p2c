@@ -390,47 +390,43 @@ sigptr p1, p2;
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 extern int typeCheck(tptr type1, tptr type2) { /* typeCheck */
-int baseMatch;
 kind kind1, kind2;
-irptr enums1, enums2;
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
     if (!checkTypes || type1 == type2)
 L1:     return true;
-        { register types *ty = (type1.rep);
-            kind1  =  type1.p.pk;
-            kind2  =  type2.p.pk;
-            if (kind1 == kind2) {
-                switch (kind1) {
-                case kindReal:
-                    /* empty */ break;
-                case kindScalar:
-                /* Two enums must be identical,
-                 * all other combinations are okay.
-                 */
-                    if (type1.rep->enums == NULL || type2.rep->enums == NULL) {
-                        goto L1;
-                    }
-                    break;
-                case kindPtr:
-                    if (type1 == voidPtr || type2 == voidPtr ||
-                        typeCheck(ptrBase(type1), ptrBase(type2)))
-                        goto L1;
-                    break;
-                case kindArray:
-                    if (typeCheck(type1.rep->base, type2.rep->base) &&
-                       (type1.rep->asize == type2.rep->asize) &&
-                       (type1.p.pad == type2.p.pad))
-                        goto L1;
-                    break;
-                case kindRoutine:
-                    if (sameRoutineType(type1, type2))
-                        goto L1;
-                    break;
-                } /* switch */
+    kind1  =  type1.p.pk;
+    kind2  =  type2.p.pk;
+    if (kind1 == kind2) {
+        switch (kind1) {
+        case kindReal:
+            /* empty */ break;
+        case kindScalar:
+        /* Two enums must be identical,
+         * all other combinations are okay.
+         */
+            if (type1.rep->enums == NULL || type2.rep->enums == NULL) {
+                goto L1;
             }
-            return false;
-        }
+            break;
+        case kindPtr:
+            if (type1 == voidPtr || type2 == voidPtr ||
+                typeCheck(ptrBase(type1), ptrBase(type2)))
+                goto L1;
+            break;
+        case kindArray:
+            if (typeCheck(type1.rep->base, type2.rep->base) &&
+               (type1.rep->asize == type2.rep->asize) &&
+               (type1.p.pad == type2.p.pad))
+                goto L1;
+            break;
+        case kindRoutine:
+            if (sameRoutineType(type1, type2))
+                goto L1;
+            break;
+        } /* switch */
+    }
+    return false;
 } /* typeCheck */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -758,8 +754,9 @@ eptr n;
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 extern int castArith(tptr dest, eptr *value) {
 eptr arg  =  *value;
-    if (nullFor(dest, arg)) {
-        *value  =  nullFor(dest, arg);
+eptr n  =  nullFor(dest, arg);
+    if (n) {
+        *value  =  n;
         return true;
     }
     if (dest == realType && typeCheck(intType, arg->typ)) {
@@ -776,13 +773,16 @@ eptr arg  =  *value;
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 static int areTypesCompatible(eptr *exprp) {
+eptr n;
     /* A pointer against 0 is against its null. */
-    if (nullFor(arg1Type, curExpr)) {
-        curExpr  =  nullFor(arg1Type, curExpr);
+    n  =  nullFor(arg1Type, curExpr);
+    if (n) {
+        curExpr  =  n;
         return true;
     }
-    if (nullFor(arg2Type, *exprp)) {
-        *exprp  =  nullFor(arg2Type, *exprp);
+    n  =  nullFor(arg2Type, *exprp);
+    if (n) {
+        *exprp  =  n;
         return true;
     }
     if (arg1Type == realType) {
@@ -809,7 +809,7 @@ extern void bldBitOp(operator oper, eptr leftArg) {
 } /* bldBitOp */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-extern void bldArithOp(operator oper, eptr leftExpr, int match) {
+extern void bldArithOp(operator oper, eptr leftExpr) {
 kind k1, k2;
 operator resOp;
 tptr resTyp;
@@ -957,12 +957,12 @@ L1:         error(errNeedOtherTypesOfOperands);
 } /* bldRelOp */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-extern void bldLogOp(operator oper, eptr leftExpr, int match) {
+extern void bldLogOp(operator oper, eptr leftExpr) {
 /* Each operand is a condition in its own right -- genBoolAnd branches on each
    and short-circuits between them -- so each has only to be branchable, by the
    same kind test ifWhileStatement and bldCondOp use.  They need not be
-   compatible with one another, which is why match, the typeCheck of one
-   against the other, is not consulted: it would keep a packed field, whose
+   compatible with one another, so no typeCheck of one against the other is
+   made: it would keep a packed field, whose
    int:N is a type of its own, out of an && with an int, which is exactly the
    mismatch the kind test exists to end. */
     if (arg1Type.p.pk > kindPtr || arg2Type.p.pk > kindPtr) {
@@ -977,7 +977,7 @@ extern void bldLogOp(operator oper, eptr leftExpr, int match) {
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 extern void bldCondOp(eptr condExpr, eptr thenExpr) {
 tptr resType;
-eptr altExpr;
+eptr altExpr, n;
     if (condExpr->typ.p.pk > kindPtr) {
         error(errBooleanNeeded);
         return;
@@ -987,12 +987,16 @@ eptr altExpr;
     curExpr = decayArray(curExpr);
     arg2Type = curExpr->typ;
     /* One arm 0 and the other a pointer: the 0 is that pointer's null. */
-    if (nullFor(arg1Type, curExpr)) {
-        curExpr  =  nullFor(arg1Type, curExpr);
+    n  =  nullFor(arg1Type, curExpr);
+    if (n) {
+        curExpr  =  n;
         arg2Type  =  arg1Type;
-    } else if (nullFor(arg2Type, thenExpr)) {
-        thenExpr  =  nullFor(arg2Type, thenExpr);
-        arg1Type  =  arg2Type;
+    } else {
+        n  =  nullFor(arg2Type, thenExpr);
+        if (n) {
+            thenExpr  =  n;
+            arg1Type  =  arg2Type;
+        }
     }
     if (!typeCheck(arg1Type, arg2Type)) {
         error(errNeedOtherTypesOfOperands);

@@ -736,7 +736,6 @@ int cond;
                  arithMode  =  2;
              }
              break;
-         case 4: arithMode  =  2;
         } /* switch */
         elt  =  elt->next;
         if (bufPos >= 0) {
@@ -798,11 +797,6 @@ int cond;
             case mcACC2ADDR:
                 add2InsnsToBuf(KATI+14, KUTC+I14);
                 break;
-            case mcSTK2ADDR:
-                /* The same, for a call whose argument 1 is on the stack:
-                   STI takes the address and pops the argument back. */
-                add2InsnsToBuf(KSTI+14, KUTC+I14);
-                break;
             case mcMULTI:
                 addInsnToBuf(getHelperProc(7));        /* C/MI */
                 break;
@@ -812,10 +806,6 @@ int cond;
                 break;
             case mcADDACC2REG:
                 add2InsnsToBuf(KATI+14, KMADDJ+I14 + curInsn);
-                break;
-            case 14:
-                add2InsnsToBuf(indexreg[curInsn] + KVTM,
-                               KITA + curInsn);
                 break;
             case mcPOP2ADDR:
                 addInsnToBuf(KVTM+I14);

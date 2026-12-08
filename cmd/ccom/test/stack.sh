@@ -1,10 +1,10 @@
 #!/bin/sh
-# How deep the native compiler's stack goes.
+# How deep each native pass's stack goes.
 #
 #   stack.sh file.p2c ...
 #
 # Links it with an entry helper that keeps the highest stack pointer and with
-# an exit() that prints it.  Prints the peak in words, of 4096, and the arena's.
+# an exit() that prints it.  Prints each pass's peak in words, of 4096, and its arena's.
 root=$(cd "$(dirname "$0")/../../.." && pwd)
 tmp=$(mktemp -d) || exit 2
 trap 'rm -rf "$tmp"' EXIT
@@ -39,5 +39,7 @@ EOF
 (cd "$tmp" && b6cc -c -I "$root/include" stk.c) || exit 1
 sh "$w/native.sh" "$root/build" "$tmp" frame.o stk.o || exit 1
 for f; do
-    echo "$(basename "$f"): $("$b/sim/b6sim" "$tmp/ccom" -V "$f" "$tmp/out.s" 2>&1 | tail -2 | tr '\n' ' ')"
+    p1=$("$b/sim/b6sim" "$tmp/ccom1" -V "$f" "$tmp/x.ir" 2>&1 | tail -2 | tr '\n' ' ')
+    p2=$("$b/sim/b6sim" "$tmp/ccom2" -V "$tmp/x.ir" "$tmp/out.s" 2>&1 | tail -2 | tr '\n' ' ')
+    echo "$(basename "$f"): pass 1: $p1 pass 2: $p2"
 done
