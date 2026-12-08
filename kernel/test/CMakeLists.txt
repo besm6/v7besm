@@ -708,6 +708,22 @@ if(BESM6)
         WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
     set_tests_properties(core PROPERTIES LABELS kernel TIMEOUT 600 RUN_SERIAL TRUE)
 
+    # ---------------------------------------------------------------------------------
+    # ccom_kernel_* -- the three above on a kernel built by ccom, the native passes under
+    # b6sim, linked with the assembly objects of the regular build (cmd/ccom/README.md, "A
+    # kernel built by ccom").  ccom_kernel_build makes build/kernel-ccom/unix, a fixture;
+    # each test runs its dialogue in build/kernel-ccom/<name>/, loading ../unix.
+    set(_kt ${CMAKE_SOURCE_DIR}/cmd/ccom/test/kerntest.sh)
+    add_test(NAME ccom_kernel_build COMMAND sh ${_kt} build)
+    set_tests_properties(ccom_kernel_build PROPERTIES LABELS "kernel;ccom" TIMEOUT 600
+                         FIXTURES_SETUP ccomkernel)
+    foreach(_t boot multi core)
+        add_test(NAME ccom_kernel_${_t}
+                 COMMAND sh ${_kt} ${_t} ${B6FSUTIL} ${BESM6} $<TARGET_FILE:ttyhost>)
+        set_tests_properties(ccom_kernel_${_t} PROPERTIES LABELS "kernel;ccom" TIMEOUT 600
+                             RUN_SERIAL TRUE FIXTURES_REQUIRED ccomkernel)
+    endforeach()
+
 endif()
 
 # `make test' truncates mdshort3076.disk to nothing before running mdtest: run 4 attaches

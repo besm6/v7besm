@@ -131,7 +131,10 @@ the name's type under a comma (`test/run/regptr_cast.p2c`); and `ialloc()` read 
 with `fp` pinned in a frame slot, whose reload into M14 the element's computed index replaced, and then
 the index went through M14 as well: such a base is in M14 now, and the index is worked out first into
 a register of its own and added to it (`test/run/regptr_slot_index.p2c`). **And it passes `core`**, once
-`(caddr_t)(int *)0` converted as b6cc converts it (above).
+`(caddr_t)(int *)0` converted as b6cc converts it (above). The three are ctests now, label `kernel` and
+`ccom`: `ccom_kernel_build` builds the kernel (`kernel.sh LINK=1`, 15 s) and `ccom_kernel_boot`,
+`_multi` and `_core` run `kernel/test`'s dialogues on it, each in `build/kernel-ccom/<name>/`
+(`test/kerntest.sh`).
 
 **A register pointer lives in one place for its whole block**: `register T *p = e;` pins `p` in a
 free register of r2..r6, or, when none is left, in a frame slot that is loaded into M14 before each

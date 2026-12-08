@@ -203,7 +203,9 @@ copy.
   linking and running `/home/guest/hello.p2c`; and
   `core`, which mounts the test pack and runs `/mnt/test/coret`. `multi` is also the worked example for typing at the
   guest and for driving the second Consul, which needs the host program
-  `kernel/test/ttyhost.c`. When a README claims `fsck` repairing a pack, the swapper under
+  `kernel/test/ttyhost.c`. The same three run again on a kernel built by `ccom` as
+  `ccom_kernel_boot`, `_multi` and `_core` (`cmd/ccom/test/kerntest.sh`), after the fixture
+  `ccom_kernel_build` makes `build/kernel-ccom/unix` from the native passes. When a README claims `fsck` repairing a pack, the swapper under
   pressure or the self-hosting `cc` run is covered, it describes one of the eighteen booting
   tests that no longer exist.
 - The libc suite runs under `b6sim` only; adding a program = a `b6_libtest()` call +
