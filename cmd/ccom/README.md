@@ -7,10 +7,10 @@ uses this tree's C ABI and links with `libc.a`. Real C is still ahead.
 | File | What it is |
 |---|---|
 | `ccom.cc` | **`b6ccom`**, the host cross-compiler: P2C source in, `b6as` text out |
-| `lex.p2c` `out.p2c` `types.p2c` `expr.p2c` `gen.p2c` `parse.p2c` `stmt.p2c` `cgstmt.p2c` `decl.p2c` `work.p2c` `workmain.p2c` | **`ccom`**, the same compiler in its own language |
+| `lex.p2c` `out.p2c` `types.p2c` `expr.p2c` `gen.p2c` `parse.p2c` `stmt.p2c` `cgstmt.p2c` `decl.p2c` `work.p2c` | the same compiler in its own language |
 | `irw.p2c` `main1.p2c`, `irr.p2c` | the writer and the reader of the IR: with the units, **`ccom1`** and **`ccom2`**, its two passes |
 | `defs.h`, `*.h` | what those units share, and what each offers the others |
-| `unit.sh`, `defs.awk`, `native.sh` | make a unit what the compiler reads; build `ccom`, `ccom1` and `ccom2` with `b6ccom` |
+| `unit.sh`, `native.sh` | make a unit what the compiler reads; build `ccom1` and `ccom2` with `b6ccom` |
 | `lib/` | `libccom.a`, the support library |
 | `test/` | the tests, below |
 
@@ -21,8 +21,9 @@ produced, for all 153 modules of the P2C suite, the Dubna object of the original
 byte, and the text was checked against it word for word; commit 7f60925 is the last with that gate.
 From here on running programs are the test.
 
-**The fixpoint holds.** `ccom`, compiled by `b6ccom`, writes the same text as `b6ccom` byte for byte, of
-its own seven units and of every file under `test/`, messages included: ctest `ccom_self`. The same seven
+**The fixpoint holds.** `ccom1` and `ccom2`, compiled by `b6ccom`, write between them the same text as
+`b6ccom` byte for byte, of their own units and of every file under `test/`, and print the messages
+`b6ccom -1` and `-2` print: ctest `ccom_self`. The units
 compiled to the same text inside Unix under SIMH, where `as` and `ld` then built and ran a program:
 `test/simh.sh`, by hand, a quarter of a minute. A change to one compiler is a change to both.
 
@@ -185,14 +186,10 @@ the machine. Each unit includes `defs.h` and the headers of the other units it u
 though not its own. For the two passes
 `unit.sh` runs the unit through `cpp`, and that is all; `ccom1`, with 12,544 words of arena, needs at
 most 6,399 of them for the whole headers (compiling `gen`), and on the machine `cc x.p2c` would do
-the same. The one-pass `ccom` cannot afford them: its 5,632 words run out on most units. For it
-`unit.sh -1` puts the unit together as the units always were, before there were headers: the
-declarations it reaches and its own text. Of the headers it keeps the lines that name something
-the unit mentions, the headers' preprocessor lines left out, and of `defs.h` what the unit reaches
-(`defs.awk`): a declaration that declares a name the unit, its header lines or a declaration
-already kept mentions, and of a `const` list the constants so named. An enum stays whole, its values
-depending on their order. The cut gives every unit 1,600 to 2,500 words; the text is the same either
-way but for the numbers of the routines' labels, the headers declaring more routines. Each shared variable is defined in the unit that uses it most, which
+the same. A one-pass native `ccom` was built as well, for the fixpoint, out of units cut down to
+the declarations each reaches (`unit.sh -1`, `defs.awk`), its arena being too small for the whole
+headers; it was retired when its own `work` no longer fitted its 4,800 words, and the two passes
+are the fixpoint now. Each shared variable is defined in the unit that uses it most, which
 reaches it off r1; the others pay a `utc`, in some 400 places.
 
 | Unit | Text | Arena while compiling it |
@@ -288,8 +285,7 @@ pass writes: `test/twopass.sh` (ctest `ccom_twopass`) compares them on every cas
 `tools/irdump.py` prints an IR file. On the machine there are only the two passes, as two programs,
 `/usr/bin/ccom1` and `/usr/bin/ccom2`, which `cc` runs through a temporary `.ir` (`B6CCOM1` and
 `B6CCOM2` name others, and `B6CCOM` a one-pass compiler to run instead): one program would not have
-had the room for a writer and a reader. `ccom`, the one-pass native compiler, is still built, for the
-fixpoint (`ccom_self`) and `test/simh.sh`, but not installed.
+had the room for a writer and a reader.
 
 **No tables.** Neither pass keeps a table for the IR. A record is written as it is made and read as
 it comes, a type or an identifier goes out inline each time it is named, and whatever pass 2 alone
@@ -568,9 +564,9 @@ of image.
 
 ## Does the compiler fit?
 
-`ccom`, the one-pass native compiler, is 21,947 words of 28,672, and its arena takes what is left: 5,696 words, of which
-compiling `expr` needs 3,968, and that is the tightest thing about it. The two passes the machine runs
-are 15,071 and 14,270 words, with 12,544 and 13,312 of arena ("Two passes"). The two big files use the buffers
+The two passes the machine runs have 12,032 and 12,992 words of arena. Compiling its own units, pass 1
+needs at most 7,111 of them (`gen`), most of it the headers' declarations, and pass 2 at most 2,644
+(`work`), holding one routine at a time. The two big files use the buffers
 stdio keeps for stdin and stdout (`lib/iobufs.c`), since nothing is left for malloc; a first version let
 it fail, and made a system call per character. A program of one's own starts with 6,733 of them free.
 Before the port I had estimated 28,297 in all, arena included.
@@ -685,7 +681,7 @@ record, and the code compiled before it, which named the external, reaches it by
 `finalize` exports (`test/run/extern_define.p2c`). Any other second declaration is error 2. After
 an earlier error the check can miss an array's other length, the arena behind the first array's
 type having been given back. The compiler's own routines that no other unit calls say `static`; the rest are
-declared in the headers, or by `workmain.p2c` for itself.
+declared in the headers.
 
 Nothing of the library is built in any more: `printf` used to be predeclared, by text the lexer read
 before the source, and that is gone with the machinery for it, so `<stdio.h>` declares it, or a

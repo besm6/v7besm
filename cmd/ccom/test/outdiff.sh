@@ -23,7 +23,7 @@ for f in "$w"/test/run/*.p2c "$w"/test/bad/*.p2c; do
     n=$(basename "$f" .p2c)
     "$root/build/cmd/ccom/b6ccom" "$f" "$out/$n.s" >"$out/$n.err" 2>&1
 done
-for u in lex out types expr gen parse stmt cgstmt decl work workmain; do
+for u in lex out types expr gen parse stmt cgstmt decl work; do
     [ -f "$uw/$u.p2c" ] || continue
     B6CPP=$root/build/cmd/cpp/b6cpp sh "$uw/unit.sh" $u >"$out/unit-$u.p2c"
     "$root/build/cmd/ccom/b6ccom" "$out/unit-$u.p2c" "$out/unit-$u.s" >"$out/unit-$u.err" 2>&1

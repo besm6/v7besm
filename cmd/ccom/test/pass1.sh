@@ -18,7 +18,7 @@ for f in "$root"/cmd/ccom/test/run/*.p2c "$root"/cmd/ccom/test/bad/*.p2c; do
         cp "$f" "$tmp/in/$n.p2c"
     fi
 done
-for u in lex out types expr gen parse stmt cgstmt decl work workmain irw main1; do
+for u in lex out types expr gen parse stmt cgstmt decl work irw main1; do
     sh "$root/cmd/ccom/unit.sh" $u >"$tmp/in/unit-$u.p2c"
 done
 export B6CCOMERR="$root/cmd/ccom/ccom.err"

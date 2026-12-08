@@ -3,11 +3,11 @@
 # and run a program there, then compile the compiler with its two passes and
 # compare the text with what b6ccom writes.  By hand: not a ctest.
 #
-#   simh.sh [unit ...]          units to compile; all eleven by default
+#   simh.sh [unit ...]          units to compile; all ten by default
 #
 # Uses the disks of a finished `make', copied, and a scratch pack for md2.
 root=$(cd "$(dirname "$0")/../../.." && pwd)
-units=${*:-workmain out lex types expr gen parse stmt cgstmt decl work}
+units=${*:-out lex types expr gen parse stmt cgstmt decl work}
 k=$root/build/kernel b=$root/build/cmd
 tmp=$(mktemp -d) || exit 2
 trap 'rm -rf "$tmp"' EXIT
