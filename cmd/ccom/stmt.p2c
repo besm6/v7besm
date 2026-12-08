@@ -266,6 +266,9 @@ eptr init, cond, step;
 //
 // The records come back on the chain headed by *decls, to be unlinked from
 // the symbol table when the block closes; f is the block's.
+/* The register pointers the blocks now open have pinned: pass 2 may have
+   given each a frame word, which a block's variables must not meet. */
+static int blockPins;
 static void registerDecls(irptr *decls, cgframe *f) {
 declarator regDecl;
 irptr regIdRec;
@@ -308,6 +311,7 @@ int regOk;
             ir->typ  =  regDecl.typ;
             /* what this name stands for is cgPin's to record */
             cgPin(f, regIdRec, mkExpr(DEREF, regBase, curExpr, NULL));
+            ++blockPins;
             /* chain of this block's own names, for the unlinking below */
             ir->list  =  *decls;
         }
@@ -321,11 +325,29 @@ int regOk;
 // '{' register-declarations? statement* '}'.  Whatever the declarations
 // pinned is released here, at the closing brace.
 static void blockStatement(cgframe *f) {
-irptr blockDecls, nextDecl, unlinked;
+irptr blockDecls, nextDecl, unlinked, r, outer;
+int savedSize, savedPins, bound;
     cgBlock(f);
     inSymbol();
     blockDecls  =  NULL;
+    savedSize  =  curRout.localSize;
+    savedPins  =  blockPins;
     registerDecls(&blockDecls, f);
+    bound  =  0;
+    if (has([TYPESY, LSBSY, STRUCTSY, UNIONSY, ENUMSY, EXTERNSY, STATICSY], SY)) {
+        /* The block's own variables, in frame words above any a pin of the
+           routine or of an open block may have taken, which pass 2 is told
+           of; their names go at the closing brace. */
+        curRout.localSize += blockPins;
+        for (r = curRout.regFormals; r; r = r->list)
+            ++curRout.localSize;
+        bound  =  setup();
+        inBlock  =  true;
+        declRun();
+        inBlock  =  false;
+        cgLocals(curRout.localSize);
+        doInits();
+    }
     while ((SY != ENDSY) && (CH != '\0')) {
         statement();
     }
@@ -335,6 +357,15 @@ irptr blockDecls, nextDecl, unlinked;
         unlinked  =  hash(NULL, blockDecls);
         blockDecls  =  nextDecl;
     }
+    if (bound) {
+        outer  =  curRout.scopeBound;
+        curRout.scopeBound  =  (irptr)bound;
+        exitScope(1);
+        exitScope(0);
+        curRout.scopeBound  =  outer;
+    }
+    curRout.localSize  =  savedSize;
+    blockPins  =  savedPins;
     inSymbol();
 } /* blockStatement */
 //

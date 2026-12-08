@@ -515,6 +515,16 @@ eptr x;
 } /* cgPin */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* A block's variables: the frame's first n words are taken.  The statement's
+   end gives them back, as it does its calls' results. */
+extern void cgLocals(int n) {
+    if (curRout.localSize < n)
+        curRout.localSize  =  n;
+    if (curRout.sizeCount < n)
+        curRout.sizeCount  =  n;
+} /* cgLocals */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 extern void cgEndBlock(register cgframe *f, int pinned) {
     if (pinned) {
         pinList  =  (eptr)f->a;

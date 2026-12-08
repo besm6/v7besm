@@ -1,0 +1,54 @@
+// Declarations at the head of any block, scoped to it: their frame words lie
+// above the routine's and any a pin may take, and go back at the brace.
+int printf(char *, ...);
+struct pt { int x, y; };
+struct pt mk(int x, int y) { struct pt p; p.x = x; p.y = y; return p; }
+struct node { int v; struct node *next; } n3, n2, n1;
+int fact(int n) {
+    if (n > 1) {
+        int sub = fact(n - 1);
+        return n * sub;
+    }
+    return 1;
+}
+int walk(struct node *head) {
+    register struct node *p = head;
+    int total;
+    total = 0;
+    while (p) {
+        int v;
+        struct pt q;
+        v = p->v;
+        q = mk(v, v * 2);
+        total += q.x + q.y;
+        p = p->next;
+    }
+    return total;
+}
+int main(int argc, char **argv) {
+    int i, sum;
+    sum = 0;
+    for (i = 0; i < 3; i++) {
+        int sq = i * i;
+        static int calls;
+        ++calls;
+        {
+            int inner;
+            inner = sq + calls;
+            sum += inner;
+        }
+    }
+    {
+        int a, b;
+        a = 5; b = 6;
+        sum += a * b;
+    }
+    {
+        int c;
+        c = 100;
+        sum += c;
+    }
+    n1.v = 1; n1.next = &n2; n2.v = 2; n2.next = &n3; n3.v = 3; n3.next = 0;
+    printf("%d %d %d\n", sum, fact(5), walk(&n1));
+    return 0;
+}

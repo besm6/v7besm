@@ -34,6 +34,7 @@ extern void cgEndStmt(cgframe *f);
 extern void cgBlock(cgframe *f);
 extern void cgPin(cgframe *f, irptr name, eptr target);
 extern void cgEndBlock(cgframe *f, int pinned);
+extern void cgLocals(int n);
 extern void cgReturn(eptr store, eptr value);
 extern void cgBesmWord(int insn);
 extern void cgBesmOp(int opcode, eptr e, int isLval);

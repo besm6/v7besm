@@ -17,7 +17,8 @@ const int IR_LINE = 1, IR_TYPE = 2, IR_ID = 3, IR_END = 4,
     IR_ENDFOR = 28, IR_JUMPOUT = 29, IR_LABEL = 30, IR_GOTO = 31,
     IR_SWITCH = 32, IR_DEFAULT = 33, IR_CASE = 34, IR_ENDSWITCH = 35,
     IR_BLOCK = 36, IR_PIN = 37, IR_ENDBLOCK = 38, IR_RETURN = 39,
-    IR_BESMWORD = 40, IR_BESMOP = 41, IR_ENDBESM = 42, IR_NAMES = 43;
+    IR_BESMWORD = 40, IR_BESMOP = 41, IR_ENDBESM = 42, IR_NAMES = 43,
+    IR_LOCALS = 44;
 /* What the parser knew and the code generator reads: the records carry it,
    or this pass makes it as the parser's set-up does. */
 tptr boolType, intType, uintType, charType, realType, voidType, voidPtr,
@@ -523,6 +524,7 @@ irframe *c;
             cgPin(irTopFrame(), var, irTreeIn());
             break;
         case IR_ENDBLOCK: cgEndBlock(irTopFrame(), irR()); break;
+        case IR_LOCALS: cgLocals(irR()); break;
         case IR_RETURN:
             e1  =  irTreeIn();
             cgReturn(e1, irTreeIn());

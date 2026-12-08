@@ -48,4 +48,8 @@ extern irptr enterType(int name, int bkt, tptr typ);
 extern int knownInType(irptr *rec, int name);
 extern int curProcNesting;
 extern int fileExports(irptr **ids);
+extern void declRun();
+extern void doInits();
+extern void exitScope(int a);
+extern int inBlock;
 #endif

@@ -18,7 +18,8 @@ const int IR_LINE = 1, IR_TYPE = 2, IR_ID = 3, IR_END = 4,
     IR_ENDFOR = 28, IR_JUMPOUT = 29, IR_LABEL = 30, IR_GOTO = 31,
     IR_SWITCH = 32, IR_DEFAULT = 33, IR_CASE = 34, IR_ENDSWITCH = 35,
     IR_BLOCK = 36, IR_PIN = 37, IR_ENDBLOCK = 38, IR_RETURN = 39,
-    IR_BESMWORD = 40, IR_BESMOP = 41, IR_ENDBESM = 42, IR_NAMES = 43;
+    IR_BESMWORD = 40, IR_BESMOP = 41, IR_ENDBESM = 42, IR_NAMES = 43,
+    IR_LOCALS = 44;
 int *irOut;
 /* A record is its header word, the kind in the bits from 42 up, and then its
    fields, written as they come: nothing is kept but the source line last
@@ -278,6 +279,7 @@ extern void cgEndBlock(cgframe *f, int pinned) {
     irPins  =  f->a;
     irRecWord(IR_ENDBLOCK, pinned);
 } /* cgEndBlock */
+extern void cgLocals(int n) { irRecWord(IR_LOCALS, n); }
 extern void cgBesmWord(int insn) { irRecWord(IR_BESMWORD, insn); }
 extern void cgEndBesm() { irOpen(IR_ENDBESM); }
 extern void cgExpr(eptr e) { irRecTree(IR_EXPR, e); }

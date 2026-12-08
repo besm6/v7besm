@@ -239,7 +239,7 @@ static void parseDecls(int declKind) {
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 /* An automatic variable's initializer is an assignment, made after the
-   entry and in the order written (emitInits).  One of more than a word --
+   entry and in the order written (doInits).  One of more than a word --
    an array, a structure -- is not done. */
 static void localInit(irptr var) {
 tptr t  =  var->typ;
@@ -264,7 +264,7 @@ eptr e;
 } /* localInit */
 //
 /* The initialized locals' assignments, one statement each. */
-static void emitInits() {
+extern void doInits() {
 eptr l, next, ordered  =  NULL;
 cgframe f;
     for (l = curRout.inits; l; l = next) {
@@ -278,7 +278,7 @@ cgframe f;
         cgEndStmt(&f);
     }
     curRout.inits  =  NULL;
-} /* emitInits */
+} /* doInits */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 static void defineRoutine(int bodyBlock) {
@@ -303,7 +303,7 @@ sigptr mainSig;
     }
     lookup2  =  lookUse;
     cgRoutine();
-    emitInits();
+    doInits();
     if (! bodyBlock && SY != BEGINSY && CH != '\0')
         requiredSymErr(BEGINSY);
     if (bodyBlock) {
@@ -794,7 +794,7 @@ int ii;
 } /* makeFormals */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-static void exitScope(int a) {
+extern void exitScope(int a) {
     for (ii = 0; ii < 128; ++ii) {
         workidr  = a ? symHash[ii] : fieldHash[ii];
         while (workidr && workidr >= curRout.scopeBound)
@@ -810,183 +810,14 @@ static void exitScope(int a) {
 //
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-extern void programme(int *argRetSizePtr, irptr argProcName, int argBodyBlock) { /* programme */
+/* Set while a block's head is declared: a register pointer there is not one
+   the routine's entry pins. */
+int inBlock;
+/* A run of declarations of variables and routines: at file scope, at the
+   head of a routine's body, or at the head of a block. */
+extern void declRun() {
 /* The caller's state, which a nested routine's programme sets up afresh. */
 routState saved;
-    curRout.retSizePtr  =  argRetSizePtr;
-    curRout.procName  =  argProcName;
-    curRout.bodyBlock  =  argBodyBlock;
-    curRout.localSize  =  *curRout.retSizePtr;
-    curRout.retRec  =  sretRec;
-    curRout.regFormals  =  regFormals;
-    curRout.inits  =  NULL;
-    freshState();
-    if (curProcNesting == 1 && curRout.localSize == 0) {
-        mainProgram();          // reads the first token itself
-        return;
-    }
-    curRout.preDefHead  =  uProcPtr;
-    curRout.typelist  =  NULL;
-    curRout.labFence  =  numLabTop;
-    do {
-    if (SY == CONSTSY) {
-        /* C-style: one explicit type and a comma-separated declarator list.
-           Read the type under lookUse so a typedef is raised to TYPESY, then
-           switch to lookDef before parseTypeRef reads the first name. */
-        lookup2  =  lookupMode  =  lookUse;
-        inSymbol();
-        markTypeSym();
-        if (! has([TYPESY, LSBSY, STRUCTSY, ENUMSY], SY)) {
-            error(errNotAType);
-            skip(skipToSet | [SEMICOLON]);
-            if (SY == SEMICOLON)
-                inSymbol();
-        } else {
-            lookup2  =  lookupMode  =  lookDef;
-            specType = parseTypeRef(skipToSet | [IDENT, LPAREN, COMMA,
-                                                 SEMICOLON]);
-            moreDecls  =  true;
-            while (moreDecls) {
-                noExtentOk  =  true;
-                parseOneDeclarator(&curDeclarator, specType,
-                                   isForwardRef);
-                noExtentOk  =  false;
-                lookup2  =  lookupMode  =  lookUse;
-                if (curDeclarator.ptrOnly && SY == LPAREN) {
-                    error(errBadSymbol);       /* no const routines */
-                    skip(skipToSet | [SEMICOLON]);
-                    moreDecls  =  false;
-                    continue;
-                }
-                if (curDeclarator.wasDefined)
-                    error(errIdentAlreadyDefined);
-                workidr = malloc(offsetof(identrec, szIdent));
-                { register identrec *ir = workidr;
-                    ir->pck.next  =  symHash[curDeclarator.bucket];
-                    ir->id  =  curDeclarator.name;
-                    ir->list  =  NULL;
-                    ir->pck.p.offset  =  curFrameRegTemplate;
-                    ir->pck.p.cl  =  ENUMID;
-                    ir->typ  =  curDeclarator.typ;
-                    ir->value  =  1;
-                }
-                symHash[curDeclarator.bucket]  =  workidr;
-                if (SY != BECOMES || charClass != ASSIGNOP) {
-                    error(errBadSymbol);
-                    if (! has([COMMA, SEMICOLON], SY))
-                        skip(skipToSet | [COMMA, SEMICOLON]);
-                } else {
-                    inSymbol();
-                    parseConstDeclValue(curDeclarator.typ, &workidr->typ,
-                                        &workidr->high);
-                }
-                if (workidr->typ == voidType) {
-                    error(errNoConstant);
-                    workidr->typ  =  intType;
-                    workidr->value  =  1;
-                }
-                moreDecls  =  SY == COMMA;
-                if (moreDecls) {
-                    lookup2  =  lookupMode  =  lookDef;
-                    inSymbol();
-                }
-            }
-            checkSymAndRead(SEMICOLON);
-        }
-        lookup2  =  lookupMode  =  lookUse;
-        markTypeSym();
-    }
-    cgDecls();
-    if (SY == TYPEDEFSY) {
-        // C-style: exactly one type-spec + declarator-list per 'typedef'
-        // keyword (no Pascal-style continuation without restating it).
-        // 'typelist' is NOT reset here (only once, at programme's own
-        // start): a forward-referenced pointer typedef (e.g. 'typedef
-        // expr *eptr;', parsed before 'expr' itself is defined) can be
-        // patched by a LATER, separate 'typedef' statement, so pending
-        // placeholders must persist across consecutive typedef
-        // statements within this same procedure scope.
-        inTypeDef  =  true;
-        lookup2  =  lookupMode  =  lookDef;
-        inSymbol();
-        specType = parseTypeRef(skipToSet | [IDENT, SEMICOLON]);
-        do {
-            parseOneDeclarator(&curDeclarator, specType, isForwardRef);
-            if (curDeclarator.name) {
-                if (curDeclarator.wasDefined)
-                    error(errIdentAlreadyDefined);
-                if (knownInType(&curIdRec, curDeclarator.name)) {
-                    standIn  =  curIdRec->typ;
-                    if (standIn.rep->base == boolType) {
-                        if (curDeclarator.typ.p.pk != kindPtr) {
-                            errName  =  curDeclarator.name;
-                            parseDecls(1);
-                            error(78); /* errPredefinedAsPointer */
-                        }
-                        standIn.rep->base  =  curDeclarator.typ.rep->base;
-                    } else {
-                        standIn.rep->base  =  curDeclarator.typ;
-                        curIdRec->typ  =  curDeclarator.typ;
-                    }
-                    curRout.typelist = hash(curRout.typelist, curIdRec);
-                    /* definePtrType parks lineCnt in offset so error 79 can
-                       name the line of an unresolved forward reference.  The
-                       record is a real symbol now, and lookDef stops its walk
-                       at the first entry whose offset is not the frame
-                       template, so anything hashing behind a leftover line
-                       number would be invisible to it. */
-                    curIdRec->pck.p.offset  =  curFrameRegTemplate;
-                    curIdRec->pck.p.next  =  symHash[curDeclarator.bucket];
-                    symHash[curDeclarator.bucket]  =  curIdRec;
-                } else
-                    enterType(curDeclarator.name, curDeclarator.bucket,
-                              curDeclarator.typ);
-            }
-            moreDecls  =  SY == COMMA;
-            if (moreDecls)
-                inSymbol();
-        } while (moreDecls);
-        checkSymAndRead(SEMICOLON);
-        lookup2  =  lookUse;
-        inTypeDef  =  false;
-        markTypeSym();
-    }
-    inTypeDef  =  false;
-    curExpr  =  NULL;
-    // Only once we're truly done with typedefs (SY != TYPEDEFSY): a
-    // pending forward-ref placeholder from one single-shot 'typedef'
-    // statement is routinely patched by the NEXT one (e.g. 'typedef expr
-    // *eptr;' followed later by 'typedef struct {...} expr;'), so this
-    // must not fire between every consecutive typedef statement -- only
-    // when the declaration stream actually moves on to variable or
-    // routine declarations.
-    if (SY != TYPEDEFSY && curRout.typelist) {
-        while (curRout.typelist) {
-            errName  =  curRout.typelist->id;
-            curIdRec  =  curRout.typelist;
-            parseDecls(1);
-            error(79); /* errNotFullyDefined */
-            curRout.typelist  =  curRout.typelist->pck.p.next;
-        }
-    }
-    cgFlush();
-    markTypeSym();
-    // A leading type-spec starts either a plain variable declarator-list
-    // ('TYPE decl, decl;') or a routine ('TYPE name(params) {...}' /
-    // 'TYPE name(params);' / 'TYPE name(params) extern;'), exactly as C
-    // distinguishes 'int x;' from 'int f(...);'.
-    // Disambiguated right after reading the first declarator: a name with
-    // zero or more '*' on it, immediately followed by '(' or ':', is a
-    // routine, and its result type is the declarator's ('cell *pick(int)'
-    // returns a pointer). A definition completing an earlier declaration is
-    // one too: it restates the whole header, parameter list included
-    // ('int add(int a, int b);' ... 'int add(int a, int b) { ... }').
-    // Everything else -- a '[]' or a parenthesized group on the declarator,
-    // a ',', or a bare ';' -- is a variable.
-    //
-    // Not just TYPESY -- a type-spec can also open with '__lsb', 'struct',
-    // 'union' or 'enum' (mirrors parseRecordDecl's own field-group loop
-    // condition), so those must be recognized as a declaration start too.
     while (has([TYPESY, LSBSY, STRUCTSY, UNIONSY, ENUMSY, EXTERNSY,
                 STATICSY], SY) || isRegisterWord()) {
         /* register: a word pointer without an initializer is pinned at the
@@ -1133,7 +964,7 @@ L13002: typedRetType  =  curDeclarator.typ;
                     symHash[curDeclarator.bucket]  =  curIdRec;
                 }
                 if (regDecl && curProcNesting != 1 && ! staticDecl &&
-                    ! externDecl && isWordPtr(curDeclarator.typ)) {
+                    ! externDecl && ! inBlock && isWordPtr(curDeclarator.typ)) {
                     curIdRec->pck.p.cl  =  REGID;
                     curIdRec->value  =  0;
                     curIdRec->list  =  curRout.regFormals;
@@ -1377,6 +1208,185 @@ L23302:     ;
         markTypeSym();
         }
     }
+} /* declRun */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+extern void programme(int *argRetSizePtr, irptr argProcName, int argBodyBlock) { /* programme */
+    curRout.retSizePtr  =  argRetSizePtr;
+    curRout.procName  =  argProcName;
+    curRout.bodyBlock  =  argBodyBlock;
+    curRout.localSize  =  *curRout.retSizePtr;
+    curRout.retRec  =  sretRec;
+    curRout.regFormals  =  regFormals;
+    curRout.inits  =  NULL;
+    freshState();
+    if (curProcNesting == 1 && curRout.localSize == 0) {
+        mainProgram();          // reads the first token itself
+        return;
+    }
+    curRout.preDefHead  =  uProcPtr;
+    curRout.typelist  =  NULL;
+    curRout.labFence  =  numLabTop;
+    do {
+    if (SY == CONSTSY) {
+        /* C-style: one explicit type and a comma-separated declarator list.
+           Read the type under lookUse so a typedef is raised to TYPESY, then
+           switch to lookDef before parseTypeRef reads the first name. */
+        lookup2  =  lookupMode  =  lookUse;
+        inSymbol();
+        markTypeSym();
+        if (! has([TYPESY, LSBSY, STRUCTSY, ENUMSY], SY)) {
+            error(errNotAType);
+            skip(skipToSet | [SEMICOLON]);
+            if (SY == SEMICOLON)
+                inSymbol();
+        } else {
+            lookup2  =  lookupMode  =  lookDef;
+            specType = parseTypeRef(skipToSet | [IDENT, LPAREN, COMMA,
+                                                 SEMICOLON]);
+            moreDecls  =  true;
+            while (moreDecls) {
+                noExtentOk  =  true;
+                parseOneDeclarator(&curDeclarator, specType,
+                                   isForwardRef);
+                noExtentOk  =  false;
+                lookup2  =  lookupMode  =  lookUse;
+                if (curDeclarator.ptrOnly && SY == LPAREN) {
+                    error(errBadSymbol);       /* no const routines */
+                    skip(skipToSet | [SEMICOLON]);
+                    moreDecls  =  false;
+                    continue;
+                }
+                if (curDeclarator.wasDefined)
+                    error(errIdentAlreadyDefined);
+                workidr = malloc(offsetof(identrec, szIdent));
+                { register identrec *ir = workidr;
+                    ir->pck.next  =  symHash[curDeclarator.bucket];
+                    ir->id  =  curDeclarator.name;
+                    ir->list  =  NULL;
+                    ir->pck.p.offset  =  curFrameRegTemplate;
+                    ir->pck.p.cl  =  ENUMID;
+                    ir->typ  =  curDeclarator.typ;
+                    ir->value  =  1;
+                }
+                symHash[curDeclarator.bucket]  =  workidr;
+                if (SY != BECOMES || charClass != ASSIGNOP) {
+                    error(errBadSymbol);
+                    if (! has([COMMA, SEMICOLON], SY))
+                        skip(skipToSet | [COMMA, SEMICOLON]);
+                } else {
+                    inSymbol();
+                    parseConstDeclValue(curDeclarator.typ, &workidr->typ,
+                                        &workidr->high);
+                }
+                if (workidr->typ == voidType) {
+                    error(errNoConstant);
+                    workidr->typ  =  intType;
+                    workidr->value  =  1;
+                }
+                moreDecls  =  SY == COMMA;
+                if (moreDecls) {
+                    lookup2  =  lookupMode  =  lookDef;
+                    inSymbol();
+                }
+            }
+            checkSymAndRead(SEMICOLON);
+        }
+        lookup2  =  lookupMode  =  lookUse;
+        markTypeSym();
+    }
+    cgDecls();
+    if (SY == TYPEDEFSY) {
+        // C-style: exactly one type-spec + declarator-list per 'typedef'
+        // keyword (no Pascal-style continuation without restating it).
+        // 'typelist' is NOT reset here (only once, at programme's own
+        // start): a forward-referenced pointer typedef (e.g. 'typedef
+        // expr *eptr;', parsed before 'expr' itself is defined) can be
+        // patched by a LATER, separate 'typedef' statement, so pending
+        // placeholders must persist across consecutive typedef
+        // statements within this same procedure scope.
+        inTypeDef  =  true;
+        lookup2  =  lookupMode  =  lookDef;
+        inSymbol();
+        specType = parseTypeRef(skipToSet | [IDENT, SEMICOLON]);
+        do {
+            parseOneDeclarator(&curDeclarator, specType, isForwardRef);
+            if (curDeclarator.name) {
+                if (curDeclarator.wasDefined)
+                    error(errIdentAlreadyDefined);
+                if (knownInType(&curIdRec, curDeclarator.name)) {
+                    standIn  =  curIdRec->typ;
+                    if (standIn.rep->base == boolType) {
+                        if (curDeclarator.typ.p.pk != kindPtr) {
+                            errName  =  curDeclarator.name;
+                            parseDecls(1);
+                            error(78); /* errPredefinedAsPointer */
+                        }
+                        standIn.rep->base  =  curDeclarator.typ.rep->base;
+                    } else {
+                        standIn.rep->base  =  curDeclarator.typ;
+                        curIdRec->typ  =  curDeclarator.typ;
+                    }
+                    curRout.typelist = hash(curRout.typelist, curIdRec);
+                    /* definePtrType parks lineCnt in offset so error 79 can
+                       name the line of an unresolved forward reference.  The
+                       record is a real symbol now, and lookDef stops its walk
+                       at the first entry whose offset is not the frame
+                       template, so anything hashing behind a leftover line
+                       number would be invisible to it. */
+                    curIdRec->pck.p.offset  =  curFrameRegTemplate;
+                    curIdRec->pck.p.next  =  symHash[curDeclarator.bucket];
+                    symHash[curDeclarator.bucket]  =  curIdRec;
+                } else
+                    enterType(curDeclarator.name, curDeclarator.bucket,
+                              curDeclarator.typ);
+            }
+            moreDecls  =  SY == COMMA;
+            if (moreDecls)
+                inSymbol();
+        } while (moreDecls);
+        checkSymAndRead(SEMICOLON);
+        lookup2  =  lookUse;
+        inTypeDef  =  false;
+        markTypeSym();
+    }
+    inTypeDef  =  false;
+    curExpr  =  NULL;
+    // Only once we're truly done with typedefs (SY != TYPEDEFSY): a
+    // pending forward-ref placeholder from one single-shot 'typedef'
+    // statement is routinely patched by the NEXT one (e.g. 'typedef expr
+    // *eptr;' followed later by 'typedef struct {...} expr;'), so this
+    // must not fire between every consecutive typedef statement -- only
+    // when the declaration stream actually moves on to variable or
+    // routine declarations.
+    if (SY != TYPEDEFSY && curRout.typelist) {
+        while (curRout.typelist) {
+            errName  =  curRout.typelist->id;
+            curIdRec  =  curRout.typelist;
+            parseDecls(1);
+            error(79); /* errNotFullyDefined */
+            curRout.typelist  =  curRout.typelist->pck.p.next;
+        }
+    }
+    cgFlush();
+    markTypeSym();
+    // A leading type-spec starts either a plain variable declarator-list
+    // ('TYPE decl, decl;') or a routine ('TYPE name(params) {...}' /
+    // 'TYPE name(params);' / 'TYPE name(params) extern;'), exactly as C
+    // distinguishes 'int x;' from 'int f(...);'.
+    // Disambiguated right after reading the first declarator: a name with
+    // zero or more '*' on it, immediately followed by '(' or ':', is a
+    // routine, and its result type is the declarator's ('cell *pick(int)'
+    // returns a pointer). A definition completing an earlier declaration is
+    // one too: it restates the whole header, parameter list included
+    // ('int add(int a, int b);' ... 'int add(int a, int b) { ... }').
+    // Everything else -- a '[]' or a parenthesized group on the declarator,
+    // a ',', or a bare ';' -- is a variable.
+    //
+    // Not just TYPESY -- a type-spec can also open with '__lsb', 'struct',
+    // 'union' or 'enum' (mirrors parseRecordDecl's own field-group loop
+    // condition), so those must be recognized as a declaration start too.
+    declRun();
     markTypeSym();
     if (CH == '\0' && curRout.bodyBlock) {
         requiredSymErr(ENDSY);

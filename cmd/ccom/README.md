@@ -62,11 +62,22 @@ back when it ends. `s = f()` copies from the temporary rather than passing `&s`.
 return an array (error 9).
 
 **Initialized locals.** An automatic variable's initializer is an assignment made after the entry,
-in the order the declarations are written (`localInit`, `emitInits`), so it may use a formal, a call
+in the order the declarations are written (`localInit`, `doInits`), so it may use a formal, a call
 or an earlier local (`test/run/local_init.p2c`); one of more than a word is still error 48. It costs
 the IR no `LINE` record of its own, so the run of plain assignments that opens a routine of the
 compiler's own was moved into the declarations by `tools/initlocals.py`: 42 of them, 504 bytes of IR
 over all units, the text unchanged.
+
+**Declarations at the head of any block** are the routine's own (`declRun`, the loop `programme` runs,
+lifted out so that `blockStatement` can call it), scoped to the block. Their frame words lie above the
+routine's and above one word for each register pointer pinned by the routine or by a block still open,
+since pass 2 may have given such a pin a frame word when no register was free; pass 1 sends the new
+top in a `LOCALS` record, which raises pass 2's `localSize` and the frame's high-water mark until the
+statement ends. At the closing brace the words go back and the names are dropped by arena address, as a
+routine's scope is (`exitScope` under the block's own bound), with no rollback: what the block made
+outlives it. A block's initializers are its statements first (`doInits`); a `register` pointer
+declared after another declaration is an ordinary variable. A block's name may not yet shadow one of
+its routine, which is error 2 (`test/run/block_decls.p2c`, `test/bad/block_decl_scope.p2c`).
 
 **A register pointer lives in one place for its whole block**: `register T *p = e;` pins `p` in a
 free register of r2..r6, or, when none is left, in a frame slot that is loaded into M14 before each

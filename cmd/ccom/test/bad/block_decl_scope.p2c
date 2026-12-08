@@ -1,0 +1,8 @@
+// A block's names end at its closing brace.
+void main(int argc, char **argv) {
+    {
+        int inner;
+        inner = 1;
+    }
+    inner = 2;
+}

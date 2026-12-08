@@ -14,22 +14,23 @@ import sys
 KINDS = """LINE TYPE ID END SETUP MODULE DECLS FLUSH STRING CALLSEEN EXTERN
 ROUTINE ENDROUTINE INIT STMT ENDSTMT EXPR COND ELSE ENDIF WHILE ENDWHILE DO
 DOBODY DOCOND FOR FORCOND ENDFOR JUMPOUT LABEL GOTO SWITCH DEFAULT CASE
-ENDSWITCH BLOCK PIN ENDBLOCK RETURN BESMWORD BESMOP ENDBESM NAMES""".split()
+ENDSWITCH BLOCK PIN ENDBLOCK RETURN BESMWORD BESMOP ENDBESM NAMES LOCALS""".split()
 CLASSES = "TYPEID ENUMID ROUTINEID VARID FIELDID REGID STATICID".split()
 KINDNAMES = "void real scalar ptr array struct routine".split()
 BUILTINS = [None, "bool", "int", "unsigned", "char", "void*", "flatmem"]
 SIXBIT = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_$"
 # What each record carries: i an integer, w a raw word, t a type, d an
-# identifier, e a tree; a repeat is n followed by the group in brackets.
+# identifier, e a tree, a an initializer's item; a repeat is n followed by the
+# group in brackets.
 FIELDS = {
     "LINE": "i", "END": "i n[d]", "SETUP": "i", "STRING": "n[w] i",
     "NAMES": "i n[w]", "CALLSEEN": "d", "EXTERN": "d",
-    "ROUTINE": "d i i i n[d d]", "ENDROUTINE": "i d", "INIT": "d i i n[w i i]",
+    "ROUTINE": "d i i i n[d d]", "ENDROUTINE": "i d", "INIT": "d i i n[a]",
     "EXPR": "e", "COND": "e", "ENDIF": "i", "DOCOND": "e", "FOR": "e",
     "FORCOND": "e", "ENDFOR": "e", "JUMPOUT": "w", "LABEL": "i i",
     "GOTO": "i i", "SWITCH": "e", "CASE": "w", "ENDSWITCH": "t i",
     "PIN": "d e", "ENDBLOCK": "i", "RETURN": "e e", "BESMWORD": "i",
-    "BESMOP": "i e i",
+    "BESMOP": "i e i", "LOCALS": "i",
 }
 # ccom.cc's enum Operator, in its order: a node prints by its name.
 OPS = """SHLEFT SHRIGHT SETAND SETXOR SETOR MUL IMULOP RDIVOP IDIVOP IMODOP
@@ -119,6 +120,15 @@ class Reader:
             s += " fl=%o .Lr%d %s" % (self.raw(), self.int(), self.sig())
         return s
 
+    def item(self):
+        # value, count, where; a count of -1 is an address: a symbol or a
+        # string's label follows.
+        value, count, where = self.raw(), self.int(), self.int()
+        if count != -1:
+            return "%o*%d@%d" % (value, count, where)
+        sym = self.ident() if self.int() == 1 else ".Ls%d" % self.int()
+        return "%s+%o@%d" % (sym, value, where)
+
     def args(self):
         return "[" + " ".join(self.tree() for _ in range(self.int())) + "]"
 
@@ -163,7 +173,7 @@ class Reader:
                 out.append({"i": lambda: str(self.int()),
                             "w": lambda: "%o" % self.raw(),
                             "t": self.type, "d": self.ident,
-                            "e": self.tree}[f]())
+                            "e": self.tree, "a": self.item}[f]())
             i += 1
         return " ".join(out)
 

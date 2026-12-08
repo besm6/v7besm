@@ -1,0 +1,4 @@
+Error 11: Unknown identifier 
+    7      inner = 2;
+^^^^^           0
+ IN 8 LINES 1 ERRORS
