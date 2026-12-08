@@ -1,0 +1,4 @@
+Error 88:  Required token not found:  IDENTIFIER 
+    5      goto 5;
+^^^^^           0
+ IN 6 LINES 1 ERRORS

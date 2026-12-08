@@ -1,0 +1,8 @@
+Error 27: Variable needed before expression 
+Error 67: Missing ']' after an index 
+    5      a[1 = 2;
+^^^^^            01
+Error 99:  Required token not found:  SEMICOLON 
+    6  }
+^^^^^  0
+ IN 6 LINES 3 ERRORS

@@ -1,4 +1,4 @@
-Error 20: Missing identifier 
+Error 20: No such field in the structure 
 Error 33: Illegal types for assignment 
     8      value.absent = 1;
 ^^^^^                 0    1

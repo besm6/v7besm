@@ -593,7 +593,7 @@ works that out along the chain of members and rows, a member keeping its first b
 an unpacked member does not otherwise use, and `charArrFat()` builds the pointer, so indexing,
 storing, `&` of an element and decaying to `char *` are the char pointer's own. Such an array has no
 address of its own type (`char (*)[7]`), and is error 27 where one is asked for. Codegen that meets
-one anyway says internal error 206 rather than stepping by words. The address of a packed `char`
+one anyway says internal error 208 rather than stepping by words. The address of a packed `char`
 member is a pointer to its byte.
 
 An initializer is a stream of words, one an item, which cannot say where in a shared word a `char`

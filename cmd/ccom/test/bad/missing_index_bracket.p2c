@@ -1,0 +1,6 @@
+// An index not closed by ']' is error 67.
+int a[4];
+
+void main(int argc, char **argv) {
+    a[1 = 2;
+}

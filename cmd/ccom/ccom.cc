@@ -1628,10 +1628,8 @@ void printErrMsg(int64_t errNo)
     if (errNo >= 200)
         printf("Internal error %ld", errNo);
     else {
-        if (errNo > 88)
+        if (errNo >= 88)
             printErrMsg(86);
-        else if (errNo == 20)
-            errNo = (SY == IDENT)*2 + 1;
         else if (errNo == 17) {
             printTextWord(curToken.ii);
             putchar(' ');
@@ -2838,7 +2836,7 @@ L2:                 hashTravPtr = symHash[bucket];
                     curToken.ii = 0;
                     for (tokenIdx = 1; tokenIdx <= tokenLen; ++tokenIdx) {
                         if (7 < numstr[tokenIdx])
-                            error(20); /* errDigitGreaterThan7 */
+                            error(30); /* errDigitGreaterThan7 */
                         curToken.ii = shl48(curToken.ii, 3);
                         curToken.ii = (numstr[tokenIdx] & 7) | curToken.ii;
                     }
@@ -4720,7 +4718,7 @@ static void genGetElt(ExprPtr exprToGen)
        pointer; one that gets here was missed. */
     if (exprToGen->vt.typ.p.pk == kindArray and isCharBased(exprToGen->vt.typ) and
         not charAligned(exprToGen))
-        error(206);
+        error(208);
     arrExpr = exprToGen;
     while (arrExpr->op == GETELT) {
         idxExpr = stripIdx(arrExpr->expr2, idxOffsets[dimCnt]);
@@ -7552,7 +7550,7 @@ L55:        lookupMode = lookField;
             fieldOwner = opTyp;
             inSymbol();
             if (hashTravPtr == NULL) {
-                error(20); /* errDigitGreaterThan7 ??? */
+                error(20); /* errNoSuchField */
             } else {
                 curExpr = mkExpr(GETFIELD, hashTravPtr->typ,
                                  curExpr, (ExprPtr)hashTravPtr);

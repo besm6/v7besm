@@ -748,7 +748,7 @@ int idxOffsets[10];
        pointer; one that gets here was missed. */
     if ((exprToGen->typ.p.pk == kindArray) && isCharBased(exprToGen->typ) &&
         ! charAligned(exprToGen))
-        error(206);
+        error(208);
     arrExpr  =  exprToGen;
     while (arrExpr->op == GETELT) {
         idxExpr = stripIdx(arrExpr->expr2, &idxOffsets[dimCnt]);

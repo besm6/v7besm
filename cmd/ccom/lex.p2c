@@ -99,10 +99,8 @@ int i;
     if (errno >= 200)
         printf("Internal error %d", errno);
     else {
-        if (errno > 88)
+        if (errno >= 88)
             printErrMsg(86);
-        else if (errno == 20)
-            errno  =  (SY == IDENT)*2 + 1;
         else if (errno == 17) {
             printTextWord(curToken.i);
             putchar(' ');
@@ -526,7 +524,7 @@ int intrin, tail;
                 curToken.i  =  0;
                 for (tokenIdx = 0; tokenIdx <= tokenLen; ++tokenIdx) {
                     if (7 < numstr[tokenIdx].i) {
-                        error(20); /* errDigitGreaterThan7 */
+                        error(30); /* errDigitGreaterThan7 */
                     }
                     curToken.i = (curToken.i << 3) |
                         numstr[tokenIdx].i & 7;

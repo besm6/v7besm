@@ -1,4 +1,4 @@
-// error(20) with an identifier token is reported as error 3.
+// A field the structure does not have is error 20, a message of its own.
 typedef struct {
     int present;
 } record;

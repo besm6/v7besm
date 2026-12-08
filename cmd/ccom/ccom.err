@@ -18,6 +18,7 @@
 17 Label already defined in line
 18 Label not defined
 19 Intrinsic needs a constant in range
+20 No such field in the structure
 21 Other types of operands required
 22 Illegal type of variable preceding
 23 Type ID instead of a variable
@@ -27,6 +28,7 @@
 27 Variable needed before expression
 28 Using a variable after indexing packed array
 29 Index out of bounds
+30 Digit 8 or 9 in an octal number
 33 Illegal types for assignment
 34 Type does not fit the file element type
 35 2nd write spec is only for real
@@ -56,6 +58,7 @@
 62 Integer needed
 63 Bad base type for set
 64 Error in range type definition
+67 Missing ']' after an index
 68 Using a procedure in an expression
 69 Minus applies to neither real nor integer
 71 Register pointer is not a word pointer

@@ -1,4 +1,4 @@
-Error 20: No comma nor semicolon 
+Error 30: Digit 8 or 9 in an octal number 
     5      value = 08;
 ^^^^^               0
  IN 6 LINES 1 ERRORS

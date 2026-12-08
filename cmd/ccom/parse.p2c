@@ -70,7 +70,7 @@ L55:
             fieldOwner  =  opTyp;
             inSymbol();
             if (hashTravPtr == NULL) {
-                error(20); /* errDigitGreaterThan7 ??? */
+                error(20); /* errNoSuchField */
             } else {
                 curExpr  =  mkExpr(GETFIELD, hashTravPtr->typ,
                                    curExpr, (eptr)hashTravPtr);

@@ -1,0 +1,6 @@
+// A required identifier that is not there says so -- "Required token not
+// found:" and the token's name -- as any other required token does.
+
+void main(int argc, char **argv) {
+    goto 5;
+}

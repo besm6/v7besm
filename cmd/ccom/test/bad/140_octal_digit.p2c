@@ -1,0 +1,6 @@
+// An 8 or a 9 in an octal number is error 30, a message of its own.
+int value;
+
+void main(int argc, char **argv) {
+    value = 08;
+}
