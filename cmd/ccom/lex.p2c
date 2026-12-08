@@ -391,18 +391,35 @@ int expLiteral, expMagnitude;
 int charBits, charMask, charsPerWord, fillByte;
 int val;
 int textLit;
+int intrin, tail;
     switch (SY) {
     case IDENT: {
         curToken.i  = 0U;
         tokenLen  =  1;
+        /* Past `__besm6_' the name goes on: `$' and up to seven more of it,
+           a <besm6.h> intrinsic. */
+        intrin  =  0;
         do {
             curVal.i  =  textCode(CH);
             nextCH();
             if (8 >= tokenLen) {
                 ++tokenLen;
                 curToken.i  =  (curToken.i << 6) | curVal.i;
+            } else if (intrin) {
+                if (intrin < 8) {
+                    ++intrin;
+                    tail  =  (tail << 6) | curVal.i;
+                }
+            } else if (curToken.i == t'__besm6_') {
+                intrin  =  2;
+                tail  =  (077 << 6) | curVal.i;
             }
         } while (CH <= '\177' && chrClass[CH] == ALNUM);
+        if (intrin) {
+            curToken.i  =  tail;
+            if (! intrinsicNo(tail))
+                error(26); /* errNotIntrinsic */
+        }
         if (tokenLen == 2 && (curToken.i == t't' || curToken.i == t'T') &&
             (CH == '\'' || CH == '"')) {
             textLit  =  true;

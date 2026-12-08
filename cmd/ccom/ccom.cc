@@ -1622,6 +1622,27 @@ const char * pasmitxt(int64_t errNo)
 
 void printTextWord(int64_t val);
 
+/* A <besm6.h> intrinsic's name, as the lexer makes it of what follows
+   `__besm6_': `$' above the tail.  Which of the twelve, counted from 1, or 0
+   for any other name. */
+int intrinsicNo(int64_t id)
+{
+    int n = 6;
+    while (n <= 42 and (id >> n) != 077)
+        n += 6;
+    if (n > 42)
+        return 0;
+    int64_t t = id & ((int64_t(1) << n) - 1);
+    static const int64_t tails[12] = {
+        toText("ext"), toText("mod"), toText("stop"), toText("getpsw"),
+        toText("setpsw"), toText("maskpsw"), toText("apx"), toText("aux"),
+        toText("acx"), toText("anx"), toText("arx"), toText("extraco")};
+    for (int i = 0; i < 12; ++i)
+        if (t == tails[i])
+            return i + 1;
+    return 0;
+} /* intrinsicNo */
+
 void printErrMsg(int64_t errNo)
 {
     putchar(' ');
@@ -2729,6 +2750,9 @@ static bool lexer(Symbol prevSY)
         case IDENT: {
             curToken.ii = 0;
             tokenLen = 1;
+            // Past `__besm6_' the name goes on: `$' and up to seven more of
+            // it, a <besm6.h> intrinsic.
+            int64_t intrin = 0, tail = 0;
             do {
                 curVal.ii = textCode(CH);
                 nextCH();
@@ -2736,8 +2760,21 @@ static bool lexer(Symbol prevSY)
                     tokenLen = tokenLen + 1;
                     curToken.ii = shl48(curToken.ii, 6);
                     curToken.ii = curToken.ii | curVal.ii;
+                } else if (intrin) {
+                    if (intrin < 8) {
+                        ++intrin;
+                        tail = (tail << 6) | curVal.ii;
+                    }
+                } else if (curToken.ii == toText("__besm6_")) {
+                    intrin = 2;
+                    tail = (077 << 6) | curVal.ii;
                 }
             } while (chrClassTabBase[CH] == ALNUM);
+            if (intrin) {
+                curToken.ii = tail;
+                if (not intrinsicNo(tail))
+                    error(26); /* errNotIntrinsic */
+            }
             if (tokenLen == 2 and (curToken.ii == textCode('t') or
                                    curToken.ii == textCode('T')) and
                 (CH == '\'' or CH == '"')) {
@@ -3670,8 +3707,10 @@ static void processInsn(int64_t bufPos)
     if (curInsn.ii < macro) {
         form1Insn(noElide ? curInsn.ii | insnNoElide : curInsn.ii);
         tempInsn.ii = curInsn.ii & BitRange(28,32);
+        // Control comes back to the next word after a call and after an
+        // extracode, 050..077.
         if ((tempInsn.ii == 03100000) or /* VJM */
-            (tempInsn.ii == 00500000))    /* ELFUN */
+            ((curInsn.ii & 02000000) == 0 and (curInsn.ii & 0770000) >= 0500000))
             {
                 padToLeft();
                 prevOpcode = 1;
@@ -4939,6 +4978,122 @@ int64_t allocGlobalObject(IdentRecPtr arg)
     return allocSymtab((macro * routSym + arg->r1.pos) & 0777777777777L);
 }
 
+/* The <besm6.h> intrinsics (doc/Intrinsics.md), their instructions in place
+   of a call.  An argument is loaded into the accumulator; one that has to be
+   in the instruction is a constant, or error 19. */
+static void intrLoad(ExprPtr e)
+{
+    genFullExpr(e);
+    prepLoad();
+} /* intrLoad */
+
+static int64_t intrConst(ExprPtr e, int64_t lo, int64_t hi)
+{
+    if (e->op != GETENUM or e->num1 < lo or e->num1 > hi) {
+        error(19); /* errIntrinsicConstant */
+        return lo;
+    }
+    return e->num1;
+} /* intrConst */
+
+/* The list now loading a value goes after first, which loaded one before it:
+   that one is pushed, the push and the load fusing into an XTS. */
+static void intrAfter(InsnListPtr first)
+{
+    prependToInsnList(macro + mcPUSH);
+    if (first->tail) {
+        first->tail->next = insnList->head;
+        insnList->head = first->head;
+    }
+    insnList->regsused = insnList->regsused | first->regsused;
+} /* intrAfter */
+
+/* ext, mod and the extracodes name what they reach through the effective
+   address: a small constant in the instruction, a larger one by UTC, and
+   anything else in C off the stack, where it waits under the accumulator. */
+static void intrAddressed(int64_t k, ExprPtr addr, ExprPtr acc)
+{
+    if (addr->op == GETENUM and addr->num1 >= 0 and addr->num1 <= 077777) {
+        intrLoad(acc);
+        if (addr->num1 < 04000) {
+            addToInsnList(k + addr->num1);
+        } else {
+            addToInsnList(KUTC + getValueOrAllocSymtab(addr->num1));
+            addToInsnList(k);
+        }
+    } else {
+        intrLoad(addr);
+        InsnListPtr first = insnList;
+        intrLoad(acc);
+        intrAfter(first);
+        addToInsnList(KWTC + SP);
+        addToInsnList(k);
+    }
+} /* intrAddressed */
+
+static void genIntrinsic(ExprPtr call, int which)
+{
+    ExprPtr args = call->expr1;
+    ExprPtr a = args ? args->expr2 : NULL;
+    ExprPtr b = a and args->expr1 ? args->expr1->expr2 : NULL;
+    ExprPtr c = b and args->expr1->expr1 ? args->expr1->expr1->expr2 : NULL;
+    TPtr resTyp = call->id2->typ;
+    insnList = new InsnList;
+    insnList->head = NULL;
+    insnList->tail = NULL;
+    insnList->regsused = 0;
+    switch (which) {
+    case 1:     // ext
+        intrAddressed(0330000, a, b);
+        break;
+    case 2:     // mod
+        intrAddressed(0020000, a, b);
+        break;
+    case 3:     // stop: the halt, Format 2 033
+        addToInsnList(03300000 + getValueOrAllocSymtab(intrConst(a, 0, 077777)));
+        break;
+    case 4:     // getpsw
+        addToInsnList(KITA + 021);
+        break;
+    case 5:     // setpsw
+        intrLoad(a);
+        addToInsnList(KATI + 021);
+        break;
+    case 6:     // maskpsw: VTM with register 0 is the masked mode write
+        addToInsnList(KVTM + getValueOrAllocSymtab(intrConst(a, 0, 077777)));
+        break;
+    case 7: case 8: case 9: case 10: case 11:
+        // A op= x, x from the stack -- or from word 0 when it is 0.  apx,
+        // aux, acx and anx are 020..023, arx 013.
+    {
+        int64_t op = which == 11 ? KARX : 0200000 + (which - 7) * 010000;
+        if (b->op == GETENUM and b->num1 == 0) {
+            intrLoad(a);
+            addToInsnList(op);
+        } else {
+            intrLoad(b);
+            InsnListPtr first = insnList;
+            intrLoad(a);
+            intrAfter(first);
+            addToInsnList(op + SP);
+        }
+    }
+        // arx leaves multiplicative omega; OR in word 0 puts logical back.
+        if (which == 11)
+            addToInsnList(KAOX);
+        break;
+    case 12:    // extracode: it sets M14
+        intrAddressed(intrConst(a, 050, 077) << 12, b, c);
+        insnList->regsused = insnList->regsused | Bits(14);
+        break;
+    }
+    insnList->typ = resTyp;
+    insnList->ilm = ilRVAL;
+    insnList->st = stWORD;
+    if (resTyp != NULL)
+        insnList->regsused = insnList->regsused | Bits(0L);
+} /* genIntrinsic */
+
 static void genEntry(ExprPtr exprToGen)
 {
     ExprPtr args, actual, calleeExp = NULL;
@@ -4962,6 +5117,10 @@ static void genEntry(ExprPtr exprToGen)
     bool isVarArg;
     args = exprToGen->expr1;
     isIndir = exprToGen->op == INDCALL;
+    if (not isIndir and intrinsicNo(exprToGen->id2->id)) {
+        genIntrinsic(exprToGen, intrinsicNo(exprToGen->id2->id));
+        return;
+    }
     if (isIndir) {
         // Everything about the callee comes from the type it is reached
         // through: the result, the parameter list, and the flags that shape
@@ -11017,11 +11176,14 @@ void Statement()
                 errAndSkip(errBadSymbol, Bits(COLON, SEMICOLON, ENDSY, NOSY));
                 if (SY == COLON)
                     inSymbol();
-            } else if (not has(statEndSys, SY)) {
-                /* Nothing that starts a statement, nor ends an empty one: a
-                   declaration keyword leaked from a malformed routine header,
-                   or a stray token.  Report and consume it so the enclosing
-                   'while (SY != ENDSY) Statement()' loops make progress. */
+            } else if (SY != ENDSY and SY != SEMICOLON) {
+                /* Nothing that starts a statement: a declaration keyword
+                   leaked from a malformed routine header, or a stray token --
+                   an else without an if among them, which skipping to a
+                   statement's end would never get past.  Report and consume
+                   it so the enclosing 'while (SY != ENDSY) Statement()' loops
+                   make progress; only a brace or a semicolon is theirs, a
+                   label's empty statement among them. */
                 error(errBadSymbol);
                 inSymbol();
             }

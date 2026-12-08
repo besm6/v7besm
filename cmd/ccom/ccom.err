@@ -17,11 +17,13 @@
 16 Label not defined in block
 17 Label already defined in line
 18 Label not defined
+19 Intrinsic needs a constant in range
 21 Other types of operands required
 22 Illegal type of variable preceding
 23 Type ID instead of a variable
 24 Expression in set constructor of incompatible type
 25 Expression is not a discriminant of scalar type
+26 Not a <besm6.h> intrinsic
 27 Variable needed before expression
 28 Using a variable after indexing packed array
 29 Index out of bounds

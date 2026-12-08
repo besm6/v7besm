@@ -20,4 +20,5 @@ extern eptr dropValue(eptr e);
 extern int isCompactP(tptr t);
 extern char textChar(int code);
 extern int isMain(irptr rout);
+extern int intrinsicNo(int id);
 #endif

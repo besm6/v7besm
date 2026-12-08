@@ -1,0 +1,4 @@
+// A name past __besm6_ that is none of the twelve is error 26.
+void main(int argc, char **argv) {
+    __besm6_frob(argc);
+}

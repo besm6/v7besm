@@ -1,0 +1,4 @@
+Error 26: Not a <besm6.h> intrinsic 
+    3      __besm6_frob(argc);
+^^^^^                 0
+ IN 4 LINES 1 ERRORS

@@ -1,0 +1,8 @@
+// An else with no if before it is error 12, and the compiler goes on past
+// it: it used to read the same token for ever.
+int printf(char *, ...);
+void main(int argc, char **argv) {
+    argc = 1;
+    else
+        argc = 2;
+}

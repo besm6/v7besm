@@ -7,6 +7,34 @@
 #include "work.h"
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* A <besm6.h> intrinsic's name, as the lexer makes it of what follows
+   `__besm6_': `$' above the tail.  Which of the twelve, counted from 1, or 0
+   for any other name. */
+extern int intrinsicNo(int id) {
+int n;
+unsigned u, t;
+    /* Unsigned: `$' may be the word's top six bits, past an int's 41. */
+    u  =  id;
+    for (n = 6; n <= 42 && (u >> n) != 077U; n += 6);
+    if (n > 42)
+        return 0;
+    t  =  u ^ (077U << n);
+    if (t == t'ext') return 1;
+    if (t == t'mod') return 2;
+    if (t == t'stop') return 3;
+    if (t == t'getpsw') return 4;
+    if (t == t'setpsw') return 5;
+    if (t == t'maskpsw') return 6;
+    if (t == t'apx') return 7;
+    if (t == t'aux') return 8;
+    if (t == t'acx') return 9;
+    if (t == t'anx') return 10;
+    if (t == t'arx') return 11;
+    if (t == t'extraco') return 12;
+    return 0;
+} /* intrinsicNo */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 extern int isCompactP(tptr t) {
 /* An ordinary pointer type encoded wholly in the tptr word: rep, psize
  * and bits carry the ultimate non-pointer base, pad packs depth*8 plus

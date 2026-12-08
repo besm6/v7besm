@@ -762,11 +762,13 @@ L8888:      skip(skipToSet | statEndSys);
             inSymbol();
         break;
     default:
-        /* Nothing that starts a statement, nor ends an empty one: a declaration
-           keyword leaked from a malformed routine header, or a stray token.
-           Report and consume it so the enclosing 'while (SY != ENDSY)
-           statement()' loops make progress. */
-        if (! has(statEndSys, SY)) {
+        /* Nothing that starts a statement: a declaration keyword leaked from
+           a malformed routine header, or a stray token -- an else without an
+           if among them, which skipping to a statement's end would never get
+           past.  Report and consume it so the enclosing 'while (SY != ENDSY)
+           statement()' loops make progress; only a brace or a semicolon is
+           theirs, a label's empty statement among them. */
+        if (SY != ENDSY && SY != SEMICOLON) {
             error(errBadSymbol);
             inSymbol();
         }

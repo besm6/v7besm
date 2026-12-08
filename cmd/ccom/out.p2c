@@ -629,8 +629,10 @@ int noElide, i, tempInsn, cond;
         if (curInsn < macro) {
             form1Insn(curInsn | noElide);
             tempInsn  =  curInsn & 03700000U;
+            /* Control comes back to the next word after a call and after an
+               extracode, 050..077. */
             if (tempInsn == 03100000U || /* VJM */
-               tempInsn == 0500000U)    /* ELFUN */
+               (curInsn & 02000000U) == 0 && (curInsn & 0770000U) >= 0500000U)
              {
                 padToLeft();
                 prevOpcode  =  1;

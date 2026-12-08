@@ -948,6 +948,121 @@ int idxOffsets[10];
 } /* genGetElt */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* The <besm6.h> intrinsics (doc/Intrinsics.md), their instructions in place
+   of a call.  An argument is loaded into the accumulator; one that has to be
+   in the instruction is a constant, or error 19. */
+static void intrLoad(eptr e) {
+    genFullExpr(e);
+    prepLoad();
+} /* intrLoad */
+//
+static int intrConst(eptr e, int lo, int hi) {
+    if (e->op != GETENUM || e->num1 < lo || e->num1 > hi) {
+        error(19); /* errIntrinsicConstant */
+        return lo;
+    }
+    return e->num1;
+} /* intrConst */
+//
+/* The list now loading a value goes after first, which loaded one before it:
+   that one is pushed, the push and the load fusing into an XTS. */
+static void intrAfter(insnltyp *first) {
+    prependToInsnList(macro + mcPUSH);
+    if (first->tail) {
+        first->tail->next  =  insnList->head;
+        insnList->head  =  first->head;
+    }
+    insnList->regsused  =  insnList->regsused | first->regsused;
+} /* intrAfter */
+//
+/* ext, mod and the extracodes name what they reach through the effective
+   address: a small constant in the instruction, a larger one by UTC, and
+   anything else in C off the stack, where it waits under the accumulator. */
+static void intrAddressed(int k, eptr addr, eptr acc) {
+insnltyp *first;
+    if (addr->op == GETENUM && addr->num1 >= 0 && addr->num1 <= 077777) {
+        intrLoad(acc);
+        if (addr->num1 < 04000) {
+            addToInsnList(k + addr->num1);
+        } else {
+            addToInsnList(KUTC + getValueOrAllocSymtab(addr->num1));
+            addToInsnList(k);
+        }
+    } else {
+        intrLoad(addr);
+        first  =  insnList;
+        intrLoad(acc);
+        intrAfter(first);
+        addToInsnList(KWTC + SP);
+        addToInsnList(k);
+    }
+} /* intrAddressed */
+//
+static void genIntrinsic(eptr call, int which) {
+eptr args, a, b, c;
+insnltyp *first;
+tptr resTyp;
+int op;
+    args  =  call->expr1;
+    a  =  args ? args->expr2 : NULL;
+    b  =  a && args->expr1 ? args->expr1->expr2 : NULL;
+    c  =  b && args->expr1->expr1 ? args->expr1->expr1->expr2 : NULL;
+    resTyp  =  call->id2->typ;
+    insnList = malloc(sizeof(insnltyp));
+    insnList->head  =  NULL;
+    insnList->tail  =  NULL;
+    insnList->regsused  =  0U;
+    switch (which) {
+    case 1:     /* ext */
+        intrAddressed(0330000, a, b);
+        break;
+    case 2:     /* mod */
+        intrAddressed(0020000, a, b);
+        break;
+    case 3:     /* stop: the halt, Format 2 033 */
+        addToInsnList(03300000 + getValueOrAllocSymtab(intrConst(a, 0, 077777)));
+        break;
+    case 4:     /* getpsw */
+        addToInsnList(KITA + 021);
+        break;
+    case 5:     /* setpsw */
+        intrLoad(a);
+        addToInsnList(KATI + 021);
+        break;
+    case 6:     /* maskpsw: VTM with register 0 is the masked mode write */
+        addToInsnList(KVTM + getValueOrAllocSymtab(intrConst(a, 0, 077777)));
+        break;
+    case 7: case 8: case 9: case 10: case 11:
+        /* A op= x, x from the stack -- or from word 0 when it is 0.  apx,
+           aux, acx and anx are 020..023, arx 013. */
+        op  =  which == 11 ? KARX : 0200000 + (which - 7) * 010000;
+        if (b->op == GETENUM && b->num1 == 0) {
+            intrLoad(a);
+            addToInsnList(op);
+        } else {
+            intrLoad(b);
+            first  =  insnList;
+            intrLoad(a);
+            intrAfter(first);
+            addToInsnList(op + SP);
+        }
+        /* arx leaves multiplicative omega; OR in word 0 puts logical back. */
+        if (which == 11)
+            addToInsnList(KAOX);
+        break;
+    case 12:    /* extracode: it sets M14 */
+        intrAddressed(intrConst(a, 050, 077) << 12, b, c);
+        insnList->regsused  =  insnList->regsused | (E48 >> 14);
+        break;
+    }
+    insnList->typ  =  resTyp;
+    insnList->ilm  =  ilRVAL;
+    insnList->st  =  stWORD;
+    if (resTyp != voidType)
+        insnList->regsused  =  insnList->regsused | E48;
+} /* genIntrinsic */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 static void genEntry(register eptr exprToGen) { /* genEntry */
 /* A struct argument at least this wide is streamed onto the stack by
    C/LNGPAR instead of by one load per word.  The call is three instructions,
@@ -972,6 +1087,10 @@ sigptr curSig;
 //
     args  =  exprToGen->expr1;
     isIndir  =  exprToGen->op == INDCALL;
+    if (! isIndir && intrinsicNo(exprToGen->id2->id)) {
+        genIntrinsic(exprToGen, intrinsicNo(exprToGen->id2->id));
+        return;
+    }
     if (isIndir) {
         /* Everything about the callee comes from the type it is reached
            through: the result, the parameter list, and the flags that shape

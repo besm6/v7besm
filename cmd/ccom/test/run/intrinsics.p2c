@@ -1,0 +1,22 @@
+// The bit intrinsics of <besm6.h>, which run in user mode: gather, scatter,
+// population count, highest set bit and the end-around add, with a computed
+// operand and with 0.  The names are whole past __besm6_; the values are
+// b6cc's.
+#include <besm6.h>
+int printf(char *, ...);
+unsigned a = 0123456701234567U, m = 0707070707070707U, z;
+int main(int argc, char **argv) {
+    unsigned g;
+    g = __besm6_apx(a, m);
+    printf("%o %o\n", g, __besm6_aux(g, m) == (a & m));
+    printf("%d %d %d\n", (int)__besm6_acx(a, z), (int)__besm6_acx(m, 0),
+           (int)__besm6_acx(a, 5));
+    printf("%d %d %d\n", (int)__besm6_anx(a, 0), (int)__besm6_anx(1, 0),
+           (int)__besm6_anx(z, 7));
+    printf("%o %o\n", __besm6_arx(07777777777777777U, 1), __besm6_arx(a, 0));
+    if (__besm6_arx(z, z))
+        printf("not zero\n");
+    else
+        printf("zero\n");
+    return 0;
+}

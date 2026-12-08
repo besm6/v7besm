@@ -1,0 +1,6 @@
+// What an intrinsic puts in its instruction must be a constant that fits:
+// error 19, reported by the code generator.
+void __besm6_stop(unsigned code);
+void main(int argc, char **argv) {
+    __besm6_stop(argc);
+}
