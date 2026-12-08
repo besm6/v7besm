@@ -10,7 +10,7 @@ file(GLOB _units ${_src}/*.p2c ${_src}/*.h)
 
 add_custom_command(OUTPUT ${_out} ${_out2}
     COMMAND ${CMAKE_COMMAND} -E make_directory ${B6_ROOTFS}/usr/bin
-    COMMAND ${CMAKE_COMMAND} -E env B6LIBDIR=${B6LIBDIR}
+    COMMAND ${CMAKE_COMMAND} -E env B6LIBDIR=${B6LIBDIR} B6INCDIR=${B6_STAGE_FREEINC_SRC}
             sh ${_src}/native.sh ${CMAKE_BINARY_DIR} ${_dir}
     COMMAND ${CMAKE_COMMAND} -E copy ${_dir}/ccom1 ${_out}
     COMMAND ${CMAKE_COMMAND} -E copy ${_dir}/ccom2 ${_out2}

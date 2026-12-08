@@ -6,8 +6,7 @@
 #define CCOM_DEFS_H
 const int fnABS = 0, fnSIZEOF = 1, fnOFFSETOF = 2, fnMALLOC = 3,
           fnCARD = 4, fnABSI = 5;
-/* The first set element, counted from the top: what P2C's minel() was. */
-extern unsigned __besm6_anx(unsigned a, unsigned x);
+#include <besm6.h>
 //
 const int ASN64 = 0360100;
 //
