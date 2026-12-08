@@ -655,9 +655,9 @@ of image.
 
 ## Does the compiler fit?
 
-The two passes the machine runs have 12,032 and 12,992 words of arena. Compiling its own units, pass 1
-needs at most 7,111 of them (`gen`), most of it the headers' declarations, and pass 2 at most 2,644
-(`work`), holding one routine at a time. The two big files use the buffers
+The two passes the machine runs have 11,456 and 12,928 words of arena. Compiling its own units, pass 1
+needs at most 7,368 of them (`gen`), most of it the headers' declarations, and pass 2 at most 2,472
+(`work`), holding one routine at a time (`test/stack.sh`, 2026-12-08). The two big files use the buffers
 stdio keeps for stdin and stdout (`lib/iobufs.c`), since nothing is left for malloc; a first version let
 it fail, and made a system call per character. A program of one's own starts with 6,733 of them free.
 Before the port I had estimated 28,297 in all, arena included.
@@ -735,6 +735,15 @@ routine as in `work`; `parseTypeRef`'s is the static `ts`, kept aside around eac
 `lsbOrder` and `isForwardRef` global as they are in `work`, which is what the two compilers must agree
 on; and no `X::super` is left. The switch's clause chain took `work`'s name, `chain`, since the
 host's `prev` collided with locals elsewhere.
+
+**A fresh read of the sources** (2026-12-08) took out what nothing reached -- switch arms no node
+selects, values written and never read, branches past a `return`, a stand-in case no stand-in is made
+for -- and put repeated code in one place: `newList` for the eight places that start an instruction
+list, `genBoolAnd` as one decision per operand instead of a nine-way tree, `convAssign` for the check
+and conversion of arguments, initializers and return values, `mkScalar` for the built-in types.
+`ccom1` went from 16,288 words to 16,169 and `ccom2` from 14,770 to 14,662, with the text of every
+test and unit unchanged. A helper that saved nothing was not kept: `loadWith`, for the three
+instructions that load by WTC, cost exactly what its five callers saved.
 
 **What a header costs** (`test/hdrcost.sh`). A routine declared takes 8 words of arena and each parameter
 3 more, `...` included, whatever its type: the parameter names stay in the signature. `<stdio.h>`, 58
