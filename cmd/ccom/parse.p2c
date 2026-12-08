@@ -138,9 +138,8 @@ static void parseLval() {
 void parseCallArgs(register irptr subroutine, eptr callee) {
 int noArgs, tooMany, isVarArg;
 eptr curActual, callExpr, argList;
-sigptr curSig;
+sigptr curSig  =  NULL;
 tptr routTyp, formType;
-    curSig  =  NULL;
     if (callee == NULL) {
         { register identrec *ir = subroutine;
             if (ir->typ != voidType)
@@ -250,9 +249,8 @@ tptr routTyp, formType;
 static void stdCall(irptr routine) {
 tptr argTyp;
 int asBitset;
-int stProcNo, checkMode, resultValue;
+int stProcNo  =  routine->low, checkMode, resultValue;
 int hasFields;
-    stProcNo  =  routine->low;
     if (SY != LPAREN) {
         requiredSymErr(LPAREN);
         badExpr();
@@ -542,10 +540,9 @@ L14567:         ;
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 static void parseUnaryExpression() {
-operator oper;
+operator oper  =  NOOP;
 eptr leftExpr;
 int bit;
-    oper = NOOP;
     if (has([PLUSOP, MINUSOP, BITNEGOP, NOTOP, MUL, SETAND, INCROP, DECROP],
             charClass)) {
         if (charClass != PLUSOP)

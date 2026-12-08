@@ -69,9 +69,8 @@ oiptr elt;
    start.  Leaving the second case out is what made `f(x).packedfield` yield
    the whole word. */
 static void genSliceExtract() {
-kind valKind;
+kind valKind  =  insnList->typ.p.pk;
 int isSimple, sh, wd, ends;
-    valKind  =  insnList->typ.p.pk;
     isSimple  =  valKind < kindArray ||
                 (valKind == kindStruct && insnList->typ.rep->lsbord);
     sh  =  insnList->shift;
@@ -999,11 +998,10 @@ insnltyp *first;
 } /* intrAddressed */
 //
 static void genIntrinsic(eptr call, int which) {
-eptr args, a, b, c;
+eptr args  =  call->expr1, a, b, c;
 insnltyp *first;
 tptr resTyp;
 int op;
-    args  =  call->expr1;
     a  =  args ? args->expr2 : NULL;
     b  =  a && args->expr1 ? args->expr1->expr2 : NULL;
     c  =  b && args->expr1->expr1 ? args->expr1->expr1->expr2 : NULL;
@@ -1295,9 +1293,7 @@ static int regPtrNoValue;
    frame slot is an ordinary variable by then): the register itself is
    written.  The value is left in the accumulator. */
 static void genRegPtrStore(register eptr exprToGen) {
-int reg, noValue, step;
-    reg  =  exprToGen->expr1->expr1->typ.p.pad;
-    noValue  =  regPtrNoValue;
+int reg  =  exprToGen->expr1->expr1->typ.p.pad, noValue  =  regPtrNoValue, step;
     regPtrNoValue  =  false;
     if (exprToGen->op == ASSIGNOP) {
         genFullExpr(exprToGen->expr2);

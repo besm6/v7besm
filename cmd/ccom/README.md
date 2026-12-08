@@ -61,6 +61,13 @@ there, assigned, selected from or passed on like a local struct; a statement giv
 back when it ends. `s = f()` copies from the temporary rather than passing `&s`. A routine may not
 return an array (error 9).
 
+**Initialized locals.** An automatic variable's initializer is an assignment made after the entry,
+in the order the declarations are written (`localInit`, `emitInits`), so it may use a formal, a call
+or an earlier local (`test/run/local_init.p2c`); one of more than a word is still error 48. It costs
+the IR no `LINE` record of its own, so the run of plain assignments that opens a routine of the
+compiler's own was moved into the declarations by `tools/initlocals.py`: 42 of them, 504 bytes of IR
+over all units, the text unchanged.
+
 **A register pointer lives in one place for its whole block**: `register T *p = e;` pins `p` in a
 free register of r2..r6, or, when none is left, in a frame slot that is loaded into M14 before each
 use, so nothing is reloaded after a call; `genEntry` used to reload M14 after every call for each

@@ -191,9 +191,8 @@ typptr r;
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 /* The pin a register pointer's ordinal names: pinList is innermost first. */
 static int irPinOf(int o) {
-int n;
+int n  =  0;
 eptr e;
-    n  =  0;
     for (e = pinList; e; e = e->expr1)
         ++n;
     if (o >= n)
@@ -579,9 +578,8 @@ static void irBuiltins() {
 int ccarena = -8;
 //
 void main(int argc, char **argv) {
-int verbose, base;
+int verbose  =  false, base;
 char *outName;
-    verbose  =  false;
     while (argc > 1 && argv[1][0] == '-' && argv[1][1]) {
         if (argv[1][1] == 'V')
             verbose  =  true;

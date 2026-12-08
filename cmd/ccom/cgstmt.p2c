@@ -230,8 +230,7 @@ extern void cgEndFor(register cgframe *f, eptr step) {
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 /* break or continue, by its name: the innermost statement that has one. */
 extern void cgJumpOut(int ident) {
-strLabel *curLab;
-    curLab  =  strLabList;
+strLabel *curLab  =  strLabList;
     while (curLab && curLab->ident != ident)
         curLab  =  curLab->next;
     if (curLab) {
@@ -621,8 +620,7 @@ int k;
    nothing.  Returns the registers claimed. */
 static int pinFormals() {
 irptr r;
-int claimed;
-    claimed  =  0U;
+int claimed  =  0U;
     for (r = curRout.regFormals; r; r = r->list) {
         curExpr  =  r->value ? mkExpr(GETVAR, r->typ, (eptr)r->value, NULL)
                              : NULL;

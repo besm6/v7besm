@@ -473,9 +473,7 @@ int braced, count, v, scratch, start;
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 static void returnOp() {
-eptr retPtr, store, value;
-    store  =  NULL;
-    value  =  NULL;
+eptr retPtr, store  =  NULL, value  =  NULL;
     { register identrec *pn = curRout.procName;
         if (SY != SEMICOLON) {
             /* return expr: load expr to ACC, then jump */

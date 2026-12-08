@@ -78,8 +78,7 @@ static void constExpr();
 // which is what lets a size inside a record body reach them at all.  lookup2
 // must move with lookupMode, since every inSymbol() resets lookupMode from it.
 static void parseArrSz(register int *asize) {
-int savedLookup;
-    savedLookup  =  lookup2;
+int savedLookup  =  lookup2;
     lookup2  =  lookupMode  =  lookUse;
     inSymbol();
     if (noExtentOk && SY == RBRACK) {
@@ -134,8 +133,7 @@ static sigptr parseSignature();
 // 'int (*f)(char)' it binds to the group and is part of a type.
 static void readDeclaratorCore(register declarator *d) {
 rangeRec r;
-int wasGroup;
-    wasGroup  =  false;
+int wasGroup  =  false;
     if (charClass == MUL) {
         inSymbol();
         while (SY == CONSTSY)   /* char *const p: dropped as well */
@@ -256,8 +254,7 @@ void parseOneDeclarator(declarator *d, tptr baseType, int isForwardRef) {
 tptr readTypeName() {
 declarator d;
 tptr nameBase;
-int wasOptional, fwd;
-    fwd  =  false;
+int wasOptional, fwd  =  false;
     if (has([STRUCTSY, UNIONSY, ENUMSY, CONSTSY], SY)) {
         nameBase  =  parseTypeRef(skipToSet | [RPAREN, COMMA]);
         fwd  =  isForwardRef;
@@ -292,12 +289,9 @@ extern void voidList() {
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 static sigptr parseSignature() {
 declarator sigDecl;
-sigptr head, last, cur;
+sigptr head  =  NULL, last  =  NULL, cur;
 tptr paramType;
-int noComma, flags;
-    head  =  NULL;
-    last  =  NULL;
-    flags  =  0;
+int noComma, flags  =  0;
     inSymbol();
     voidList();
     if (SY != RPAREN) {
@@ -370,12 +364,9 @@ eptr boundary;
    and gets back the token after it, so every place a declaration may stand
    takes it.  What the parser was in the middle of is put back. */
 extern void staticAssert() {
-int savedLookup, savedNext, savedVal;
-eptr savedExpr;
+int savedLookup  =  lookup2, savedNext  =  readNext, savedVal;
+eptr savedExpr  =  curExpr;
 tptr savedTyp;
-    savedLookup  =  lookup2;
-    savedNext  =  readNext;
-    savedExpr  =  curExpr;
     savedVal  =  ceVal;
     savedTyp  =  ceTyp;
     lookup2  =  lookupMode  =  lookUse;
@@ -424,9 +415,8 @@ static trstate ts;
    body completes, entered first so that the body can point to itself. */
 static int readTag() {
 irptr found;
-int isEnum, useOnly;
+int isEnum  =  SY == ENUMSY, useOnly;
 int tagName, tagBucket;
-    isEnum  =  SY == ENUMSY;
     inSymbol();
     if (! has([IDENT,TYPESY], SY))
         return false;

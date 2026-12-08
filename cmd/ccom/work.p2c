@@ -182,9 +182,8 @@ irptr it;
 /* The variables the file exports, in the order the symbol table holds them,
    in an array of the arena's: their count. */
 extern int fileExports(irptr **ids) {
-int b, n;
+int b, n  =  0;
 irptr id;
-    n  =  0;
     for (b = 0; b <= 127; ++b)
         for (id = symHash[b]; id; id = id->pck.p.next)
             if (id->pck.p.cl == VARID && id->value < 074000)
@@ -237,9 +236,8 @@ static void parseDecls(int declKind) {
    entry and in the order written (emitInits).  One of more than a word --
    an array, a structure -- is not done. */
 static void localInit(irptr var) {
-tptr t;
+tptr t  =  var->typ;
 eptr e;
-    t  =  var->typ;
     if (typeSize(t) != 1) {
         error(errVarTooComplex);
         parseInitializer(var);
@@ -261,9 +259,8 @@ eptr e;
 //
 /* The initialized locals' assignments, one statement each. */
 static void emitInits() {
-eptr l, next, ordered;
+eptr l, next, ordered  =  NULL;
 cgframe f;
-    ordered  =  NULL;
     for (l = curRout.inits; l; l = next) {
         next  =  l->expr1;
         l->expr1  =  ordered;

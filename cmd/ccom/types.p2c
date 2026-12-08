@@ -72,8 +72,7 @@ extern int isCharBased(tptr t) {
    chars, rows of them included, its length, and anything else its words, six
    bytes each. */
 extern int byteSize(tptr t) {
-tptr b;
-    b  =  t;
+tptr b  =  t;
     while (b.p.pk == kindArray)
         b  =  b.rep->base;
     if (b != charType)
@@ -112,8 +111,7 @@ extern int isCharPtr(tptr arg) {
    that many consecutive slots, so the count is in words, not in formals: it is
    what the caller must reserve and what the callee unwinds. */
 extern int argWords(sigptr it) {
-int i;
-    i  =  0;
+int i  =  0;
     while (it) {
         i += typeSize(it->ptyp);
         it  =  it->next;

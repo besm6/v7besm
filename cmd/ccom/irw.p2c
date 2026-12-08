@@ -69,9 +69,8 @@ static int irBuiltin(typptr r) {
 static void irType(tptr t);
 //
 static void irSig(sigptr s) {
-int n;
+int n  =  0;
 sigptr q;
-    n  =  0;
     for (q = s; q; q = q->next)
         ++n;
     irW(n);
@@ -87,10 +86,9 @@ sigptr q;
    the code generator reads it.  A pointer carried in the word names its
    base's record. */
 static void irType(tptr t) {
-int code;
+int code  =  0;
 tptr b;
 typptr r;
-    code  =  0;
     if (t.p.rep) {
         code  =  irBuiltin(t.p.rep);
         if (code == 0)
@@ -178,9 +176,8 @@ static void irId(irptr id) {
 static void irTree(eptr e);
 //
 static void irArgs(eptr a) {
-int n;
+int n  =  0;
 eptr q;
-    n  =  0;
     for (q = a; q; q = q->expr1)
         ++n;
     irW(n);
@@ -393,9 +390,8 @@ int i;
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 /* An enumeration's names: pass 2 pools them under the k-th label. */
 extern void cgEnumNames(int k, irptr names) {
-int n;
+int n  =  0;
 irptr m;
-    n  =  0;
     for (m = names; m; m = m->list)
         ++n;
     irOpen(IR_NAMES);
@@ -417,9 +413,8 @@ extern void cgExtern(irptr var) {
 /* The end: the size of the module's data, and the variables the file
    exports, in the order the symbol table holds them. */
 extern void irEnd() {
-int b, n;
+int b, n  =  0;
 irptr id;
-    n  =  0;
     for (b = 0; b <= 127; ++b)
         for (id = symHash[b]; id; id = id->pck.p.next)
             if (id->pck.p.cl == VARID && id->value < 074000)

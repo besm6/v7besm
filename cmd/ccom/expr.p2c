@@ -562,9 +562,8 @@ static eptr thinPtr(eptr e, tptr typ) {
    A constant is null, and malloc's value is a word address whatever its type
    says. */
 extern void convPtr(tptr dest, eptr *value) {
-eptr e;
+eptr e  =  *value;
 int thin;
-    e  =  *value;
     if (dest.p.pk != kindPtr || e->typ.p.pk != kindPtr || e->op == GETENUM)
         return;
     thin  =  ! isFatPtr(e->typ) ||
@@ -737,8 +736,7 @@ eptr n;
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 extern int castArith(tptr dest, eptr *value) {
-eptr arg;
-    arg  =  *value;
+eptr arg  =  *value;
     if (nullFor(dest, arg)) {
         *value  =  nullFor(dest, arg);
         return true;

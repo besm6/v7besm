@@ -40,9 +40,8 @@ void iobufs(int *, int *);
 int ccarena = -8;
 //
 void main(int argc, char **argv) {
-int verbose, base;
+int verbose  =  false, base;
 char *outName;
-    verbose  =  false;
     while (argc > 1 && argv[1][0] == '-' && argv[1][1]) {
         if (argv[1][1] == 'V')
             verbose  =  true;

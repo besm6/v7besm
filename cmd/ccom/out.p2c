@@ -84,8 +84,7 @@ int *asmOut;
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 // A name as b6as spells it, from the word it is right-aligned in.
 extern void putName(int val) {
-int i;
-    i  =  42;
+int i  =  42;
     while (i > 0 && (val >> i & 077) == 0)
         i -= 6;
     for (; i >= 0; i -= 6)
@@ -122,8 +121,7 @@ static void putAbs(int addr) {
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 // The name of a symbol-table entry that is an external's.
 extern void putExtern(int addr) {
-int entry;
-    entry  =  symTab[addr - 074000];
+int entry  =  symTab[addr - 074000];
     fputc(' ', asmOut);
     putName(entry & 020000000 ? symTab[addr + 1 - 074000] : entry >> 24 & halfWord);
 } /* putExtern */
@@ -134,8 +132,7 @@ int entry;
 // belongs to a routine or a label yet to be defined: finalize() equates its
 // name.
 static void putSymRef(int addr) {
-int entry, kind;
-    entry  =  symTab[addr - 074000];
+int entry  =  symTab[addr - 074000], kind;
     kind  =  (entry & halfWord) >> 18;
     if (addr == 074001)
         fprintf(asmOut, " .Lpool");
@@ -232,8 +229,7 @@ static int insnNames[56] = {
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 static void prWord(int wrd) {
-int left;
-    left  =  wrd >> 24 & halfWord;
+int left  =  wrd >> 24 & halfWord;
     prHalf(left);
     /* b6as fills the right half itself after a call and an extracode, and a
        filler printed here would land in the next word. */
@@ -302,9 +298,8 @@ extern void form1Insn(int arg) {
 int insn, opcode;
 int half1, half2;
 int pos;
-int noElide;
+int noElide  =  arg & insnNoElide;
 static int prevInsn;
-    noElide  =  arg & insnNoElide;
     insn  =  arg & ~insnNoElide;
     opcode = insn & 077700000;
     if (opcode == KUJ) {
