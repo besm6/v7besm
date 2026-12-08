@@ -977,6 +977,9 @@ L12366:             error(errNotAType);
             ts.cases.runFree  =  0;
             parseRecordDecl(&ts.curType, true, typeIsUnion, skipTarget);
             fieldOwner  =  outerOwner;
+            /* Defined, the record is no forward reference, whatever a
+               member's type left here: a declarator's `*' is its own. */
+            isForwardRef  =  false;
         } else {
             error(errNotAType);
         }

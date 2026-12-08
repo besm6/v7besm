@@ -73,10 +73,16 @@ static int sameType(tptr a, tptr b) {
         return (a.rep->asize == b.rep->asize || a.rep->asize == 0 ||
                 b.rep->asize == 0) && a.p.pad == b.p.pad &&
                sameType(a.rep->base, b.rep->base);
-    if (a.p.psize != b.p.psize || a.p.bits != b.p.bits)
-        return false;
+    /* A compact pointer carries its base's size and bits, a heap one (a
+       forward tag's stand-in) its own: only the bases compare. */
     if (a.p.pk == kindPtr)
         return sameType(ptrBase(a), ptrBase(b));
+    if (a.p.psize != b.p.psize || a.p.bits != b.p.bits)
+        return false;
+    /* A routine's type is made afresh wherever it is written: the result and
+       the parameters say whether two agree. */
+    if (a.p.pk == kindRoutine)
+        return typeCheck(a, b);
     return a.p.pk == kindReal || a.p.pk == kindVoid || a.rep == b.rep;
 } /* sameType */
 //
@@ -469,7 +475,6 @@ irptr programObj;
     temptype  =  voidPtr;
     regSysProc(t'malloc');
     temptype  =  intType;
-    regSysProc(t'card');
     /* The first token of the source is read here, not by the caller: sources
        usually open with a type keyword (int, void), so the predefined type
        names must already be registered.  lookupMode is still lookUse. */
@@ -583,10 +588,11 @@ int noComma, matching, ii, sawEllips, isReg;
                 if (matchTo == NULL)
                     error(errTooManyArguments);
                 else {
-                    /* Exact identity: typeCheck's assignment compatibility
+                    /* The same type, not merely a compatible one: typeCheck
                        would let a 'char' definition complete an 'int'
-                       declaration. */
-                    if (matchTo->ptyp != curDeclarator.typ)
+                       declaration.  Structurally, since a pointer to a
+                       routine is made afresh each time it is written. */
+                    if (! sameType(matchTo->ptyp, curDeclarator.typ))
                         error(40); /* errIncompatibleArgumentTypes */
                     matchTo  =  matchTo->next;
                 }

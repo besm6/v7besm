@@ -5,7 +5,7 @@
 #ifndef CCOM_DEFS_H
 #define CCOM_DEFS_H
 const int fnABS = 0, fnSIZEOF = 1, fnOFFSETOF = 2, fnMALLOC = 3,
-          fnCARD = 4, fnABSI = 5;
+          fnABSI = 4;
 #include <besm6.h>
 //
 const int ASN64 = 0360100;

@@ -1653,9 +1653,8 @@ irptr varRec;                   /* the variable or field being reached */
    every arm settles before jumping to the one place that stores it. */
 int insnMode;
 /* The instruction each standard function lowers to, read once, below. */
-static int funcInsn[6] = {
+static int funcInsn[5] = {
     [fnABS]    = KAMX,
-    [fnCARD]   = KACX,
     [fnMALLOC] = macro + mcMALLOC,
     [fnABSI]   = KAMX };
 /* What genRecip answered about the constant divisor: read by genConstDiv,
@@ -1885,7 +1884,7 @@ L7567:
                     if (arg2Const && arg2Val.i > 0 &&
                         (exprToGen->expr1->typ == uintType ||
                          exprToGen->expr2->typ == uintType)) {
-                        if (card(arg2Val.i) == 1)
+                        if (__besm6_acx(arg2Val.i, 0) == 1)
                             recip  =  1;
                         else {
                             curVal.r  =  1.0 / arg2Val.i;
@@ -2208,7 +2207,6 @@ L10122:         insnList->tail->mode  =  insnMode;
         if (arg1Const) {
             switch (work) {
             case fnABS:   arg1Val.r  =  abs(arg1Val.r); break;
-            case fnCARD:  arg1Val.i  =  card(arg1Val.i); break;
             case fnABSI:  arg1Val.i  =  abs(arg1Val.i); break;
             case fnMALLOC:
                 addToInsnList(KVTM+I14 + getValueOrAllocSymtab(arg1Val.i));
@@ -2223,9 +2221,7 @@ L10122:         insnList->tail->mode  =  insnMode;
             insnList->payload  =  arg1Val.i;
         } else {
             prepLoad();
-            if (work == fnCARD) {
-                insnMode  =  0;
-            } else if (work == fnABS)
+            if (work == fnABS)
                 insnMode  =  3;
             else {
                 insnMode  =  1;

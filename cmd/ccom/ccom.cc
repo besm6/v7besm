@@ -86,8 +86,7 @@ const int FIXEDLITS = 5;
 
 const int64_t
     fnABS = 0, fnSIZEOF = 1, fnOFFSETOF = 2, fnMALLOC = 3,
-    fnCARD = 4,
-    fnABSI = 5;
+    fnABSI = 4;
 
 const int64_t
     errBooleanNeeded = 0,
@@ -5505,11 +5504,10 @@ void genFullExpr(ExprPtr exprToGen)
        and by opfMOD to tell a power of two from anything else. */
     int64_t recip;
     /* The instruction each standard function lowers to, read once, below.
-       Positional in fn* order: ABS, SIZEOF, OFFSETOF, MALLOC, CARD, ABSI,
-       the two compile-time ones never reaching it. */
-    static const int64_t funcInsn[6] = {
-        /*fnABS*/ KAMX, 0, 0, /*fnMALLOC*/ macro + mcMALLOC,
-        /*fnCARD*/ KACX, /*fnABSI*/ KAMX };
+       Positional in fn* order: ABS, SIZEOF, OFFSETOF, MALLOC, ABSI, the two
+       compile-time ones never reaching it. */
+    static const int64_t funcInsn[5] = {
+        /*fnABS*/ KAMX, 0, 0, /*fnMALLOC*/ macro + mcMALLOC, /*fnABSI*/ KAMX };
     /* Positional, since g++ takes no designated array initialisers: the
        entries run in Operator order from SHLEFT, and everything past
        ASSIGNOP is the quiet default. */
@@ -6079,8 +6077,6 @@ L10122:
                 switch (work) {
                 case fnABS:   arg1Val.r = fabs(arg1Val.r);
                     break;
-                case fnCARD:  arg1Val.ii = card(arg1Val.ii);
-                    break;
                 case fnABSI:  arg1Val.ii = labs(arg1Val.ii);
                     break;
                 case fnMALLOC:
@@ -6096,9 +6092,7 @@ L10122:
                 insnList->payload = arg1Val;
             } else {
                 prepLoad();
-                if (work == fnCARD) {
-                    insnMode = 0;
-                } else if (work == fnABS)
+                if (work == fnABS)
                     insnMode = 3;
                 else {
                     insnMode = 1;
@@ -6847,7 +6841,7 @@ SigPtr parseSignature()
             paramType = parseTypeRef(skipToSet | Bits(IDENT, RPAREN, COMMA));
             nameOptional = true;
             noExtentOk = true;
-            Declarator d = parseOneDeclarator(paramType);
+            Declarator d = parseOneDeclarator(paramType, isForwardRef);
             nameOptional = false;
             noExtentOk = false;
             if (d.type.p.pk == kindArray)
@@ -7395,6 +7389,9 @@ L12366:             error(errNotAType);
             ts.cases.runFree = 0;
             parseRecordDecl(ts.curType, true, typeIsUnion, skipTarget);
             fieldOwner = outerOwner;
+            // Defined, the record is no forward reference, whatever a
+            // member's type left here: a declarator's `*' is its own.
+            isForwardRef = false;
         } else {
             error(errNotAType);
         }
@@ -8157,7 +8154,7 @@ static void stdCall(IdentRecPtr routine)
     if (arg1Type == RealType)
         checkMode = Bits(fnABS);
     else if (isIntTyp(arg1Type))
-        checkMode = Bits(fnABS, fnMALLOC, fnCARD);
+        checkMode = Bits(fnABS, fnMALLOC);
     else
         checkMode = 0;
     asint64_t = Bits(stProcNo);
@@ -11550,7 +11547,6 @@ static void initBuiltins()
     temptype = voidPtr;
     regSysProc(toText("malloc"));
     temptype = IntegerType;
-    regSysProc(toText("card"));
 } /* initBuiltins */
 
 void initScalars()
@@ -11608,6 +11604,8 @@ struct FormalName {
 };
 FormalName formalNames[MAXFORMALS];
 int64_t formalCnt;
+
+static bool sameType(TPtr a, TPtr b);
 
 void parseParameters(SigPtr matchTo)
 {
@@ -11670,7 +11668,9 @@ void parseParameters(SigPtr matchTo)
         // its fields to the usual "every declarator is named" rule.
         nameOptional = true;
         noExtentOk = true;
-        Declarator d = parseOneDeclarator(paramType);
+        // A forward struct's stand-in is already the pointer, as for a
+        // variable: without the flag its `*' would make a second one.
+        Declarator d = parseOneDeclarator(paramType, isForwardRef);
         nameOptional = false;
         noExtentOk = false;
         /* An array parameter is a pointer to its element, as in C.  The
@@ -11686,10 +11686,11 @@ void parseParameters(SigPtr matchTo)
             if (matchTo == NULL)
                 error(errTooManyArguments);
             else {
-                // Exact identity: typeCheck's assignment compatibility
+                // The same type, not merely a compatible one: typeCheck
                 // would let a 'char' definition complete an 'int'
-                // declaration.
-                if (matchTo->ptyp != d.type)
+                // declaration.  Structurally, since a pointer to a routine
+                // is made afresh each time it is written.
+                if (not sameType(matchTo->ptyp, d.type))
                     error(40); /* errIncompatibleArgumentTypes */
                 matchTo = matchTo->next;
             }
@@ -11885,10 +11886,16 @@ static bool sameType(TPtr a, TPtr b)
         return (a.rep()->asize == b.rep()->asize or a.rep()->asize == 0 or
                 b.rep()->asize == 0) and a.p.pad == b.p.pad and
                sameType(a.rep()->base, b.rep()->base);
-    if (a.p.psize != b.p.psize or a.p.bits != b.p.bits)
-        return false;
+    // A compact pointer carries its base's size and bits, a heap one (a
+    // forward tag's stand-in) its own: only the bases compare.
     if (a.p.pk == kindPtr)
         return sameType(ptrBase(a), ptrBase(b));
+    if (a.p.psize != b.p.psize or a.p.bits != b.p.bits)
+        return false;
+    // A routine's type is made afresh wherever it is written: the result and
+    // the parameters say whether two agree.
+    if (a.p.pk == kindRoutine)
+        return typeCheck(a, b);
     return a.p.pk == kindReal or a.p.pk == kindVoid or a.rep() == b.rep();
 } /* sameType */
 

@@ -1,0 +1,29 @@
+// Pointers to a structure declared before it is defined, as the kernel's
+// headers have them: a parameter's and a variable's are the same type; a
+// structure defined with declarators after it, a pointer to itself among its
+// members, gives them pointers to it; a routine pointer's parameter written
+// inside that definition takes the structure; and a definition's parameters
+// match its prototype's, routine pointers among them.
+int printf(char *, ...);
+struct proc;
+int pid(struct proc *p);
+struct proc *cur;
+struct node { int v; struct node *next; void (*visit)(struct node *); } *head, a, b;
+int total;
+void add(struct node *n) { total += n->v; }
+int apply(int (*f)(struct proc *), struct proc *p);
+int apply(int (*f)(struct proc *), struct proc *p) { return f(p) + 1; }
+struct proc { int id; } proc0;
+int pid(struct proc *p) { return p->id; }
+int main(int argc, char **argv) {
+    struct node *n;
+    proc0.id = 41;
+    cur = &proc0;
+    a.v = 3; a.next = &b; a.visit = add;
+    b.v = 4; b.next = 0; b.visit = add;
+    head = &a;
+    for (n = head; n; n = n->next)
+        (*n->visit)(n);
+    printf("%d %d %d\n", pid(cur), apply(pid, cur), total);
+    return 0;
+}

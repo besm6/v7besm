@@ -6,7 +6,7 @@ int printf(char *, ...);
  *
  *   1. const op const           -> folded at compile time.
  *   2a. expr  /  (1<<k)          -> single shift right (ASN) via the
- *                                  card(arg2)==1 fast path in
+ *                                  popcount(arg2)==1 fast path in
  *                                  genConstDiv.
  *   2b. expr  /  const (other)   -> multiplication by a reciprocal worked
  *                                  out at compile time, then the residual
