@@ -12451,6 +12451,7 @@ void programme(int64_t & argRetSizePtr, IdentRecPtr const argProcName,
         // so 'cell *pick(int)' returns a pointer.  Taken after the declarator
         // for that reason; the redefinition test below compares it against the
         // declaration's return type, which was recorded the same way.
+    L13002:
         typedRetType = d.type;
         done = typedRetType == voidType;
         isPredefined = false;
@@ -12638,6 +12639,9 @@ L13001:         moreDecls = (SY == COMMA);
                     d = parseOneDeclarator(baseTy, forwardRef);
                     lookup2 = lookupMode = lookUse;
                     noExtentOk = false;
+                    // A routine among the variables: the routine's path.
+                    if (d.ptrOnly and SY == LPAREN)
+                        goto L13002;
                 }
             }
             checkSymAndRead(SEMICOLON);
@@ -12728,7 +12732,11 @@ L13001:         moreDecls = (SY == COMMA);
                 myrollup(curRout.scopeBound);
                 goto L23301;
             }
-            checkSymAndRead(SEMICOLON);
+            // A prototype may be followed by more declarators.
+            bool moreProtos;
+            moreProtos = SY == COMMA;
+            if (not moreProtos)
+                checkSymAndRead(SEMICOLON);
             /* At file scope, or said extern, a declaration without a body is
                an external routine, as in C, unless it is static or the file
                defines it after all.  A prototype may be restated: its header
@@ -12738,6 +12746,17 @@ L13001:         moreDecls = (SY == COMMA);
             curIdRec->r2.level = formalWords;
             curIdRec->setPreDef(curRout.preDefHead);
             curRout.preDefHead = curIdRec;
+            if (moreProtos) {
+                curFrameRegTemplate = curFrameRegTemplate - frameRegTemplate;
+                curProcNesting = curProcNesting - 1;
+                lookup2 = lookupMode = lookDef;
+                inSymbol();
+                noExtentOk = true;
+                d = parseOneDeclarator(baseTy, forwardRef);
+                lookup2 = lookUse;
+                noExtentOk = false;
+                goto L13002;
+            }
 L23301:
             /* Nothing to unhash: a formal is entered in the symbol table
                only by makeFormals, above the scope mark, and exitScope has

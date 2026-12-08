@@ -13,7 +13,9 @@ Error 41: No comma or parenthesis, or too few args
    34      sum();
 ^^^^^          01
 Error 96:  Required token not found:  RIGHT PAREN 
+Error 3: Missing identifier 
+Error 99:  Required token not found:  SEMICOLON 
 Error 104:  Required token not found:  BEGIN 
    37  int notlast(int a, ..., int b);
-^^^^^                        0   1
- IN 37 LINES 8 ERRORS
+^^^^^                        0   1  23
+ IN 37 LINES 10 ERRORS

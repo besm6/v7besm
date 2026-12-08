@@ -734,7 +734,10 @@ definition, so `<ctype.h>`'s `_ctype_` came out a block of zeros. `<ctype.h>` wo
 P2C's `assembler` and `fortran` after a parameter list are gone: once a prototype was external by
 itself, `assembler` only set a flag that made the routine's type differ from an ordinary one's, and
 `fortran` was a relic of the Dubna library. A call compiles to the same code either way. A
-prototype may be repeated, as in C, and `extern` on one changes nothing at file scope.
+prototype may be repeated, as in C, and `extern` on one changes nothing at file scope. One declaration
+may declare several routines, and variables among them, `void scread(dev_t), scwrite(dev_t);`: a
+prototype followed by a comma, or a declarator with a parameter list after a variable, goes back to
+where a declarator is told routine from variable (`test/run/proto_list.p2c`).
 
 Inside a routine, `extern` on a variable gives it no storage: the file's own variable of that name,
 if one is in sight, static or not, is the one meant, and otherwise an external

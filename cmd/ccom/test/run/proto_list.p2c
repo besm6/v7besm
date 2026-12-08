@@ -1,0 +1,16 @@
+// Several routines declared in one declaration, and a variable after them,
+// as C allows: void scread(dev_t), scwrite(dev_t);
+int printf(char *, ...);
+void a(int), b(int, int);
+int c(void), d, *e(int *);
+void a(int x) { b(x, x + 1); }
+void b(int x, int y) { d = x * 10 + y; }
+int c(void) { return d + 1; }
+int *e(int *p) { return p + 1; }
+int main(int argc, char **argv) {
+    int v[2];
+    v[1] = 7;
+    a(3);
+    printf("%d %d %d\n", d, c(), *e(v));
+    return 0;
+}

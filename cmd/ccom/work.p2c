@@ -1047,7 +1047,7 @@ routState saved;
            so 'cell *pick(int)' returns a pointer.  Taken after the declarator
            for that reason; the redefinition test below compares it against the
            declaration's return type, which was recorded the same way. */
-        typedRetType  =  curDeclarator.typ;
+L13002: typedRetType  =  curDeclarator.typ;
         declFlag  =  typedRetType == voidType;
         isPredefined  =  false;
         /* A definition restates the whole header, so a redefinition is a
@@ -1242,6 +1242,9 @@ L13001:         moreDecls  =  (SY == COMMA);
                     parseOneDeclarator(&curDeclarator, specType, isForwardRef);
                     lookup2  =  lookupMode  =  lookUse;
                     noExtentOk  =  false;
+                    /* A routine among the variables: the routine's path. */
+                    if (curDeclarator.ptrOnly && SY == LPAREN)
+                        goto L13002;
                 }
             }
             checkSymAndRead(SEMICOLON);
@@ -1336,7 +1339,10 @@ L13001:         moreDecls  =  (SY == COMMA);
                 myrollup((int)curRout.scopeBound);
                 goto L23301;
             }
-            checkSymAndRead(SEMICOLON);
+            /* A prototype may be followed by more declarators. */
+            moreDecls  =  SY == COMMA;
+            if (! moreDecls)
+                checkSymAndRead(SEMICOLON);
             /* At file scope, or said extern, a declaration without a body is
                an external routine, as in C, unless it is static or the file
                defines it after all.  A prototype may be restated: its header
@@ -1352,9 +1358,21 @@ L13001:         moreDecls  =  (SY == COMMA);
                only by makeFormals, above the scope mark, and exitScope has
                already dropped it.  A declaration without a body never made
                one at all. */
-L23301:     ;
             curFrameRegTemplate -= frameRegTemplate;
             --curProcNesting;
+            if (moreDecls) {
+                lookup2  =  lookupMode  =  lookDef;
+                inSymbol();
+                noExtentOk  =  true;
+                parseOneDeclarator(&curDeclarator, specType, isForwardRef);
+                lookup2  =  lookUse;
+                noExtentOk  =  false;
+                goto L13002;
+            }
+            goto L23302;
+L23301:     curFrameRegTemplate -= frameRegTemplate;
+            --curProcNesting;
+L23302:     ;
         }
         markTypeSym();
         }
