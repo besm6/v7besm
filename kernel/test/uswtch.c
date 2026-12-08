@@ -49,7 +49,7 @@ struct trap;
 extern int rt_r1, rt_r2, rt_r3, rt_r4, rt_r5, rt_r6, rt_r7, rt_r15;
 
 // intr.c hands this to clock(); no frame is built here, so it stays 0 and is unread.
-int *intrframe;
+int *intrfrm;
 
 // The two process images, one page each (USIZE == PGSZ == 1024), above 0100000 and so out of
 // reach of an unmapped access -- which is the whole reason uflush/uload need a window.

@@ -21,7 +21,7 @@
 //   * МГРП SURVIVES.  clock() leaves spl1 behind and nothing in the return-from-interrupt path
 //     restores the level (`выпр' restores БлПр, not МГРП), so extintr() has to.  If it does not,
 //     mgrp comes back 0 and the machine is deaf from the first tick on.
-//   * THE FRAME WENT TO ITS OWN CELL.  `intrframe' must hold the stack base (the tick came from
+//   * THE FRAME WENT TO ITS OWN CELL.  `intrfrm' must hold the stack base (the tick came from
 //     user, so the gate's conditional switch had to fire) and u.u_ar0 must be untouched -- it
 //     belongs to whatever the tick interrupted, and in the real kernel that may be an exec() or a
 //     sendsig() about to write the resumed PC through it.
@@ -76,7 +76,7 @@ void drainbrz(void);
 extern unsigned mgrp;
 
 // crt0c.S: where intrgate published the frame base.  Still there after the tick.
-extern int *intrframe;
+extern int *intrfrm;
 
 // Must match the EQUs in crt0c.S.
 #define USPV  070010U // forged r15, and the physical stack-switch sentinel
@@ -339,7 +339,7 @@ void report(void)
     // gate's conditional switch had to fire -- and it went to the private cell, NOT to u.u_ar0.
     // u_ar0 belongs to whatever the tick interrupted; a gate that wrote it here would be silently
     // corrupting an interrupted exec() or sendsig() in the real kernel.
-    if (intrframe != ustkbase)
+    if (intrfrm != ustkbase)
         mask |= F_FRAME;
     if (u.u_ar0 != 0)
         mask |= F_FRAME;

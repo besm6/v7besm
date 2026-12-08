@@ -191,10 +191,10 @@ save_c:  .word 0                // M16 -- the C register / address modifier
 save_sp: .word 0                // interrupted M15 (the stack pointer)
 
 // The frame base `intrgate' publishes for clock() -- see that gate's header.  Here beside the
-// temp cells for the same reason they are here: a bare 12-bit `atx intrframe' needs it below
+// temp cells for the same reason they are here: a bare 12-bit `atx intrfrm' needs it below
 // 07777, and an escape would emit a `мода' that clobbers M[16].
-        .globl  intrframe
-intrframe: .word 0              // struct trap * -- valid only inside `intrgate'
+        .globl  intrfrm
+intrfrm: .word 0                // struct trap * -- valid only inside `intrgate'
 
 // ============================================================================
 // Kernel entry point
@@ -272,7 +272,7 @@ _start:
 //     (the kernel never issues one), so the DOOR never nests, the frame is always at [ustkbase],
 //     and the C side takes void and finds it at u.u_stack.  (What does nest above that frame is an
 //     external interrupt, once the gate opens the level below -- `intrgate's conditional switch is
-//     there precisely for it, and clock() reads its frame out of `intrframe' for the same reason.)
+//     there precisely for it, and clock() reads its frame out of `intrfrm' for the same reason.)
 //
 //   * THE GATE OPENS THE INTERRUPT LEVEL before it calls C.  The hardware forces БлПр on at the
 //     vector, and БлПр is this kernel's interrupt priority (kernel/intr.c), so without the three
@@ -592,14 +592,14 @@ trapgate:
 //            frame then builds at that base (from user) or on top of the interrupted kernel stack
 //            (nested), which is exactly reg.h's "the frame lives on the kernel stack".
 //
-// THE GATE PUBLISHES THE FRAME BASE IN `intrframe', and this is the one door in the file that has
+// THE GATE PUBLISHES THE FRAME BASE IN `intrfrm', and this is the one door in the file that has
 // to publish anything.  It is the direct consequence of the conditional switch above.  `trapgate'
 // and `sysgate' switch unconditionally, so their frame base is not something they discover -- it is
 // the link-time constant &u.u_stack, and trap()/syscall() just spell it (`(struct trap *)u.u_stack').
 // Here the base is either [ustkbase] or the interrupted kernel r15, known only at run time, so
 // clock() cannot spell it: on a tick nested inside a syscall, u.u_stack holds the SYSCALL's frame,
 // whose SPSW says user -- clock() would charge u_utime and profile at a stale user PC.  Hence
-// `ita 15' / `atx intrframe' at `extk' below.  It costs two instructions and no argument: the call
+// `ita 15' / `atx intrfrm' at `extk' below.  It costs two instructions and no argument: the call
 // stays the bare `13 vjm extintr', which returns M15 unchanged at F+21, `intret's precondition
 // (doc/Besm6_Calling_Conventions.md, "On Return").
 //
@@ -650,7 +650,7 @@ extk:                               // M15 = frame base F (ustkbase, or the inte
 
         // --- publish the frame base for clock() (see the header) ---
         ita     15                  // A := F -- the `aax' result it overwrites is dead here
-        atx     intrframe           // a plain cell, bare-addressed: no escape, no M16 touched
+        atx     intrfrm             // a plain cell, bare-addressed: no escape, no M16 touched
 
         // --- fill the reg.h frame at [M15 ..] (§6).  xts/its always adjust M15, so it
         //     walks F -> F+21; M1-M14 and IRET/SPSW are read live, the five spills replayed. ---

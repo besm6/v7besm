@@ -158,7 +158,7 @@ dev_t rootdev = makedev(0, 0);
 dev_t swapdev = 0;
 daddr_t swplo = 0;
 
-int *intrframe; // extintr() dereferences it only on the timer arm
+int *intrfrm; // extintr() dereferences it only on the timer arm
 
 // The instrumentation dev/md.c keeps; kernel/main.c defines these in the kernel.  Nothing
 // here reads them -- mdtest is where they are held to account.

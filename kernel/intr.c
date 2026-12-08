@@ -31,10 +31,10 @@ void mbintr(void); // the drum driver's half of the dispatch below (kernel/dev/m
 void mdintr(void); // and the disk driver's (kernel/dev/md.c)
 
 // The frame the 0501 gate built, and the handler that wants it.  besm6.S publishes the
-// frame base in `intrframe' because that gate's stack switch is conditional and the base
+// frame base in `intrfrm' because that gate's stack switch is conditional and the base
 // is therefore a run-time value -- see the header over intrgate.  `struct trap' is only
 // forward-declared: this file hands the pointer on and has no business knowing its shape.
-extern int *intrframe;
+extern int *intrfrm;
 struct trap;
 void clock(struct trap *tr);
 
@@ -271,7 +271,7 @@ void extintr(void)
             // flip-flop (not one of GRP_WIRED_BITS), and the timer free-runs: clearing
             // it afterwards would erase a tick that arrived while clock() was running.
             __besm6_mod(MOD_GRPCLR, ~GRP_TIMER);
-            clock((struct trap *)intrframe);
+            clock((struct trap *)intrfrm);
             continue;
         }
         if (grp & (GRP_DRUM1_FREE | GRP_DRUM2_FREE)) {

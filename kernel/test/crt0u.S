@@ -245,7 +245,7 @@ extk:                           // M15 = frame base F (ustkbase, or the interrup
 
         // --- publish the frame base for clock() (kernel/besm6.S does the same) ---
         ita     15              // A := F -- the `aax' result it overwrites is dead here
-        atx     intrframe       // a plain cell, bare-addressed: no escape, no M16 touched
+        atx     intrfrm         // a plain cell, bare-addressed: no escape, no M16 touched
 
         // --- FULSAV: fill the reg.h frame at [M15 ..] (§6); xts/its walk M15 F -> F+21 ---
         xta     save_a
@@ -333,8 +333,8 @@ save_c:  . = . + 1
 save_sp: . = . + 1
 
 // The frame base intrgate publishes for clock(); see kernel/besm6.S.
-        .globl  intrframe
-intrframe: . = . + 1
+        .globl  intrfrm
+intrfrm: . = . + 1
 
 // The kernel stack _start seeds and intrgate switches to.  The label is the low end; the stack
 // grows up into the reservation.  Well clear of USPV = 074000.

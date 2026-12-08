@@ -101,7 +101,7 @@ extern unsigned mgrp; // intr.c's shadow of МГРП, which cannot be read back
 // The environment kernel/dev/mb.c and kernel/intr.c name.
 // -------------------------------------------------------------------------
 
-int *intrframe; // extintr() dereferences it only on the timer arm
+int *intrfrm; // extintr() dereferences it only on the timer arm
 
 // The instrumentation dev/mb.c keeps; kernel/main.c defines these in the kernel.  Checked
 // below rather than merely defined -- kernel/test/mdtest carries the fuller version of the

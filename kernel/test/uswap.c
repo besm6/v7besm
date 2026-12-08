@@ -89,7 +89,7 @@ int maxmem;
 int mpid;
 time_t time;
 int lbolt;
-int *intrframe; // extintr() dereferences it only on the timer arm
+int *intrfrm; // extintr() dereferences it only on the timer arm
 
 // The instrumentation dev/mb.c keeps; kernel/main.c defines these in the kernel.  Nothing
 // here reads them -- mbtest is where they are held to account.

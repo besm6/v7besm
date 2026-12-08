@@ -33,7 +33,7 @@ void halt(int status);
 struct trap;
 
 // intr.c hands this to clock(); no frame is built here.
-int *intrframe;
+int *intrfrm;
 
 // Physical layout.  proc[0]'s image is one page at 0100000 -- USIZE words, the u-area and
 // nothing else, exactly as main() sets it up in the real kernel -- and everything above that

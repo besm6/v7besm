@@ -289,7 +289,7 @@ runs in supervisor mode with БлП clear, so a БлП test would misread a faul
   argument. This is legitimate only because there is no `nofault` path (§1): a supervisor fault is
   a kernel bug, and resetting r15 under a panic costs nothing.
 - `intrgate` switches **conditionally** — it genuinely nests — so its frame base is a run-time
-  value, and it publishes it in a private `intrframe` cell for `clock()`. Using `u.u_ar0` for this
+  value, and it publishes it in a private `intrfrm` cell for `clock()`. Using `u.u_ar0` for this
   was tried and is wrong: a tick nested inside a syscall would overwrite the interrupted syscall's
   `u_ar0`, and `exec()` and `sendsig()` write through that pointer from paths that sleep.
 

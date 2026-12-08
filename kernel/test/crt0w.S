@@ -24,7 +24,7 @@
 //
 // The 0501 gate is crt0.s's short save, not the kernel's FULSAV: extintr() is an ordinary C
 // function that preserves r1-r7 and r15, so the accumulator, r8-r14 -- and the C register --
-// are all that is left to save.  No frame is built, hence `intrframe' is a plain cell
+// are all that is left to save.  No frame is built, hence `intrfrm' is a plain cell
 // (uswtch.c defines it) and this test's clock() stub ignores it.
 //
 // THE C REGISTER IS PART OF "ALL THAT IS LEFT", and this file said otherwise until uswap.

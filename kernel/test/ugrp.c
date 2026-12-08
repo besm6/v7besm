@@ -90,7 +90,7 @@ int spl1(void);
 
 // Where the kernel's 0501 gate publishes the frame base.  extintr() dereferences it only
 // on the GRP_TIMER arm, and clock() below ignores it, so a null cell is enough.
-int *intrframe;
+int *intrfrm;
 
 struct trap;
 

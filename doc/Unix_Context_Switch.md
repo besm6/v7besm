@@ -38,7 +38,7 @@ document says what each routine must do; this one walks the path they form.
   - [3. The trap frame](#3-the-trap-frame)
   - [4. The five temp cells, and why only five](#4-the-five-temp-cells-and-why-only-five)
   - [5. The stack switch](#5-the-stack-switch)
-    - [`intrframe` — a conditional frame base has to be published](#intrframe--a-conditional-frame-base-has-to-be-published)
+    - [`intrfrm` — a conditional frame base has to be published](#intrfrm--a-conditional-frame-base-has-to-be-published)
   - [6. The fill](#6-the-fill)
   - [7. A fault, in C](#7-a-fault-in-c)
     - [The PC fixup](#the-pc-fixup)
@@ -137,7 +137,7 @@ word it lands on*:
 | Gate | Vector | C handler | Discipline |
 |---|---|---|---|
 | `trapgate` | `0500`, internal fault | `trap()`, `trap.c` | full save; **unconditional** stack switch; PC fixup in C |
-| `intrgate` | `0501`, external (ГРП) | `extintr()`, `intr.c` | full save; **conditional** switch; publishes `intrframe` |
+| `intrgate` | `0501`, external (ГРП) | `extintr()`, `intr.c` | full save; **conditional** switch; publishes `intrfrm` |
 | `sysgate` | `0577` (э77) | `syscall()`, `syscall.c` | full save; unconditional switch; no PC fixup |
 | `badext` | `0550`–`0576` | `badextr()`, `syscall.c` | as `sysgate`; posts SIGILL |
 
@@ -307,17 +307,17 @@ extk:                               // M15 = frame base F (ustkbase, or the inte
 so a БлП test would misclassify a fault taken mid-`copyin` and reset М15 out from under the syscall
 frame.
 
-### `intrframe` — a conditional frame base has to be published
+### `intrfrm` — a conditional frame base has to be published
 
 Because the switch is conditional, `intrgate`'s frame base is a **run-time** value, not something the
 C side can spell. So the gate publishes it, in two instructions:
 
 ```
         ita     15                  // A := F -- the `aax' result it overwrites is dead here
-        atx     intrframe           // a plain cell, bare-addressed: no escape, no M16 touched
+        atx     intrfrm           // a plain cell, bare-addressed: no escape, no M16 touched
 ```
 
-and `clock()` reads it as `clock((struct trap *)intrframe)`.
+and `clock()` reads it as `clock((struct trap *)intrfrm)`.
 
 It has to be a **private cell, not `u.u_ar0`** — which was the obvious candidate, being v7's own name
 for the current register frame. Three reasons it is wrong here:
@@ -624,7 +624,7 @@ as "the run is over". So it spins at spl0 on a `volatile int idling` that `extin
 servicing anything at all. The same flag carries `clock()`'s idle accounting, because a PC
 comparison would have to be calibrated against what the hardware saves.
 
-`clock()` takes its frame from `intrframe`, for the reasons in §5.
+`clock()` takes its frame from `intrfrm`, for the reasons in §5.
 
 ## 10. The exit
 

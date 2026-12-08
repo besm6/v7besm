@@ -179,7 +179,7 @@ extern unsigned mdretries; // exchanges md.c re-issued for the current request
 // The environment kernel/dev/md.c and kernel/intr.c name.
 // -------------------------------------------------------------------------
 
-int *intrframe; // extintr() dereferences it only on the timer arm
+int *intrfrm; // extintr() dereferences it only on the timer arm
 
 // The instrumentation dev/md.c keeps; kernel/main.c defines these in the kernel.  They are
 // CHECKED here and not merely defined: this is the only environment in the tree where the

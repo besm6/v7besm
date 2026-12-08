@@ -33,7 +33,7 @@ struct callo callout[NCALL]; // the callout table; sys/callo.h only declares it
 // 	alarm clock signals
 // 	jab the scheduler
 //
-// The frame comes by pointer, from the `intrframe' cell the 0501 gate publishes it in.
+// The frame comes by pointer, from the `intrfrm' cell the 0501 gate publishes it in.
 // clock() cannot find it the way trap() does: the interrupt gate's stack switch is
 // conditional, so the frame sits at the base of the kernel stack only when the tick came
 // from user -- when it nested inside a syscall, u.u_stack holds the syscall's frame, whose

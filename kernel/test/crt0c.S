@@ -14,7 +14,7 @@
 //     here in .bss (in the kernel it is the absolute page at 074000), with `ustkbase' pointed at
 //     u.u_stack by main(), exactly as crt0s.S does.  The gate's stack is then inside `u', which
 //     is where clock()'s C frames want to be.
-//   * intrgate publishes the frame base in `intrframe' for clock() to read, so that cell is
+//   * intrgate publishes the frame base in `intrfrm' for clock() to read, so that cell is
 //     reserved here, the way kernel/besm6.S reserves it for the real kernel.
 //
 // The pieces:
@@ -86,8 +86,8 @@ save_c:  .word 0                // M16 -- the C register / address modifier
 save_sp: .word 0                // interrupted M15 (the stack pointer)
 
 // The frame base intrgate publishes for clock(); see kernel/besm6.S.
-        .globl  intrframe
-intrframe: .word 0              // struct trap * -- valid only inside intrgate
+        .globl  intrfrm
+intrfrm: .word 0                // struct trap * -- valid only inside intrgate
 
         .globl  _start
 _start:
@@ -156,7 +156,7 @@ uprog:
 // doc/Dubna_Context_Switch.md §4/§6/§7 are the authority for every step, and
 // doc/Unix_Context_Switch.md §1/§5 for the registers the hardware does not save.  The four
 // saves it exists for (R, Y, M[16], the r15 switch) are uintr's subject, not this test's --
-// what matters here is the `atx intrframe' below, which is how clock() learns where the frame is.
+// what matters here is the `atx intrfrm' below, which is how clock() learns where the frame is.
 //
 // The temp cells are addressed BARE (no `< sym >' utc escape): an escape emits a `мода' that loads
 // M[16], which would overwrite the very C register the gate is saving.
@@ -182,7 +182,7 @@ extk:                           // M15 = frame base F (ustkbase, or the interrup
 
         // --- publish the frame base for clock() (kernel/besm6.S does the same) ---
         ita     15              // A := F -- the `aax' result it overwrites is dead here
-        atx     intrframe       // a plain cell, bare-addressed: no escape, no M16 touched
+        atx     intrfrm         // a plain cell, bare-addressed: no escape, no M16 touched
 
         // --- FULSAV: fill the reg.h frame at [M15 ..] (§6); xts/its walk M15 F -> F+21 ---
         xta     save_a
