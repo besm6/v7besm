@@ -8710,6 +8710,13 @@ static void irPut(int64_t w)
         putc(int((w >> i) & 0377), irFile);
 }
 
+// A file of the IR that cannot be: said, and the end.
+[[noreturn]] static void irFail(const char *what)
+{
+    fprintf(stderr, "%s: IR: %s\n", progname, what);
+    exit(1);
+}
+
 // An integer, as the machine has it: 41 bits, two's complement.
 static void irW(int64_t w)
 {
@@ -8787,8 +8794,7 @@ static void irType(TPtr t)
     if (code != 7)
         return;
     if (++irDepth > 64) {
-        fprintf(stderr, "%s: IR: types nested too deep\n", progname);
-        exit(1);
+        irFail("types nested too deep");
     }
     TypesPtr r = t.rep();
     int64_t kind = irRepKind(t);
@@ -8891,9 +8897,7 @@ static void irTree(ExprPtr e)
     case STANDPROC: case ALNUM: case INDCALL:
         break;
     case NOOP: case STKLVAL:
-        fprintf(stderr, "%s: IR: a code generator's node in a tree\n",
-                progname);
-        exit(1);
+        irFail("a code generator's node in a tree");
     default:
         has1 = e->expr1 != NULL;
         has2 = e->expr2 != NULL;
@@ -10013,8 +10017,7 @@ static int64_t irRP()
     bool eof = false;
     int64_t w = irGetWord(eof);
     if (eof) {
-        fprintf(stderr, "%s: IR: the file ends in a record\n", progname);
-        exit(1);
+        irFail("the file ends in a record");
     }
     return w;
 }
@@ -10098,6 +10101,8 @@ static TPtr irTypeIn()
         r->rparams = irSigIn();
         r->rflags = irRP();
         break;
+    default:
+        irFail("a record of an unknown kind of type");
     }
     return t;
 }
@@ -10132,8 +10137,9 @@ static IdentRecPtr irIdIn()
     case STATICID: {
         int64_t v = irR();
         // An external's value is its symbol, which this pass allocated.
-        if (v >= 074000 and findExtern(id->id))
-            v = findExtern(id->id);
+        if (v >= 074000)
+            if (int64_t sym = findExtern(id->id))
+                v = sym;
         id->value() = v;
     } break;
     case REGID:
@@ -10235,8 +10241,7 @@ static void irReadAll()
         bool eof = false;
         int64_t h = irGetWord(eof);
         if (eof) {
-            fprintf(stderr, "%s: IR: no END record\n", progname);
-            exit(1);
+            irFail("no END record");
         }
         int64_t kind = h >> 42;
         setup(recMark);
@@ -10277,9 +10282,7 @@ static void irReadAll()
             break;
         case IR_ROUTINE: {
             if (routMark) {
-                fprintf(stderr, "%s: IR: a routine within a routine\n",
-                        progname);
-                exit(1);
+                irFail("a routine within a routine");
             }
             routMark = recMark;
             curRout.procName = irIdIn();
