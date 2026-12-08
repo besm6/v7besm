@@ -8286,6 +8286,12 @@ void factor()
                     }
                     curExpr = mkExpr(TONAME, eltTyp, curExpr, NULL);
                 }
+                // An array cast to a type of another size is its first
+                // element's address, as in C; a one-word array cast to a
+                // word is still its contents.
+                if (curExpr->vt.typ.p.pk == kindArray and
+                    typeSize(curExpr->vt.typ) != typeSize(eltTyp))
+                    curExpr = decayArray(curExpr);
                 castArith(eltTyp, curExpr);
                 convPtr(eltTyp, curExpr);
                 if (typeSize(curExpr->vt.typ) != typeSize(eltTyp))

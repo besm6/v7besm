@@ -1,0 +1,22 @@
+// An array cast to a type of another size is the address of its first
+// element, as in C: (caddr_t)buf, (unsigned)tbl.  A one-word array cast to
+// a word is still its contents (19, 109).
+int printf(char *, ...);
+int tbl[4];
+char name[18] = "abcdefghijklmnopq";
+struct s { int f[3]; } x, *px;
+extern int ext[];
+int ext[2] = { 7, 8 };
+int sum(int *p, int n) { int t; t = 0; while (n--) t += *p++; return t; }
+int main(int argc, char **argv) {
+    char *cp;
+    int *ip;
+    tbl[0] = 1; tbl[1] = 2; tbl[2] = 3; tbl[3] = 4;
+    x.f[0] = 10; x.f[1] = 20; x.f[2] = 30;
+    px = &x;
+    ip = (int *)tbl;
+    cp = (char *)name + 7;
+    printf("%d %d %c", sum(ip, 4), (unsigned)tbl == (unsigned)&tbl[0], *cp);
+    printf(" %d %d %d\n", sum((int *)px->f, 3), *((int *)x.f + 1), sum((int *)ext, 2));
+    return 0;
+}

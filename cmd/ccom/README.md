@@ -700,7 +700,11 @@ after `<stdlib.h>` they are libc's, as in any C program; without it the built-in
 what the compiler's own sources, using no header, count on. An `extern` array may leave its size
 out, and then takes any index, a constant one included: its extent is 0 until a definition gives one
 (`test/run/extern_unsized.p2c`). The address one past an array's end, `&a[N]`, is C's and passes the
-bound check; `a[N]` and `&a[N+1]` do not (`addrElt` in `gen`, `test/bad/index_past_end.p2c`). And an `extern` variable is a reference to a symbol defined elsewhere, no longer a common
+bound check; `a[N]` and `&a[N+1]` do not (`addrElt` in `gen`, `test/bad/index_past_end.p2c`). An
+array cast to a type of another size is its first element's address, as in C (`(caddr_t)buf`,
+`(unsigned)tbl`; `test/run/array_cast.p2c`), where it used to be error 21. A one-word array cast to
+a word is still its contents, as P2C's text comparisons want (`(uword)s1 == (uword)s2`, tests 19 and
+109), so `char b[6]` cast to a pointer reads the six chars, not their address: C code must write `&b[0]`. And an `extern` variable is a reference to a symbol defined elsewhere, no longer a common
 of its declared size: a common satisfies the linker, which then never pulls in the library's
 definition, so `<ctype.h>`'s `_ctype_` came out a block of zeros. `<ctype.h>` works now;
 `<stdlib.h>` stops at `div_t div(int, int)`, a routine returning a struct of two words.
