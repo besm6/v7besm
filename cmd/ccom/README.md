@@ -79,6 +79,18 @@ outlives it. A block's initializers are its statements first (`doInits`); a `reg
 declared after another declaration is an ordinary variable. A block's name may not yet shadow one of
 its routine, which is error 2 (`test/run/block_decls.p2c`, `test/bad/block_decl_scope.p2c`).
 
+**Every kernel source compiles** (2026-12-08): `test/kernel.sh` preprocesses the 38 files of
+`kernel/CMakeLists.txt`'s `KSRC` as the kernel build does and counts the errors, 0 under `b6ccom` and 0
+under the native passes (`NATIVE=1`, which also checks that their text is `b6ccom`'s, byte for byte).
+It was 119 at the start: what it took is this README's account of tags, `register`, `_Static_assert`,
+null pointers, nested aggregates, the intrinsics, initialized locals, unsized `extern` arrays, casts
+of arrays, `sizeof` without parentheses, compound assignment to packed members, addresses and nested
+braces in initializers, chars that share a word, prototype lists and block declarations, and two old
+code generator bugs found on the way (a logical value inside a condition). The arena is not what
+limits it: pass 1 needs 5,523 of its 11,328 words at most (`dev/tty.c`), pass 2 1,417 of 12,864
+(`slp.c`). Whether a kernel built this way links and boots is a later question: `-lruntime`'s calls,
+`besm6.o` first and `KEND` would have to be checked.
+
 **A register pointer lives in one place for its whole block**: `register T *p = e;` pins `p` in a
 free register of r2..r6, or, when none is left, in a frame slot that is loaded into M14 before each
 use, so nothing is reloaded after a call; `genEntry` used to reload M14 after every call for each
