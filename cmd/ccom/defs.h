@@ -331,6 +331,7 @@ typedef struct {
     int bodyBlock;
     irptr retRec, preDefHead, typelist, scopeBound;
     irptr regFormals;           // register formals, chained through list
+    eptr inits;                 // initialized locals' assignments, last first
     int labFence;
 } routState;
 //

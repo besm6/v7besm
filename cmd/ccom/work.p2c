@@ -233,6 +233,51 @@ static void parseDecls(int declKind) {
  /* parseConstDeclValue */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* An automatic variable's initializer is an assignment, made after the
+   entry and in the order written (emitInits).  One of more than a word --
+   an array, a structure -- is not done. */
+static void localInit(irptr var) {
+tptr t;
+eptr e;
+    t  =  var->typ;
+    if (typeSize(t) != 1) {
+        error(errVarTooComplex);
+        parseInitializer(var);
+        return;
+    }
+    inSymbol();
+    readNext  =  false;
+    expression();
+    e  =  curExpr;
+    if (t.p.pk == kindPtr)
+        e  =  decayArray(e);
+    if (! typeCheck(t, e->typ) && ! castArith(t, &e) &&
+        ! (isCharPtr(t) && isCharPtr(e->typ)))
+        error(33); /* errIllegalTypesForAssignment */
+    convPtr(t, &e);
+    e  =  mkExpr(ASSIGNOP, t, mkExpr(GETVAR, t, (eptr)var, NULL), e);
+    curRout.inits  =  mkExpr(NOOP, t, curRout.inits, e);
+} /* localInit */
+//
+/* The initialized locals' assignments, one statement each. */
+static void emitInits() {
+eptr l, next, ordered;
+cgframe f;
+    ordered  =  NULL;
+    for (l = curRout.inits; l; l = next) {
+        next  =  l->expr1;
+        l->expr1  =  ordered;
+        ordered  =  l;
+    }
+    for (l = ordered; l; l = l->expr1) {
+        cgStmt(&f);
+        cgExpr(l->expr2);
+        cgEndStmt(&f);
+    }
+    curRout.inits  =  NULL;
+} /* emitInits */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 static void defineRoutine(int bodyBlock) {
 irptr mainRec;
 sigptr mainSig;
@@ -255,6 +300,7 @@ sigptr mainSig;
     }
     lookup2  =  lookUse;
     cgRoutine();
+    emitInits();
     if (! bodyBlock && SY != BEGINSY && CH != '\0')
         requiredSymErr(BEGINSY);
     if (bodyBlock) {
@@ -771,6 +817,7 @@ routState saved;
     curRout.localSize  =  *curRout.retSizePtr;
     curRout.retRec  =  sretRec;
     curRout.regFormals  =  regFormals;
+    curRout.inits  =  NULL;
     freshState();
     if (curProcNesting == 1 && curRout.localSize == 0) {
         mainProgram();          // reads the first token itself
@@ -1084,12 +1131,13 @@ routState saved;
                     symHash[curDeclarator.bucket]  =  curIdRec;
                 }
                 if (regDecl && curProcNesting != 1 && ! staticDecl &&
-                    ! externDecl && SY != BECOMES &&
-                    isWordPtr(curDeclarator.typ)) {
+                    ! externDecl && isWordPtr(curDeclarator.typ)) {
                     curIdRec->pck.p.cl  =  REGID;
                     curIdRec->value  =  0;
                     curIdRec->list  =  curRout.regFormals;
                     curRout.regFormals  =  curIdRec;
+                    if (SY == BECOMES)
+                        localInit(curIdRec);
                     goto L13001;
                 }
                 jj  =  typeSize(curDeclarator.typ);
@@ -1156,9 +1204,12 @@ routState saved;
                         curRout.localSize += jj;
                     curExternFile  =  NULL;
                 }
-                if (SY == BECOMES) {
-                    if ((curProcNesting != 1) && ! staticDecl)
-                        error(errVarTooComplex); /* load-time init: globals only */
+                if (SY == BECOMES && curProcNesting != 1 && ! staticDecl &&
+                    ! externDecl) {
+                    localInit(curIdRec);
+                } else if (SY == BECOMES) {
+                    if (externDecl && curProcNesting != 1)
+                        error(errVarTooComplex);
                     parseInitializer(curIdRec);
                     if (curDeclarator.typ.p.pk == kindArray &&
                         curDeclarator.typ.rep->asize == 0) {

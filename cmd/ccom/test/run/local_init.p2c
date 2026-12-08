@@ -1,0 +1,36 @@
+// An automatic variable's initializer is an assignment made at each entry,
+// in the order written, so a later one may use an earlier one, a call, a
+// cast or a formal; a register pointer with one is pinned and then set.
+int printf(char *, ...);
+typedef struct { int a, b; } rec;
+rec pool[4];
+int calls;
+int next(void) { return ++calls; }
+int depth(int n) {
+    int here = n * 10, one = next();
+    if (n == 0)
+        return here + one;
+    return depth(n - 1) + here;
+}
+int sum(rec *base, int k) {
+    register rec *p = base + k;
+    register int i = 0, s = p->a;
+    char *msg = "ok";
+    unsigned mask = k ? 07 : 0;
+    for (i = 0; i < k; ++i)
+        s += pool[i].b;
+    printf("%s %o ", msg, mask);
+    return s;
+}
+int main(int argc, char **argv) {
+    int i, total = 0;
+    int *cp = &total;
+    for (i = 0; i < 4; ++i) {
+        pool[i].a = i + 1;
+        pool[i].b = 10 * (i + 1);
+    }
+    *cp = depth(2);
+    printf("%d %d\n", total, calls);
+    printf("%d\n", sum(pool, 3));
+    return 0;
+}

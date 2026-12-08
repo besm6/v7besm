@@ -1546,6 +1546,7 @@ struct RoutState {
     bool bodyBlock;
     IdentRecPtr retRec;         // where a wide result goes, or NULL
     IdentRecPtr regFormals;     // register formals, chained through list()
+    ExprPtr inits;              // initialized locals' assignments, last first
     IdentRecPtr preDefHead, typelist, scopeBound;
     int64_t labFence;
 };
@@ -11305,6 +11306,49 @@ void outputObjFile()
 
 
 
+/* An automatic variable's initializer is an assignment, made after the
+   entry and in the order written (emitInits).  One of more than a word --
+   an array, a structure -- is not done. */
+static void localInit(IdentRecPtr var)
+{
+    TPtr t = var->typ;
+    if (typeSize(t) != 1) {
+        error(errVarTooComplex);
+        parseInitializer(var);
+        return;
+    }
+    inSymbol();
+    readNext = false;
+    expression();
+    ExprPtr e = curExpr;
+    if (t.p.pk == kindPtr)
+        e = decayArray(e);
+    if (not typeCheck(t, e->vt.typ) and not castArith(t, e) and
+        not (isCharPtr(t) and isCharPtr(e->vt.typ)))
+        error(33); /* errIllegalTypesForAssignment */
+    convPtr(t, e);
+    e = mkExpr(ASSIGNOP, t, mkExpr(GETVAR, t, (ExprPtr)var, NULL), e);
+    curRout.inits = mkExpr(NOOP, t, curRout.inits, e);
+} /* localInit */
+
+/* The initialized locals' assignments, one statement each. */
+static void emitInits()
+{
+    ExprPtr ordered = NULL, next;
+    for (ExprPtr l = curRout.inits; l; l = next) {
+        next = l->expr1;
+        l->expr1 = ordered;
+        ordered = l;
+    }
+    for (ExprPtr l = ordered; l; l = l->expr1) {
+        CgFrame f{};
+        cgStmt(f);
+        cgExpr(l->expr2);
+        cgEndStmt(f);
+    }
+    curRout.inits = NULL;
+} /* emitInits */
+
 void defineRoutine(bool bodyBlock = false)
 {
     IdentRecPtr mainRec = NULL;   /* only read when hasMain says it was found */
@@ -11335,6 +11379,7 @@ void defineRoutine(bool bodyBlock = false)
     }
     lookup2 = lookUse;
     cgRoutine();
+    emitInits();
     if (not bodyBlock and SY != BEGINSY and CH)
         requiredSymErr(BEGINSY);
     if (bodyBlock) {
@@ -11886,6 +11931,7 @@ void programme(int64_t & argRetSizePtr, IdentRecPtr const argProcName,
     curRout.localSize = *curRout.retSizePtr;
     curRout.retRec = sretRec;
     curRout.regFormals = regFormals;
+    curRout.inits = NULL;
     freshState();
     if (curProcNesting == 1 and curRout.localSize == 0) {
         initScalars();          // reads the first token itself
@@ -12199,11 +12245,13 @@ void programme(int64_t & argRetSizePtr, IdentRecPtr const argProcName,
                     symHash[d.bucket] = curIdRec;
                 }
                 if (regDecl and curProcNesting != 1 and not staticDecl and
-                    not externDecl and SY != BECOMES and isWordPtr(d.type)) {
+                    not externDecl and isWordPtr(d.type)) {
                     curIdRec->pck.cl = REGID;
                     curIdRec->value() = 0;
                     curIdRec->list() = curRout.regFormals;
                     curRout.regFormals = curIdRec;
+                    if (SY == BECOMES)
+                        localInit(curIdRec);
                     goto L13001;
                 }
                 jj = typeSize(d.type);
@@ -12266,9 +12314,12 @@ void programme(int64_t & argRetSizePtr, IdentRecPtr const argProcName,
                         curRout.localSize = curRout.localSize + jj;
                     curExternFile = NULL;
                 }
-                if (SY == BECOMES) {
-                    if (curProcNesting != 1 and not staticDecl)
-                        error(errVarTooComplex); /* load-time init: globals only */
+                if (SY == BECOMES and curProcNesting != 1 and
+                    not staticDecl and not externDecl) {
+                    localInit(curIdRec);
+                } else if (SY == BECOMES) {
+                    if (externDecl and curProcNesting != 1)
+                        error(errVarTooComplex);
                     parseInitializer(curIdRec);
                     if (d.type.p.pk == kindArray and
                         d.type.rep()->asize == 0) {
