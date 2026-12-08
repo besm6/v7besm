@@ -1,0 +1,6 @@
+Error 54: Initializer of chars that share words 
+Error 54: Initializer of chars that share words 
+Error 54: Initializer of chars that share words 
+    5  struct sysent tab[2] = { 0, 0, nullsys };
+^^^^^                           0  1        2
+ IN 6 LINES 3 ERRORS

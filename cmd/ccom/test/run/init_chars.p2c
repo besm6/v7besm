@@ -1,0 +1,25 @@
+// A record whose chars share a word takes its initializer member by member,
+// each char in its own share of the word, as the kernel's sysent[] does.
+int printf(char *, ...);
+struct sysent { char narg; char nrarg; int (*call)(int); };
+int nullsys(int a) { return a; }
+int rexit(int a) { return a + 100; }
+struct sysent sysent[4] = {
+    { 0, 0, nullsys },
+    { 1, 1, rexit },
+    { 3, 'x', nullsys },
+};
+static struct sysent bad = { 7, 9, rexit };
+struct tag { int id; char a, b, c; int tail; char name[6]; } tags[] = {
+    { 1, 'p', 'q', 'r', 11, "ab" },
+    { 2, 's', 0, 't', 22, "xyz" },
+};
+int main(int argc, char **argv) {
+    int i;
+    for (i = 0; i < 4; ++i)
+        printf("%d %d ", sysent[i].narg, sysent[i].nrarg);
+    printf("%d %d %d %d %d\n", (*sysent[1].call)(5), (*sysent[2].call)(5), bad.narg, bad.nrarg, (*bad.call)(1));
+    for (i = 0; i < 2; ++i)
+        printf("%d %c%d%c %s %d\n", tags[i].id, tags[i].a, tags[i].b, tags[i].c, tags[i].name, tags[i].tail);
+    return 0;
+}

@@ -1,4 +1,0 @@
-Error 54: Initializer of chars that share words 
-    5  cc s = { 'x', 'y', 5 };
-^^^^^       0
- IN 6 LINES 1 ERRORS

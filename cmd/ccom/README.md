@@ -527,9 +527,11 @@ address of its own type (`char (*)[7]`), and is error 27 where one is asked for.
 one anyway says internal error 206 rather than stepping by words. The address of a packed `char`
 member is a pointer to its byte.
 
-What does not follow `b6cc` yet: an initializer is still a stream of words, one an item, which cannot
-say where in a shared word a `char` goes; until initializers learn the members, with the rest of
-C's (step 6.4), one of chars that share words is error 54 rather than a wrong value. A one-character
+An initializer is a stream of words, one an item, which cannot say where in a shared word a `char`
+goes; so a braced list for a record with packed chars of its own takes its items member by member,
+each char or'ed into its share of the word (`initMembers`, `orInitWord`; `test/run/init_chars.p2c`),
+as the kernel's `sysent[]` wants. Without its braces such a record is still error 54 rather than a
+wrong value, and so is an array of chars that begins inside a word (`packsChars`). A one-character
 literal is still a `char` to `sizeof`, where C says `int`.
 
 The whole of it cost 325 words of image (20,111 to 20,436) and 320 of arena; the line buffer

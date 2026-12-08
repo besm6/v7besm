@@ -31,6 +31,30 @@ inititem *item;
     initPos += count;
 }
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* A record with packed chars of its own, which its initializer gives member
+   by member. */
+static int ownChars(tptr t) {
+irptr f;
+    if (t.p.pk != kindStruct)
+        return false;
+    for (f = t.rep->fields; f; f = f->list)
+        if (f->typ == charType && f->fpk.p.pckfield)
+            return true;
+    return false;
+}
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* A char's share of the word at pos: or'ed into the item already there. */
+static void orInitWord(int pos, int bits) {
+inititem *it;
+    for (it = initList; it; it = it->next)
+        if (it->where == pos && it->count == 1 && ! it->sym && ! it->str) {
+            it->value |= bits;
+            return;
+        }
+    initPos  =  pos;
+    addInitItem(bits, 1);
+}
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 /* An address in an initializer: a variable or routine, or a string's label,
    and the rest of the word -- an offset, a char pointer's marker. */
 static void addAddrItem(irptr sym, int str, int rest) {
@@ -42,11 +66,13 @@ static void addAddrItem(irptr sym, int str, int rest) {
 /* The type of what lands at word w of an object of type t: the member or the
    element there, down to a scalar, a pointer or an array of chars; and in
    atWordRest the word of it that w is. */
-static int atWordRest;
+static int atWordRest, atWordChars;
 static tptr typeAtWord(tptr t, int w) {
 irptr f, at;
+    atWordChars  =  false;
     while (true) {
         atWordRest  =  w;
+        atWordChars |= ownChars(t);
         if (t.p.pk == kindArray && t.p.pad == 0 && ! isCharArray(t) &&
             typeSize(t.rep->base) > 0) {
             w  =  w % typeSize(t.rep->base);
@@ -135,7 +161,8 @@ irptr f;
         return false;
     f  =  t.rep->fields;
     while (f) {
-        if ((f->typ == charType) && f->fpk.p.pckfield || packsChars(f->typ))
+        /* A record's own packed chars are placed member by member. */
+        if (packsChars(f->typ))
             return true;
         if (f->fpk.p.pckfield == 0 && isCharBased(f->typ) && f->fpk.p.shift)
             return true;
@@ -459,6 +486,8 @@ inititem *item;
 /* One item of var's initializer at initPos, start the position of var's
    first word: a string, an address or a constant, with a ':count' fill.  The
    words it took. */
+/* Set while a record's members take their items one by one. */
+static int byMember;
 static int initItem(register irptr var, int start) {
 tptr dest;
 int count, v, scratch, from, end;
@@ -466,6 +495,9 @@ int count, v, scratch, from, end;
        array of chars has its room, zero where the extent was left out and
        the initializer says the size; a pointer takes the string itself. */
     dest  =  typeAtWord(var->typ, initPos - start);
+    /* Words alone cannot say where a char goes: such a record wants braces. */
+    if (atWordChars && ! byMember)
+        error(54); /* errInitPackedChars */
     /* A string fills its array of chars, whatever it leaves unsaid. */
     from  =  initPos;
     end  =  0;
@@ -555,12 +587,49 @@ int size;
     return t;
 } /* subObject */
 //
+static void initNested(irptr var, int start, tptr t, int base);
+/* The items of a record with packed chars of its own, SY past its '{': an
+   item a member, in order, a char or'ed into its share of the word. */
+static void initMembers(irptr var, int start, tptr t, int base) {
+irptr f;
+int scratch;
+unsigned bits;
+    f  =  t.rep->fields;
+    while (SY != ENDSY && CH != '\0' && f) {
+        initPos  =  base + f->pck.p.offset;
+        if (f->typ == charType && f->fpk.p.pckfield) {
+            readNext  =  false;
+            scratch  =  setup();
+            expression();
+            takeConstFromExpr();
+            bits  =  curVal.i & 0377;
+            myrollup(scratch);
+            orInitWord(initPos, bits << f->fpk.p.shift);
+        } else if (SY == BEGINSY)
+            initNested(var, start, f->typ, initPos);
+        else {
+            byMember  =  true;
+            initItem(var, start);
+            byMember  =  false;
+        }
+        f  =  f->list;
+        if (SY != COMMA)
+            break;
+        inSymbol();
+    }
+} /* initMembers */
+//
 /* A braced list for the object of type t at base, SY on its '{': each item
    in turn, a brace a sub-object, which the position then passes. */
 static void initNested(irptr var, int start, tptr t, int base) {
 tptr sub;
 int off;
     inSymbol();
+    if (ownChars(t)) {
+        initMembers(var, start, t, base);
+        checkSymAndRead(ENDSY);
+        return;
+    }
     while (SY != ENDSY && CH != '\0') {
         if (SY == BEGINSY) {
             sub  =  subObject(t, initPos - base, &off);
@@ -597,7 +666,10 @@ int braced, count, scratch, start, off;
     beginInitSeg(var, false);
     start  =  initPos;
     myrollup((int)boundary);
-    while (true) {
+    if (braced && ownChars(var->typ)) {
+        initMembers(var, start, var->typ, start);
+        initWords  =  typeSize(var->typ);
+    } else while (true) {
         if (braced && (SY == LBRACK)) {
             /* A designator moves the destination, so the items no longer
                count off the array from its start and there is nothing to

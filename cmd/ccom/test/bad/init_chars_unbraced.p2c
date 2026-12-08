@@ -1,0 +1,6 @@
+// A record whose chars share a word needs its braces: words alone cannot say
+// where a char goes.
+struct sysent { char narg; char nrarg; int (*call)(int); };
+int nullsys(int a) { return a; }
+struct sysent tab[2] = { 0, 0, nullsys };
+void main(int argc, char **argv) { }
