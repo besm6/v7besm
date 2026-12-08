@@ -10810,6 +10810,8 @@ void parseInitializer(IdentRecPtr var) {
            scalar ends here so the declarator loop can read the next name. */
         if (braced and SY == COMMA) {
             inSymbol();
+            if (SY == ENDSY)
+                break;              // a trailing comma, as C allows
             continue;
         }
         break;

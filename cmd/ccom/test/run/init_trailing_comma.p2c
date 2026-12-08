@@ -1,0 +1,8 @@
+// A braced initializer may end in a comma, as C allows.
+int printf(char *, ...);
+int a[] = { 1, 2, };
+int c[3] = { 5, };
+int main(int argc, char **argv) {
+    printf("%d %d %d %d %d\n", sizeof(a) / sizeof(a[0]), a[1], c[0], c[1], c[2]);
+    return 0;
+}
