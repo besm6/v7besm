@@ -1964,10 +1964,9 @@ void convPtr(TPtr dest, ExprPtr & value)
     TPtr src = value->vt.typ;
     bool thin;
 
-    // A constant converts too -- (caddr_t)(int *)BADDR is a char pointer --
-    // all but the null pointer, which is 0 whatever it points to.
-    if (dest.p.pk != kindPtr or src.p.pk != kindPtr or
-        (value->op == GETENUM and value->lit.ii == 0))
+    // A constant word pointer converts as a variable does, 0 included:
+    // (caddr_t)(int *)0 is byte 0 of word 0, as b6cc has it.
+    if (dest.p.pk != kindPtr or src.p.pk != kindPtr)
         return;
     thin = not isFatPtr(src) or
            (value->op == STANDPROC and value->num2 == fnMALLOC);

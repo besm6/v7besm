@@ -130,7 +130,8 @@ a register pointer's name typed other than as a pointer is the record to pass 2,
 the name's type under a comma (`test/run/regptr_cast.p2c`); and `ialloc()` read `fp->s_inode[...]`
 with `fp` pinned in a frame slot, whose reload into M14 the element's computed index replaced, and then
 the index went through M14 as well: such a base is in M14 now, and the index is worked out first into
-a register of its own and added to it (`test/run/regptr_slot_index.p2c`).
+a register of its own and added to it (`test/run/regptr_slot_index.p2c`). **And it passes `core`**, once
+`(caddr_t)(int *)0` converted as b6cc converts it (above).
 
 **A register pointer lives in one place for its whole block**: `register T *p = e;` pins `p` in a
 free register of r2..r6, or, when none is left, in a frame slot that is loaded into M14 before each
@@ -787,8 +788,12 @@ array cast to a scalar word is still its contents, as P2C's text comparisons wan
 a one-word array cast to a pointer read its contents too, and the kernel's `(struct trap
 *)u.u_stack`, `u_stack` being `int [1]`, loaded the stack's first word for the trap frame's address.
 A constant word pointer cast to a char pointer is a char pointer, as a variable is (`(caddr_t)(int
-*)BADDR` in `xalloc`): `convPtr` used to leave every constant alone, and now leaves only the null
-pointer (`test/run/const_ptr_cast.p2c`).
+*)BADDR` in `xalloc`): `convPtr` used to leave every constant alone. That includes 0: `(caddr_t)(int
+*)0` is byte 0 of word 0, as in b6cc, which `core()` needs for the image's first block (`kernel/test`'s
+`core`); a bare `0` cast to a char pointer is still null. Two char pointers compare in full, byte
+offset included, but a comparison with the literal 0 masks off the marker and the offset and asks only
+whether the word address is 0, in both compilers: so `(caddr_t)(int *)0 == 0` holds and `== (char *)0`
+does not (`test/run/const_ptr_cast.p2c`).
 
 **The value of a store to a packed member is the member's**: the store leaves the whole word in the
 accumulator, so `genCopy` describes its result as that slice of it, which whoever uses the value

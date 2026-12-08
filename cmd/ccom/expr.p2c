@@ -564,10 +564,9 @@ static eptr thinPtr(eptr e, tptr typ) {
 extern void convPtr(tptr dest, eptr *value) {
 eptr e  =  *value;
 int thin;
-    /* A constant converts too -- (caddr_t)(int *)BADDR is a char pointer --
-       all but the null pointer, which is 0 whatever it points to. */
-    if (dest.p.pk != kindPtr || e->typ.p.pk != kindPtr ||
-        e->op == GETENUM && e->num1 == 0)
+    /* A constant word pointer converts as a variable does, 0 included:
+       (caddr_t)(int *)0 is byte 0 of word 0, as b6cc has it. */
+    if (dest.p.pk != kindPtr || e->typ.p.pk != kindPtr)
         return;
     thin  =  ! isFatPtr(e->typ) ||
              (e->op == STANDPROC && e->num2 == fnMALLOC);

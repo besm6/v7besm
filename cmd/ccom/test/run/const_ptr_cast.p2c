@@ -1,14 +1,21 @@
 // A constant word pointer cast to a char pointer becomes a char pointer, as
-// a variable does -- the kernel's (caddr_t)(int *)BADDR -- and the null
-// pointer stays 0.
+// a variable does -- the kernel's (caddr_t)(int *)BADDR, and core()'s
+// (caddr_t)(int *)0, byte 0 of word 0, as b6cc has it.  A bare 0 stays null.
+// Two char pointers compare in full, byte offset included; against the
+// literal 0 only the word address counts, so z == 0 holds and z == n does
+// not -- b6cc prints the same.
 int printf(char *, ...);
+char buf[12];
 int main(int argc, char **argv) {
-    int *ip;
-    char *a, *b, *z;
+    int *ip, *np;
+    char *a, *b, *z, *n;
     ip = (int *)8;
+    np = (int *)0;
     a = (char *)ip;
     b = (char *)(int *)8;
     z = (char *)(int *)0;
-    printf("%d %d %d\n", a == b, (int *)b == ip, z == 0);
+    n = (char *)0;
+    printf("%d %d %d %d %d %d\n", a == b, (int *)b == ip, z == (char *)np, z == 0, z == n, n == 0);
+    printf("%d %d\n", &buf[1] == &buf[2], &buf[1] < &buf[2]);
     return 0;
 }
