@@ -121,7 +121,16 @@ for the rest, found the three causes one file at a time (the names ccom cut to e
 written out again for it, so that any mix links): `syscall.c` took the trap frame's address from a
 one-word array cast to a pointer as that array's contents; `text.c` tested the value of
 `--xp->x_count`, which was the whole word; and it gave `readi` a word pointer where a char pointer was
-wanted, the constant `(caddr_t)(int *)BADDR`. All three are fixed in the compiler, above.
+wanted, the constant `(caddr_t)(int *)BADDR`. All three are fixed in the compiler, above. **It passes
+`multi` too**, the whole two-terminal dialogue and the checks of both packs after it, once two more were
+found the same way, `kmix.sh CMD=1` running `date` at the prompt (`kcmd.ini`) and `WRITE=1` writing a
+file on a writable root (`kwrite.ini`), each found in one routine by booting a kernel with that routine
+alone from ccom: `wakeup()` hashed `(int)chan`, `chan` a register pointer, as the word it points to --
+a register pointer's name typed other than as a pointer is the record to pass 2, and a cast now keeps
+the name's type under a comma (`test/run/regptr_cast.p2c`); and `ialloc()` read `fp->s_inode[...]`
+with `fp` pinned in a frame slot, whose reload into M14 the element's computed index replaced, and then
+the index went through M14 as well: such a base is in M14 now, and the index is worked out first into
+a register of its own and added to it (`test/run/regptr_slot_index.p2c`).
 
 **A register pointer lives in one place for its whole block**: `register T *p = e;` pins `p` in a
 free register of r2..r6, or, when none is left, in a frame slot that is loaded into M14 before each

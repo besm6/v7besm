@@ -459,7 +459,13 @@ int firstElt;
             convPtr(eltTyp, &curExpr);
             if (typeSize(curExpr->typ) != typeSize(eltTyp))
                 error(errNeedOtherTypesOfOperands);
-            curExpr->typ  =  eltTyp;
+            /* A register pointer's name typed other than as a pointer is the
+               record it points to, to pass 2 (regRes): cast, it keeps its
+               type under a comma that takes the new one. */
+            if (isRegName(curExpr) && eltTyp.p.pk != kindPtr)
+                curExpr  =  mkExpr(COMMAOP, eltTyp, mkIntLit(0), curExpr);
+            else
+                curExpr->typ  =  eltTyp;
         } else {
             readNext  =  false;
             fullExpression();

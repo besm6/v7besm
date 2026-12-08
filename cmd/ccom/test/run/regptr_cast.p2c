@@ -1,0 +1,46 @@
+// A register pointer's name cast to an integer is the pointer's value, as the
+// kernel's HASH(chan) in wakeup() needs, not the word it points to.
+int printf(char *, ...);
+typedef struct chan *chan_t;
+struct proc { char p_stat; char p_flag; chan_t p_wchan; struct proc *p_link; int id; } procs[6];
+struct proc *slpque[4];
+int woken[8], nw;
+void setrun(struct proc *p) { woken[nw++] = p->id; p->p_stat = 3; }
+void wakeup(register chan_t chan) {
+    register struct proc *p, *q;
+    register int i;
+    int s;
+    s = 0;
+    i = ((int)chan >> 5) & 3;
+    p = slpque[i];
+    q = 0;
+    while (p != 0) {
+        if (p->p_wchan == chan && p->p_stat != 5) {
+            struct proc *sp;
+            if (q == 0)
+                sp = slpque[i] = p->p_link;
+            else
+                sp = q->p_link = p->p_link;
+            p->p_wchan = 0;
+            setrun(p);
+            p = sp;
+            continue;
+        }
+        q = p;
+        p = p->p_link;
+    }
+}
+int main(int argc, char **argv) {
+    int k;
+    struct proc *p;
+    for (k = 0; k < 6; ++k) { procs[k].id = k; procs[k].p_stat = 1; procs[k].p_wchan = (chan_t)(k % 2 ? 0440 : 0640); }
+    slpque[1] = &procs[0];
+    for (k = 0; k < 5; ++k) procs[k].p_link = &procs[k + 1];
+    procs[5].p_link = 0;
+    wakeup((chan_t)0440);
+    for (k = 0; k < nw; ++k) printf("%d ", woken[k]);
+    printf("| ");
+    for (p = slpque[1]; p; p = p->p_link) printf("%d ", p->id);
+    printf("\n");
+    return 0;
+}

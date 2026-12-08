@@ -1,0 +1,19 @@
+// More register pointers than registers: one pinned in a frame slot is
+// reloaded into M14 for each use, and an element of an array it points into
+// at a computed index must still be based on it -- the kernel's ialloc(),
+// fp->s_inode[--fp->s_ninode].
+int printf(char *, ...);
+struct filsys { int a; int s_ninode; int s_inode[5]; } fs, other;
+int f(int i) {
+    register struct filsys *fp, *b1, *b2, *b3, *b4;
+    fp = &fs; b1 = &other; b2 = &other; b3 = &other; b4 = &other;
+    b1->a = b2->a + b3->a + b4->a;
+    return fp->s_inode[i + 1] * 100 + fp->s_inode[--fp->s_ninode];
+}
+int main(int argc, char **argv) {
+    int k;
+    for (k = 0; k < 5; ++k) { fs.s_inode[k] = k + 1; other.s_inode[k] = 70 + k; }
+    fs.s_ninode = 3; other.s_ninode = 5; other.a = 1;
+    printf("%d %d %d\n", f(1), fs.s_ninode, other.a);
+    return 0;
+}

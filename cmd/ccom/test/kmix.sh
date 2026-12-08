@@ -9,6 +9,9 @@
 #
 #   kmix.sh file.c ...          e.g. kmix.sh sys1.c dev/tty.c
 #
+# CMD=1 runs kcmd.ini instead, which also has the shell run `date'; WRITE=1
+# kwrite.ini, which writes a file on a writable copy of the root.
+#
 # Works in build/kernel-mix/.
 root=$(cd "$(dirname "$0")/../../.." && pwd)
 b=$root/build/cmd
@@ -45,12 +48,20 @@ rt=$(sed -n 's/^B6RUNTIME_LIB:FILEPATH=//p' "$root/build/CMakeCache.txt")
 "$b/nm/b6nm" -n unix >unix.nm
 cd test || exit 2
 cmake=$(sed -n 's/^CMAKE_COMMAND:INTERNAL=//p' "$root/build/CMakeCache.txt")
-"$cmake" -DNM=../unix.nm -DSYMS=spin -DIN="$root/kernel/test/boot.ini.in" \
-    -DOUT=boot.ini -P "$root/kernel/test/genboot.cmake" >/dev/null || exit 2
+if [ -n "$WRITE" ]; then
+    cp "$root/cmd/ccom/test/kwrite.ini" boot.ini
+    cp "$k/test/root.img" w.img &&
+        "$b/fsutil/b6fsutil" -S --volume=3085 w.img root3085.disk >/dev/null || exit 2
+elif [ -n "$CMD" ]; then
+    cp "$root/cmd/ccom/test/kcmd.ini" boot.ini
+else
+    "$cmake" -DNM=../unix.nm -DSYMS=spin -DIN="$root/kernel/test/boot.ini.in" \
+        -DOUT=boot.ini -P "$root/kernel/test/genboot.cmake" >/dev/null || exit 2
+fi
 ln -s "$k/test/root3072.disk" .
 besm6=$(sed -n 's/^BESM6:FILEPATH=//p' "$root/build/CMakeCache.txt")
 timeout 300 "$besm6" boot.ini >boot.log 2>&1
-if grep -aq "PASS: boot" boot.log; then
+if grep -aq "PASS: boot\|PASS: date\|PASS: a file" boot.log; then
     echo PASS
     exit 0
 fi

@@ -4918,6 +4918,13 @@ static void genGetElt(ExprPtr exprToGen)
                  insnList->st != stWORD))
                 prepLoad();
            usedSet.ii = insnCopy.regsused | insnList->regsused;
+           // Based on M14 with instructions of its own, a pin in a frame
+           // slot reloading it: the base in M14, which the index must not
+           // take the place of.
+           if (insnCopy.addrmd == 18 and insnCopy.payload.ii == I14 and insnCopy.head) {
+               insnCopy.addrmd = 14;
+               insnCopy.payload.ii = 0;
+           }
            if (not isPacked) {
                if (insnCopy.addrmd == 18) {
                     if (insnList->ilm == ilRVAL) {
@@ -4952,7 +4959,29 @@ static void genGetElt(ExprPtr exprToGen)
                     } else {
                             idxReg = insnCopy.addrmd;
                     } /* 6251 */
-                    if (has(insnList->regsused, idxReg)) {
+                    if (idxReg == 14) {
+                        // The base in M14, which the index may need too (a pin
+                        // in a frame slot is reloaded there) and moving it from
+                        // the accumulator does: the index first, to a register
+                        // of its own, then the base, then the sum.
+                        prepLoad();
+                        int64_t idxScr = minel(idxRegs.ii & ~Bits(14));
+                        if (0 >= idxScr)
+                            idxScr = 9;
+                        addToInsnList(KATI + idxScr);
+                        if (insnCopy.head) {
+                            insnList->tail->next = insnCopy.head;
+                            insnCopy.head = insnList->head;
+                        } else {
+                            insnCopy.head = insnList->head;
+                            insnCopy.tail = insnList->tail;
+                        }
+                        usedSet.ii = usedSet.ii | Bits(idxScr);
+                        saved = insnList;
+                        insnList = copyPtr;
+                        addToInsnList(KMADDJ + indexreg[idxScr] + 14);
+                        insnList = saved;
+                    } else if (has(insnList->regsused, idxReg)) {
                         push();
                         insnList->tail->next = insnCopy.head;
                         insnCopy.head = insnList->head;
@@ -8386,7 +8415,13 @@ void factor()
                 convPtr(eltTyp, curExpr);
                 if (typeSize(curExpr->vt.typ) != typeSize(eltTyp))
                     error(errNeedOtherTypesOfOperands);
-                curExpr->vt.typ = eltTyp;
+                // A register pointer's name typed other than as a pointer is
+                // the record it points to, to pass 2 (regRes): cast, it keeps
+                // its type under a comma that takes the new one.
+                if (isRegName(curExpr) and eltTyp.p.pk != kindPtr)
+                    curExpr = mkExpr(COMMAOP, eltTyp, mkIntLit(0), curExpr);
+                else
+                    curExpr->vt.typ = eltTyp;
             } else {
                 readNext = false;
                 fullExpression();
