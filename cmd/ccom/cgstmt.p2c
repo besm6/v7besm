@@ -710,13 +710,24 @@ inititem *item;
         item  =  items;
         while (item && (i < item->where || item->where + item->count <= i))
             item  =  item->next;
-        if (item == NULL || item->value == 0) {
+        if (item == NULL || item->value == 0 && ! item->sym && ! item->str) {
             ++gap;
             continue;
         }
         putGap(gap);
         gap  =  0;
-        putWord(item->value);
+        if (item->str)
+            putAddrWord(0, item->str, item->value);
+        else if (item->sym == NULL)
+            putWord(item->value);
+        else if (item->sym->pck.p.cl == ROUTINEID)
+            putAddrWord(allocGlobalObject(item->sym), 0, item->value);
+        else if (item->sym->value >= 074000)
+            putAddrWord(item->sym->value, 0, item->value);
+        else
+            /* The address goes in the low 15 bits, apart from a marker. */
+            putAddrWord(074003, 0, item->value & ~077777 |
+                        (item->value & 077777) + item->sym->value);
     }
     putGap(gap);
     dataPos  =  off + size;

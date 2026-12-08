@@ -170,6 +170,18 @@ then, and `finalize()` adds the space after the last one; a module without any i
 names it exports are equates, `name = .Lglob+N`, since `b6as` wants what an equate names to exist. An
 `extern` variable is a `.comm`, unless the module initializes it: then it takes its place in `.Lglob`.
 
+**An initializer may hold addresses**, which the loader puts in place: a word is `.word <symbol>+k`,
+the symbol a variable's (`.Lglob`, or an external's name), a routine's (`.Lr<n>` or its name) or a
+pooled string's (`.Ls<k>`), and `k` the offset and, for a `char *` or `void *`, the fat pointer's
+marker. Pass 1 takes them from the item's tree after the decay and conversion an assignment makes
+(`addrOf`, `lvalAt` in `stmt`): the address of a variable at file scope or a static one, reached by
+fields and constant indexes, plus a constant; an array's name; a routine's; a string where a pointer
+is (`test/run/134_ptr_init.p2c`, which used to be the bad test saying all of it was error 6). The IR
+marks such an item with a count of -1, followed by the symbol or the label. **Braces nest as in C**: a
+`{` opens the next element or member from the position reached (`subObject`), which its `}` then
+passes, `{}` leaving it zero; a string fills its array of chars whatever it leaves unsaid, so the next
+item is the next member (`initItem`, `typeAtWord`; `test/run/init_address.p2c`).
+
 **Single-word constants are `#value`**, which `b6as` and `b6ld` pool. Register 8 in an instruction is
 only a mark saying that its address indexes the literal table, a hash of 256 that is emptied after
 each routine, so nothing that outlives a routine may hold such an index. What needs an address,

@@ -493,7 +493,7 @@ eptr c;
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 /* A routine as an operand: an external by its name, one of the file's by the
    label at its entry, for the assembler to resolve. */
-static int allocGlobalObject(register irptr arg) {
+extern int allocGlobalObject(register irptr arg) {
 int sym;
     if (arg->flags & [20, 21]) {
         sym  =  findExtern(arg->id);

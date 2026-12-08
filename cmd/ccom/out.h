@@ -16,6 +16,7 @@ extern int asmRtnStart;
 extern int *asmOut;
 extern void putName(int val);
 extern void putExtern(int addr);
+extern void putAddrWord(int slot, int str, int rest);
 extern int openPool();
 extern void putWord(int wrd);
 extern void toPool(int wrd);

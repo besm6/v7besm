@@ -33,6 +33,8 @@ called by it. The language is not C:
 | *const* is read and dropped wherever C allows it, except at the start of a declaration, where it still declares a named constant, which needs its value
 | a routine may return a structure of any size, as the C compiler passes it
 | structures and *char* arrays are laid out as the C compiler lays them, a member with a width is packed, *__lsb struct* packs it from bit 0, and an initializer may not give chars that share a word
+| an initializer at file scope may hold an address -- of a variable at file scope or a static one, reached by members and constant indexes, plus a constant; of an array, a routine or a string -- and its braces nest as in C
+| *sizeof* takes an expression without parentheses as well
 
 ## FILES
 

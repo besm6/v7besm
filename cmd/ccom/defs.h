@@ -492,6 +492,8 @@ const void *NULL = (void*)0;
 typedef struct {
     int value, count, where;
     inititem *next;             // the one before it
+    irptr sym;                  // an address: its variable or routine,
+    int str;                    // or its string's label; the rest in value
 } inititem;
 /* One declarator, as the shared declarator parser leaves it. */
 typedef struct {

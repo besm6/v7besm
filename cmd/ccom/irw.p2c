@@ -372,8 +372,15 @@ inititem *it;
     irW(n);
     for (it = items; it; it = it->next) {
         irW(it->value);
-        irW(it->count);
+        irW(it->sym || it->str ? -1 : it->count);
         irW(it->where);
+        if (it->sym) {
+            irW(1);
+            irId(it->sym);
+        } else if (it->str) {
+            irW(2);
+            irW(it->str);
+        }
     }
 } /* cgInit */
 //

@@ -378,6 +378,16 @@ inititem *items, *last, *it;
         it->count  =  irR();
         it->where  =  irR();
         it->next  =  NULL;
+        it->sym  =  NULL;
+        it->str  =  0;
+        if (it->count < 0) {
+            /* An address: a variable or routine, or a string's label. */
+            it->count  =  1;
+            if (irR() == 1)
+                it->sym  =  irIdIn();
+            else
+                it->str  =  irR();
+        }
         if (last)
             last->next  =  it;
         else

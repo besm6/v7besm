@@ -1392,6 +1392,21 @@ void putSymRef(int64_t addr)
         putAbs(entry & 077777);
 } /* putSymRef */
 
+// A data word holding an address: a symbol-table entry or a string's label,
+// and the rest of the word.
+void putAddrWord(int64_t slot, int64_t str, int64_t rest)
+{
+    fprintf(asmOut, "    .word");
+    if (str)
+        fprintf(asmOut, " .Ls%ld", (long)str);
+    else
+        putSymRef(slot);
+    rest &= MASK48;
+    if (rest)
+        fprintf(asmOut, "+0%lo", (unsigned long)rest);
+    putc('\n', asmOut);
+} /* putAddrWord */
+
 // Print one half-word.  Every instruction keeps its base register; only the
 // address is rendered.  In the Dubna object a short address from 04000 up, and
 // a long one from 074000 up, names a symbol-table entry -- there is no such
@@ -1564,6 +1579,8 @@ struct InitItem : public BESM6Obj {
     int64_t value, count;       // count words of value, from where on
     int64_t where;
     InitItem * next;            // the one before it
+    IdentRecPtr sym = NULL;     // an address: its variable or routine,
+    int64_t str = 0;            // or its string's label; the rest in value
 };
 
 // An open statement's pending code positions, kept by the cg routines for the
@@ -9879,14 +9896,25 @@ static void emitInit(int64_t off, int64_t size, InitItem *items)
         item = items;
         while (item and (i < item->where or item->where + item->count <= i))
             item = item->next;
-        if (item == NULL or item->value == 0) {
+        if (item == NULL or (item->value == 0 and not item->sym and not item->str)) {
             gap = gap + 1;
             continue;
         }
         if (gap)
             fprintf(asmOut, "    . = . + %ld\n", (long)gap);
         gap = 0;
-        putWord(item->value);
+        if (item->str)
+            putAddrWord(0, item->str, item->value);
+        else if (item->sym == NULL)
+            putWord(item->value);
+        else if (item->sym->pck.cl == ROUTINEID)
+            putAddrWord(allocGlobalObject(item->sym), 0, item->value);
+        else if (item->sym->value() >= 074000)
+            putAddrWord(item->sym->value(), 0, item->value);
+        else
+            // The address goes in the low 15 bits, apart from a marker.
+            putAddrWord(074003, 0, (item->value & ~077777) |
+                        ((item->value & 077777) + item->sym->value()));
     }
     if (gap)
         fprintf(asmOut, "    . = . + %ld\n", (long)gap);
@@ -9910,8 +9938,15 @@ void cgInit(IdentRecPtr var, int64_t off, int64_t size, InitItem *items)
         irW(ni);
         for (InitItem * it = items; it; it = it->next) {
             irWP(it->value);
-            irW(it->count);
+            irW(it->sym or it->str ? -1 : it->count);
             irW(it->where);
+            if (it->sym) {
+                irW(1);
+                irId(it->sym);
+            } else if (it->str) {
+                irW(2);
+                irW(it->str);
+            }
         }
        
         return;
@@ -10398,6 +10433,14 @@ static void irReadAll()
                 it->count = irR();
                 it->where = irR();
                 it->next = NULL;
+                if (it->count < 0) {
+                    // An address: a variable or routine, or a string's label.
+                    it->count = 1;
+                    if (irR() == 1)
+                        it->sym = irIdIn();
+                    else
+                        it->str = irR();
+                }
                 *tail = it;
                 tail = &it->next;
             }
@@ -10725,6 +10768,99 @@ void addInitItem(int64_t value, int64_t count)
     initPos = initPos + count;
 } /* addInitItem */
 
+// An address in an initializer: a variable or routine, or a string's label,
+// and the rest of the word -- an offset, a char pointer's marker.
+static void addAddrItem(IdentRecPtr sym, int64_t str, int64_t rest)
+{
+    addInitItem(rest, 1);
+    initList->sym = sym;
+    initList->str = str;
+}
+
+// The type of what lands at word w of an object of type t: the member or the
+// element there, down to a scalar, a pointer or an array of chars; and in
+// atWordRest the word of it that w is.
+static int64_t atWordRest;
+static TPtr typeAtWord(TPtr t, int64_t w)
+{
+    for (;;) {
+        atWordRest = w;
+        if (t.p.pk == kindArray and t.p.pad == 0 and not isCharArray(t) and
+            typeSize(t.rep()->base) > 0) {
+            w = w % typeSize(t.rep()->base);
+            t = t.rep()->base;
+        } else if (t.p.pk == kindStruct) {
+            IdentRecPtr at = NULL;
+            for (IdentRecPtr f = t.rep()->fields; f; f = f->list())
+                if (f->pck.offset <= w and w < f->pck.offset + typeSize(f->typ) and
+                    at == NULL)
+                    at = f;
+            if (at == NULL)
+                return t;
+            w -= at->pck.offset;
+            t = at->typ;
+        } else
+            return t;
+    }
+} /* typeAtWord */
+
+// What addrOf found: the symbol, and the rest of the word.
+static IdentRecPtr addrSym;
+static int64_t addrRest;
+
+// The word of a variable at file scope or a static one, reached by fields
+// and constant indexes: addrSym, and the offset added to addrRest.
+static bool lvalAt(ExprPtr e)
+{
+    switch (e->op) {
+    case GETVAR:
+        addrSym = e->id1;
+        return addrSym->pck.cl == STATICID or
+               (addrSym->pck.cl == VARID and addrSym->pck.offset == frameRegTemplate);
+    case GETFIELD:
+        if (e->id2->fpk.pckfield or not lvalAt(e->expr1))
+            return false;
+        addrRest += e->id2->pck.offset;
+        return true;
+    case GETELT:
+        if (e->expr2->op != GETENUM or e->expr1->vt.typ.p.pad or
+            not lvalAt(e->expr1))
+            return false;
+        addrRest += rawIntToI64(e->expr2->lit) * typeSize(e->vt.typ);
+        return true;
+    default:
+        return false;
+    }
+} /* lvalAt */
+
+// An address the loader puts in place: a routine's, an lvalue's, either with
+// a constant added or a char pointer's marker or'ed in.
+static bool addrOf(ExprPtr e)
+{
+    switch (e->op) {
+    case PROCADDR:
+        addrSym = e->id2;
+        addrRest = 0;
+        return true;
+    case ADDROF:
+        addrRest = 0;
+        return lvalAt(e->expr1);
+    case SETOR:
+    case INTPLUS:
+        if (e->expr2->op != GETENUM or not addrOf(e->expr1))
+            return false;
+        if (e->op == SETOR)
+            addrRest |= e->expr2->lit.ii & MASK48;
+        else if (isFatPtr(e->vt.typ) and rawIntToI64(e->expr2->lit))
+            return false;       // bytes, not words
+        else
+            addrRest += rawIntToI64(e->expr2->lit);
+        return true;
+    default:
+        return false;
+    }
+} /* addrOf */
+
 
 // Write out var's initializer.  A variable declared extern has no place in the
 // module's data until it gets its value there.
@@ -10770,9 +10906,130 @@ bool packsChars(TPtr t)
     return false;
 } /* packsChars */
 
+// One item of var's initializer at initPos, start the position of var's
+// first word: a string, an address or a constant, with a ':count' fill.  The
+// words it took.
+static int64_t initItem(IdentRecPtr var, int64_t start)
+{
+    ExprPtr scratch;
+    // Where the words land: the member or element there.  A string into an
+    // array of chars has its room, zero where the extent was left out and
+    // the initializer says the size; a pointer takes the string itself.
+    TPtr dest = typeAtWord(var->typ, initPos - start);
+    // A string fills its array of chars, whatever it leaves unsaid.
+    int64_t from = initPos, end = 0;
+    if (SY == STRINGSY and isCharArray(dest) and dest.rep()->asize)
+        end = initPos - atWordRest + typeSize(dest);
+    if (SY == STRINGSY and dest.p.pk == kindPtr) {
+        // Pooled, under a label of its own, as in an expression.
+        ++poolLabs;
+        cgString(poolLabs);
+        addAddrItem(NULL, poolLabs, 06400000000000000);
+        inSymbol();
+        return 1;
+    }
+    if (SY == STRINGSY and strWords != 1) {
+        // A string wider than a word is buffered, not in the pool, so its
+        // words go into the stream as ordinary items.  A one-word string is
+        // a value like any other -- and the only width for which a ':count'
+        // fill means anything.
+        int64_t count = isCharArray(dest) and dest.rep()->asize ? typeSize(dest) : 0;
+        if (count != 0 and count < strWords)
+            strWords = count;     // no room for the terminator: drop it
+        count = 0;
+        while (count != strWords) {
+            addInitItem(strBuf[count], 1);
+            ++count;
+        }
+        inSymbol();
+        if (initPos < end)
+            initPos = end;
+        return initPos - from;
+    }
+    readNext = false;         // SY already at the value's first token
+    setup(scratch);
+    expression();
+    if (dest.p.pk == kindPtr) {
+        curExpr = decayArray(curExpr);
+        convPtr(dest, curExpr);
+    }
+    int64_t count = 1;
+    if (addrOf(curExpr)) {
+        // An address the loader puts in place.
+        myrollup(scratch);
+        addAddrItem(addrSym, 0, addrRest);
+        return 1;
+    }
+    takeConstFromExpr();
+    int64_t v = curVal.ii;
+    myrollup(scratch);
+    if (SY == COLON) {
+        inSymbol();
+        if (SY != INTCONST) {
+            error(62);            /* errIntegerNeeded */
+            count = 0;
+        } else {
+            count = curToken.ii;
+            inSymbol();
+        }
+    }
+    addInitItem(v, count);
+    if (initPos < end)
+        initPos = end;
+    return initPos - from;
+} /* initItem */
+
+// The member or element a brace opens at offset pos of an object of type t:
+// the first to begin there or after.  Its offset in off.
+static TPtr subObject(TPtr t, int64_t pos, int64_t &off)
+{
+    if (t.p.pk == kindArray and t.p.pad == 0 and typeSize(t.rep()->base) > 0) {
+        int64_t size = typeSize(t.rep()->base);
+        off = (pos + size - 1) / size * size;
+        return t.rep()->base;
+    }
+    if (t.p.pk == kindStruct) {
+        IdentRecPtr at = NULL;
+        for (IdentRecPtr f = t.rep()->fields; f; f = f->list())
+            if (f->pck.offset >= pos and
+                (at == NULL or f->pck.offset < at->pck.offset))
+                at = f;
+        if (at) {
+            off = at->pck.offset;
+            return at->typ;
+        }
+    }
+    off = pos;
+    return t;
+} /* subObject */
+
+// A braced list for the object of type t at base, SY on its '{': each item
+// in turn, a brace a sub-object, which the position then passes.
+static void initNested(IdentRecPtr var, int64_t start, TPtr t, int64_t base)
+{
+    inSymbol();
+    while (SY != ENDSY and CH != '\0') {
+        if (SY == BEGINSY) {
+            int64_t off;
+            TPtr sub = subObject(t, initPos - base, off);
+            initPos = base + off;
+            initNested(var, start, sub, initPos);
+            initPos = base + off + typeSize(sub);
+        } else
+            initItem(var, start);
+        if (SY != COMMA)
+            break;
+        inSymbol();
+    }
+    checkSymAndRead(ENDSY);
+} /* initNested */
+
+// Parse one global's '= initializer' into initList and write it out.  A
+// '[index]=' designator moves the destination; bare items, 'value:count'
+// fills and braced sub-objects follow one another.  An unbraced initializer
+// is a single scalar (',' separates declarators, not items).
 void parseInitializer(IdentRecPtr var) {
     ExprPtr boundary, scratch;
-    TPtr dest;
     int64_t start;
     if (packsChars(var->typ))
         error(54); /* errInitPackedChars */
@@ -10801,70 +11058,19 @@ void parseInitializer(IdentRecPtr var) {
             checkSymAndRead(BECOMES);
             myrollup(scratch);
         }
-        int64_t count = 1;
-        /* Nothing relocatable can be an initializer, a module carrying
-           absolute words only, so a pointer cannot be initialized at all:
-           an address is what the loader puts in place.  takeConstFromExpr
-           refuses every address expression -- '&x', an array's name, a
-           routine's -- by seeing no constant; a string is a constant, so
-           the destination is what has to be tested here.  Nor does a
-           statement give a pointer a string: only a char array takes one,
-           as its contents. */
-        if (SY == STRINGSY) {
-            /* Where the words would land.  A designator only walks 'var'
-               along its own element type, so unwrapping the array levels
-               answers for both the bare and the designated segment.  The
-               innermost array is what a string goes into, whatever is
-               wrapped around it, so its size on the way down is the room --
-               zero where the extent was left out and the initializer is
-               what says how long the array is. */
+        int64_t count;
+        if (braced and SY == BEGINSY) {
+            int64_t off;
+            TPtr sub = subObject(var->typ, initPos - start, off);
+            initPos = start + off;
+            initNested(var, start, sub, initPos);
+            initPos = start + off + typeSize(sub);
             count = 0;
-            dest = var->typ;
-            while (dest.p.pk == kindArray) {
-                count = dest.rep()->asize ? typeSize(dest) : 0;
-                dest = dest.rep()->base;
-            }
-            if (dest.p.pk == kindPtr)
-                error(errNoConstant);
-        }
-        if (SY == STRINGSY and strWords != 1) {
-            /* A string wider than a word is buffered, not in the pool, so
-               its words go into the stream as ordinary items: they land in
-               the data region beside the items around them and coalesce
-               into one record rather than forcing one of their own.  A
-               one-word string goes the other way, being a value like any
-               other -- and the only width for which a ':count' fill means
-               anything.  The clamp waits until the width above has been
-               read, since it may change it: count still holds the room. */
-            if (count != 0 and count < strWords)
-                strWords = count;     /* no room for the terminator: drop it */
-            count = 0;
-            while (count != strWords) {
-                addInitItem(strBuf[count], 1);
-                ++count;
-            }
-            inSymbol();
-        } else {
-            readNext = false;         /* SY already at the value's first token */
-            setup(scratch);
-            expression();
-            takeConstFromExpr();
-            int64_t v = curVal.ii;
-            count = 1;
-            myrollup(scratch);
-            if (SY == COLON) {
-                inSymbol();
-                if (SY != INTCONST) {
-                    error(62);            /* errIntegerNeeded */
-                    count = 0;
-                } else {
-                    count = curToken.ii;
-                    inSymbol();
-                }
-            }
-            addInitItem(v, count);
-        }
+        } else
+            count = initItem(var, start);
         initWords = initWords + count;
+        if (initWords < initPos - start)
+            initWords = initPos - start;
         /* Only a braced initializer uses ',' to separate items; an unbraced
            scalar ends here so the declarator loop can read the next name. */
         if (braced and SY == COMMA) {

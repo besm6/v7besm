@@ -1,0 +1,35 @@
+// Addresses in initializers, which the loader puts in place: a routine, a
+// variable's address with fields and constant indexes, an array as its first
+// element's address (as a char pointer too), a string to a pointer; braces
+// for each element or member, as C nests them.
+int printf(char *, ...);
+int strcmp(char *, char *);
+struct dev { int (*open)(int); int (*close)(int); int *tab; };
+int mdopen(int d) { return d + 10; }
+int mbopen(int d) { return d + 20; }
+int nullclose(int d) { return 0; }
+int mdtab[3] = { 7, 8, 9 };
+struct dev devsw[] = {
+    { mdopen, nullclose, &mdtab[1] },
+    { mbopen, nullclose, mdtab },
+    {},
+};
+int grid[3][4] = { { 1, 2 }, { 5 }, { 9, 10, 11, 12 } };
+char msgbuf[12] = "hello world";
+char *msgbufp = msgbuf;
+struct u { int a; int stk[4]; } uu;
+int *ustk = &uu.stk[2];
+struct ksym { char *name; void *addr; int size; } ksym[] = {
+    { "mdtab", mdtab, 3 },
+    { "uu", &uu, 5 },
+};
+static int counter = 4;
+int *cp = &counter;
+int main(int argc, char **argv) {
+    uu.stk[2] = 42;
+    printf("%d %d %d %d\n", (*devsw[0].open)(1), (*devsw[1].open)(1), *devsw[0].tab, devsw[1].tab[2]);
+    printf("%s %c %d %d\n", msgbufp, msgbufp[6], *ustk, *cp);
+    printf("%s %d %s %d\n", ksym[0].name, ksym[0].addr == (void *)mdtab, ksym[1].name, ksym[1].size);
+    printf("%d %d %d %d %d %d\n", devsw[2].open == 0, grid[0][1], grid[0][2], grid[1][0], grid[2][3], sizeof(devsw) / sizeof(devsw[0]));
+    return 0;
+}

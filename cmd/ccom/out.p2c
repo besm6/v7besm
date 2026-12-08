@@ -161,6 +161,20 @@ int entry  =  symTab[addr - 074000], kind;
 } /* putSymRef */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+// A data word holding an address: a symbol-table entry or a string's label,
+// and the rest of the word.
+extern void putAddrWord(int slot, int str, int rest) {
+    fprintf(asmOut, "    .word");
+    if (str)
+        fprintf(asmOut, " .Ls%d", str);
+    else
+        putSymRef(slot);
+    if (rest)
+        fprintf(asmOut, "+0%o", rest);
+    fputc('\n', asmOut);
+} /* putAddrWord */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 // Print one half-word.  Every instruction keeps its base register; only the
 // address is rendered.  In the Dubna object a short address from 04000 up, and
 // a long one from 074000 up, names a symbol-table entry -- there is no such

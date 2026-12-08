@@ -24,10 +24,101 @@ inititem *item;
         it->count  =  count;
         it->where  =  initPos;
         it->next  =  initList;
+        it->sym  =  NULL;
+        it->str  =  0;
     }
     initList  =  item;
     initPos += count;
 }
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* An address in an initializer: a variable or routine, or a string's label,
+   and the rest of the word -- an offset, a char pointer's marker. */
+static void addAddrItem(irptr sym, int str, int rest) {
+    addInitItem(rest, 1);
+    initList->sym  =  sym;
+    initList->str  =  str;
+}
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* The type of what lands at word w of an object of type t: the member or the
+   element there, down to a scalar, a pointer or an array of chars; and in
+   atWordRest the word of it that w is. */
+static int atWordRest;
+static tptr typeAtWord(tptr t, int w) {
+irptr f, at;
+    while (true) {
+        atWordRest  =  w;
+        if (t.p.pk == kindArray && t.p.pad == 0 && ! isCharArray(t) &&
+            typeSize(t.rep->base) > 0) {
+            w  =  w % typeSize(t.rep->base);
+            t  =  t.rep->base;
+        } else if (t.p.pk == kindStruct) {
+            at  =  NULL;
+            for (f = t.rep->fields; f; f = f->list)
+                if (f->pck.p.offset <= w &&
+                    w < f->pck.p.offset + typeSize(f->typ) && at == NULL)
+                    at  =  f;
+            if (at == NULL)
+                return t;
+            w -= at->pck.p.offset;
+            t  =  at->typ;
+        } else
+            return t;
+    }
+} /* typeAtWord */
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* What addrOf found: the symbol, and the rest of the word. */
+static irptr addrSym;
+static int addrRest;
+//
+/* The word of a variable at file scope or a static one, reached by fields
+   and constant indexes: addrSym, and the offset added to addrRest. */
+static int lvalAt(register eptr e) {
+    switch (e->op) {
+    case GETVAR:
+        addrSym  =  e->id1;
+        return addrSym->pck.p.cl == STATICID ||
+               addrSym->pck.p.cl == VARID &&
+               addrSym->pck.p.offset == frameRegTemplate;
+    case GETFIELD:
+        if (e->id2->fpk.p.pckfield || ! lvalAt(e->expr1))
+            return false;
+        addrRest += e->id2->pck.p.offset;
+        return true;
+    case GETELT:
+        if (e->expr2->op != GETENUM || e->expr1->typ.p.pad ||
+            ! lvalAt(e->expr1))
+            return false;
+        addrRest += e->expr2->num1 * typeSize(e->typ);
+        return true;
+    }
+    return false;
+} /* lvalAt */
+//
+/* An address the loader puts in place: a routine's, an lvalue's, either with
+   a constant added or a char pointer's marker or'ed in. */
+static int addrOf(register eptr e) {
+    switch (e->op) {
+    case PROCADDR:
+        addrSym  =  e->id2;
+        addrRest  =  0;
+        return true;
+    case ADDROF:
+        addrRest  =  0;
+        return lvalAt(e->expr1);
+    case SETOR:
+    case INTPLUS:
+        if (e->expr2->op != GETENUM || ! addrOf(e->expr1))
+            return false;
+        if (e->op == SETOR)
+            addrRest |= e->expr2->num1;
+        else if (isFatPtr(e->typ) && e->expr2->num1)
+            return false;       /* bytes, not words */
+        else
+            addrRest += e->expr2->num1;
+        return true;
+    }
+    return false;
+} /* addrOf */
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 /* Chars that share words: a record's packed char members or an array member
    that does not begin a word, rows of chars that do not, and arrays of any of
@@ -365,15 +456,135 @@ inititem *item;
 } /* initVarOut */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* One item of var's initializer at initPos, start the position of var's
+   first word: a string, an address or a constant, with a ':count' fill.  The
+   words it took. */
+static int initItem(register irptr var, int start) {
+tptr dest;
+int count, v, scratch, from, end;
+    /* Where the words land: the member or element there.  A string into an
+       array of chars has its room, zero where the extent was left out and
+       the initializer says the size; a pointer takes the string itself. */
+    dest  =  typeAtWord(var->typ, initPos - start);
+    /* A string fills its array of chars, whatever it leaves unsaid. */
+    from  =  initPos;
+    end  =  0;
+    if (SY == STRINGSY && isCharArray(dest) && dest.rep->asize)
+        end  =  initPos - atWordRest + typeSize(dest);
+    if (SY == STRINGSY && dest.p.pk == kindPtr) {
+        /* Pooled, under a label of its own, as in an expression. */
+        ++poolLabs;
+        cgString(poolLabs);
+        addAddrItem(NULL, poolLabs, 06400000000000000);
+        inSymbol();
+        return 1;
+    }
+    if (SY == STRINGSY && strWords != 1) {
+        /* A string wider than a word is buffered, not in the pool, so its
+           words go into the stream as ordinary items.  A one-word string is
+           a value like any other -- and the only width for which a ':count'
+           fill means anything. */
+        count  =  isCharArray(dest) && dest.rep->asize ? typeSize(dest) : 0;
+        if (count != 0 && count < strWords)
+            strWords  =  count;   /* no room for the terminator: drop it */
+        count  =  0;
+        while (count != strWords) {
+            addInitItem(strBuf[count], 1);
+            ++count;
+        }
+        inSymbol();
+        if (initPos < end)
+            initPos  =  end;
+        return initPos - from;
+    }
+    readNext  =  false;       /* SY already at the value's first token */
+    scratch  =  setup();
+    expression();
+    if (dest.p.pk == kindPtr) {
+        curExpr  =  decayArray(curExpr);
+        convPtr(dest, &curExpr);
+    }
+    count  =  1;
+    if (addrOf(curExpr)) {
+        /* An address the loader puts in place. */
+        myrollup(scratch);
+        addAddrItem(addrSym, 0, addrRest);
+        return 1;
+    }
+    takeConstFromExpr();
+    v  =  curVal.i;
+    myrollup(scratch);
+    if (SY == COLON) {
+        inSymbol();
+        if (SY != INTCONST) {
+            error(62);            /* errIntNeeded */
+            count  =  0;
+        } else {
+            count  =  curToken.i;
+            inSymbol();
+        }
+    }
+    addInitItem(v, count);
+    if (initPos < end)
+        initPos  =  end;
+    return initPos - from;
+} /* initItem */
+//
+/* The member or element a brace opens at offset pos of an object of type t:
+   the first to begin there or after.  Its offset in *off. */
+static tptr subObject(tptr t, int pos, int *off) {
+irptr f, at;
+int size;
+    if (t.p.pk == kindArray && t.p.pad == 0 && typeSize(t.rep->base) > 0) {
+        size  =  typeSize(t.rep->base);
+        *off  =  (pos + size - 1) / size * size;
+        return t.rep->base;
+    }
+    if (t.p.pk == kindStruct) {
+        at  =  NULL;
+        for (f = t.rep->fields; f; f = f->list)
+            if (f->pck.p.offset >= pos &&
+                (at == NULL || f->pck.p.offset < at->pck.p.offset))
+                at  =  f;
+        if (at) {
+            *off  =  at->pck.p.offset;
+            return at->typ;
+        }
+    }
+    *off  =  pos;
+    return t;
+} /* subObject */
+//
+/* A braced list for the object of type t at base, SY on its '{': each item
+   in turn, a brace a sub-object, which the position then passes. */
+static void initNested(irptr var, int start, tptr t, int base) {
+tptr sub;
+int off;
+    inSymbol();
+    while (SY != ENDSY && CH != '\0') {
+        if (SY == BEGINSY) {
+            sub  =  subObject(t, initPos - base, &off);
+            initPos  =  base + off;
+            initNested(var, start, sub, initPos);
+            initPos  =  base + off + typeSize(sub);
+        } else
+            initItem(var, start);
+        if (SY != COMMA)
+            break;
+        inSymbol();
+    }
+    checkSymAndRead(ENDSY);
+} /* initNested */
+//
 // Parse one global's '= initializer' into initList and write it out.  A
-// '[index]=' designator moves the destination; bare items and 'value:count'
-// fills follow one another.  An unbraced initializer is a single scalar (','
-// separates declarators, not items).
+// '[index]=' designator moves the destination; bare items, 'value:count'
+// fills and braced sub-objects follow one another.  An unbraced initializer
+// is a single scalar (',' separates declarators, not items).
 //
 extern void parseInitializer(register irptr var) {
 eptr boundary;
-tptr dest;
-int braced, count, v, scratch, start;
+tptr sub;
+int braced, count, scratch, start, off;
     if (packsChars(var->typ))
         error(54); /* errInitPackedChars */
     inSymbol();                       /* consume '=' */
@@ -399,67 +610,17 @@ int braced, count, v, scratch, start;
             checkSymAndRead(BECOMES);
             myrollup(scratch);
         }
-        /* Nothing relocatable can be an initializer, a module carrying
-           absolute words only, so a pointer cannot be initialized at all:
-           an address is what the loader puts in place.  takeConstFromExpr
-           refuses every address expression -- '&x', an array's name, a
-           routine's -- by seeing no constant; a string is a constant, so
-           the destination is what has to be tested here.  Nor does a
-           statement give a pointer a string: only a char array takes one,
-           as its contents. */
-        if (SY == STRINGSY) {
-            /* Where the words would land: unwrapping the array levels
-               answers for the bare and the designated segment alike, and
-               the innermost array -- what a string goes into, whatever is
-               around it -- gives the room on the way down.  Zero where the
-               extent was left out and the initializer says the size. */
+        if (braced && SY == BEGINSY) {
+            sub  =  subObject(var->typ, initPos - start, &off);
+            initPos  =  start + off;
+            initNested(var, start, sub, initPos);
+            initPos  =  start + off + typeSize(sub);
             count  =  0;
-            dest  =  var->typ;
-            while (dest.p.pk == kindArray) {
-                count  =  dest.rep->asize ? typeSize(dest) : 0;
-                dest  =  dest.rep->base;
-            }
-            if (dest.p.pk == kindPtr)
-                error(errNoConstant);
-        }
-        if (SY == STRINGSY && strWords != 1) {
-            /* A string wider than a word is buffered, not in the pool, so
-               its words go into the stream as ordinary items: they land in
-               the data region beside the items around them and coalesce
-               into one record rather than forcing one of their own.  A
-               one-word string goes the other way, being a value like any
-               other -- and the only width for which a ':count' fill means
-               anything.  count still holds the room, and the clamp waits
-               for the width test above, which it would change. */
-            if (count != 0 && count < strWords)
-                strWords  =  count;   /* no room for the terminator: drop it */
-            count  =  0;
-            while (count != strWords) {
-                addInitItem(strBuf[count], 1);
-                ++count;
-            }
-            inSymbol();
-        } else {
-            readNext  =  false;       /* SY already at the value's first token */
-            scratch  =  setup();
-            expression();
-            takeConstFromExpr();
-            v  =  curVal.i;
-            myrollup(scratch);
-            count  =  1;
-            if (SY == COLON) {
-                inSymbol();
-                if (SY != INTCONST) {
-                    error(62);            /* errIntNeeded */
-                    count  =  0;
-                } else {
-                    count  =  curToken.i;
-                    inSymbol();
-                }
-            }
-            addInitItem(v, count);
-        }
+        } else
+            count  =  initItem(var, start);
         initWords += count;
+        if (initWords < initPos - start)
+            initWords  =  initPos - start;
         if (braced && (SY == COMMA)) {
             inSymbol();
             if (SY == ENDSY)

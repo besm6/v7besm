@@ -1,0 +1,33 @@
+//
+// A pointer initialized at its declaration: the loader puts the address in
+// place -- from '&x', an element's address, an address plus a constant, an
+// array's or a routine's name, or a string, which is pooled as in an
+// expression.  These were all error 6 while an initializer could hold
+// absolute words only.
+//
+int printf(char *, ...);
+typedef char six[6];
+int x;
+int arr[3];
+six s;
+void f();
+//
+int *ip = &x;
+int *elt = &arr[1];
+int *past = &x + 1;
+char *sp = &s[0];
+int *decayed = arr;
+void (*fp)() = f;
+char *cp = "ABC";
+char *wide = "ABCDEFG";
+char *tab[2] = { "AB", "CD" };
+//
+void f() { x = 9; }
+void main(int argc, char **argv) {
+    x = 4;
+    arr[1] = 5;
+    s[0] = 'Q';
+    (*fp)();
+    printf("%d %d %d %c %d %s %s %s %s\n", *ip, *elt, past == &x + 1, *sp,
+           decayed[1], cp, wide, tab[0], tab[1]);
+}
