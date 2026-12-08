@@ -3904,6 +3904,17 @@ L3556:
     liveRegs = liveRegs & ~ usedRegs;
 } /* genOneOp */
 
+// A new, empty instruction list, made the current one.
+InsnList * newList(TPtr typ, int64_t regs)
+{
+    insnList = new InsnList;
+    insnList->head = NULL;
+    insnList->tail = NULL;
+    insnList->typ = typ;
+    insnList->regsused = regs;
+    return insnList;
+} /* newList */
+
 void addToInsnList(int64_t insn)
 {
     OneInsnPtr elt = new OneInsn;
@@ -4490,69 +4501,26 @@ static void genBoolAnd(ExprPtr exprToGen, InsnList * otherIns)
         otherIns = insnList;
         insnList = lhsList;
     }
+    // The left operand's jump: to the right one's label where a true value
+    // goes on to the right operand anyway, otherwise to the join.  A plain
+    // left label is the join itself, and jumps nowhere.
+    int64_t target = (rhsLab and not rhsNeg) ? rhsLab : joinLab;
     if (lhsLab == 0) {
-        if (rhsLab == 0) {
-            boolJump(lhsNeg, joinLab);
-            lhsList = insnList;
-            insnList = otherIns;
-            boolJump(rhsNeg, joinLab);
-        } else {
-            if (rhsNeg) {
-                boolJump(lhsNeg, joinLab);
-                lhsList = insnList;
-                insnList = otherIns;
-                addInsnAndOffset(macro + mcJUMP,
-                                 010000 * joinLab + rhsLab);
-            } else {
-                boolJump(lhsNeg, rhsLab);
-                joinLab = rhsLab;
-                lhsList = insnList;
-                insnList = otherIns;
-            }
-        }
-    } else {
-        if (rhsLab == 0) {
-            if (lhsNeg) {
-                addInsnAndOffset(macro + mcJUMP,
-                                 010000 * joinLab + lhsLab);
-                lhsList = insnList;
-                insnList = otherIns;
-                boolJump(rhsNeg, joinLab);
-            } else {
-                lhsList = insnList;
-                insnList = otherIns;
-                boolJump(rhsNeg, lhsLab);
-                joinLab = lhsLab;
-            }
-        } else {
-            if (lhsNeg) {
-                if (rhsNeg) {
-                    addInsnAndOffset(macro + mcJUMP,
-                                     010000 * joinLab + lhsLab);
-                    lhsList = insnList;
-                    insnList = otherIns;
-                    addInsnAndOffset(macro + mcJUMP,
-                                     010000 * joinLab + rhsLab);
-                } else {
-                    addInsnAndOffset(macro + mcJUMP,
-                                     010000 * rhsLab + lhsLab);
-                    lhsList = insnList;
-                    insnList = otherIns;
-                    joinLab = rhsLab;
-                }
-            } else {
-                lhsList = insnList;
-                insnList = otherIns;
-                joinLab = lhsLab;
-                if (rhsNeg)
-                    addInsnAndOffset(macro + mcJUMP,
-                                     010000 * lhsLab + rhsLab);
-                else
-                    addInsnAndOffset(macro + 3,
-                                     010000 * lhsLab + rhsLab);
-            }
-        }
-    }
+        boolJump(lhsNeg, target);
+        joinLab = target;
+    } else if (lhsNeg) {
+        addInsnAndOffset(macro + mcJUMP, (target << 12) + lhsLab);
+        joinLab = target;
+    } else
+        joinLab = lhsLab;
+    lhsList = insnList;
+    insnList = otherIns;
+    if (rhsLab == 0)
+        boolJump(rhsNeg, joinLab);
+    else if (rhsNeg)
+        addInsnAndOffset(macro + mcJUMP, (joinLab << 12) + rhsLab);
+    else if (joinLab != rhsLab)
+        addInsnAndOffset(macro + 3, (joinLab << 12) + rhsLab);
     insnList->regsused = allRegs.ii & ~ Bits(16);
     lhsList->tail->next = insnList->head;
     insnList->head = lhsList->head;
@@ -4986,16 +4954,22 @@ static int64_t intrConst(ExprPtr e, int64_t lo, int64_t hi)
     return e->num1;
 } /* intrConst */
 
-/* The list now loading a value goes after first, which loaded one before it:
-   that one is pushed, the push and the load fusing into an XTS. */
-static void intrAfter(InsnListPtr first)
+/* The current list goes after first, which may be empty. */
+static void joinFront(InsnListPtr first)
 {
-    prependToInsnList(macro + mcPUSH);
     if (first->tail) {
         first->tail->next = insnList->head;
         insnList->head = first->head;
     }
     insnList->regsused = insnList->regsused | first->regsused;
+} /* joinFront */
+
+/* The list now loading a value goes after first, which loaded one before it:
+   that one is pushed, the push and the load fusing into an XTS. */
+static void intrAfter(InsnListPtr first)
+{
+    prependToInsnList(macro + mcPUSH);
+    joinFront(first);
 } /* intrAfter */
 
 /* ext, mod and the extracodes name what they reach through the effective
@@ -5028,10 +5002,7 @@ static void genIntrinsic(ExprPtr call, int which)
     ExprPtr b = a and args->expr1 ? args->expr1->expr2 : NULL;
     ExprPtr c = b and args->expr1->expr1 ? args->expr1->expr1->expr2 : NULL;
     TPtr resTyp = call->id2->typ;
-    insnList = new InsnList;
-    insnList->head = NULL;
-    insnList->tail = NULL;
-    insnList->regsused = 0;
+    newList(resTyp, 0);
     switch (which) {
     case 1:     // ext
         intrAddressed(0330000, a, b);
@@ -5130,16 +5101,12 @@ static void genEntry(ExprPtr exprToGen)
     }
     isProc = (resTyp == NULL);
     isVarArg = has(calleeFl, 23);
-    insnList = new InsnList;
-    insnList->head = NULL;
-    insnList->tail = NULL;
-    insnList->typ = resTyp;
     /* The display registers the callee names are not the caller's business:
        calleeSaved is put back before the call returns.  Leaving them in
        regsused would fold them into usedRegs when the list is emitted, and
        genOneOp would then take a base pinned there out of liveRegs. */
-    insnList->regsused = ((calleeFl & ~ calleeSaved) | BitRange(7,15))
-                         & (BitRange(0,8)|BitRange(10,15));
+    newList(resTyp, ((calleeFl & ~ calleeSaved) | BitRange(7,15))
+                    & (BitRange(0,8)|BitRange(10,15)));
     insnList->ilm = ilRVAL;
     insnList->st = stWORD;      // prepLoad reads st on every ilRVAL list
     /* C's convention: every argument in its own words, pushed in the order
@@ -5228,11 +5195,7 @@ static void genEntry(ExprPtr exprToGen)
         if (needPush)
             prependToInsnList(macro + mcPUSH);
         needPush = true;
-        if (prevList->tail) {
-            prevList->tail->next = insnList->head;
-            insnList->head = prevList->head;
-        }
-        insnList->regsused = insnList->regsused | prevList->regsused;
+        joinFront(prevList);
     }; /* while -> 7061 */
     if (isIndir) {
         // A directly addressable pointer -- one whose whole insnList is a
@@ -5263,11 +5226,7 @@ static void genEntry(ExprPtr exprToGen)
             curInsnTemplate = InsnTemp[XTA];
             tailMacro = 0;
         }
-        if (prevList->tail) {
-            prevList->tail->next = insnList->head;
-            insnList->head = prevList->head;
-        }
-        insnList->regsused = insnList->regsused | prevList->regsused;
+        joinFront(prevList);
         if (tailMacro) {
             addToInsnList(tailMacro);
             if (nWords)
@@ -5332,10 +5291,7 @@ static void genRegPtrStore(ExprPtr exprToGen)
         step = exprToGen->expr2->expr1->num1;
         if (exprToGen->expr2->op == INTMINUS)
             step = -step;
-        insnList = new InsnList;
-        insnList->tail = NULL;
-        insnList->head = NULL;
-        insnList->regsused = Bits();
+        newList(exprToGen->vt.typ, 0);
         addToInsnList(KUTM + indexreg[reg] + getValueOrAllocSymtab(step));
         if (not noValue)
             addToInsnList(KITA + reg);
@@ -5348,11 +5304,7 @@ static void genRegPtrStore(ExprPtr exprToGen)
 
 static void startInsnList(ExprPtr exprToGen)
 {
-    insnList = new InsnList;
-    insnList->tail = NULL;
-    insnList->head = NULL;
-    insnList->typ = exprToGen->vt.typ;
-    insnList->regsused = Bits();
+    newList(exprToGen->vt.typ, 0);
     insnList->ilm = ilCONST;
     insnList->payload.ii = exprToGen->num1;
     insnList->addrmd = exprToGen->num2;
@@ -5847,11 +5799,8 @@ L10122:
     } else { /* 10125 */
         if (curOP <= DEREF) {
             if (curOP == GETVAR) {
-                insnList = new InsnList;
                 curIdRec = exprToGen->id1;
-                insnList->tail = NULL;
-                insnList->head = NULL;
-                insnList->regsused = Bits();
+                newList(exprToGen->vt.typ, 0);
                 insnList->ilm = ilLVAL;
                 /* A static keeps the routine template in pck.offset for
                    lexical lookup; its generated address alone uses M1, the
@@ -5963,11 +5912,7 @@ L10122:
             /* Synthetic lvalue produced by genRMWAssign: the real lvalue
                address has been pushed onto the BESM-6 stack twice; each
                STKLVAL visit pops one copy via `WTC SP' into M14. */
-            insnList = new InsnList;
-            insnList->tail = NULL;
-            insnList->head = NULL;
-            insnList->typ = exprToGen->vt.typ;
-            insnList->regsused = Bits();
+            newList(exprToGen->vt.typ, 0);
             insnList->ilm = ilLVAL;
             insnList->st = exprToGen->num2 ? stSLICE : stWORD;
             insnList->addrmd = 16;
@@ -5988,11 +5933,7 @@ L10122:
             /* A function designator: its entry address as a value.  VTM
                lands the address the loader relocates into the instruction
                in the tag register, ITA turns it into an integer word. */
-            insnList = new InsnList;
-            insnList->tail = NULL;
-            insnList->head = NULL;
-            insnList->typ = exprToGen->vt.typ;
-            insnList->regsused = Bits(0L);
+            newList(exprToGen->vt.typ, Bits(0L));
             insnList->ilm = ilRVAL;
             insnList->st = stWORD;
             insnList->addrmd = 18;
@@ -6116,11 +6057,7 @@ L10122:
                    needs no liveness test. */
                 if (exprToGen->vt.typ.p.psize
                     or has(liveRegs, curVal.ii)) {
-                    insnList = new InsnList;
-                    insnList->typ = exprToGen->expr2->vt.typ;
-                    insnList->tail = NULL;
-                    insnList->head = NULL;
-                    insnList->regsused = Bits();
+                    newList(exprToGen->expr2->vt.typ, 0);
                     insnList->ilm = ilLVAL;
                     insnList->addrmd = 18;
                     insnList->payload.ii = indexreg[curVal.ii];
@@ -7720,6 +7657,17 @@ bool castArith(TPtr dest, ExprPtr & value)
     return true;
 } /* castArith */
 
+// value converted to dest as an assignment converts it, an array already
+// decayed: int <-> real, a pointer's form; errNo reports what does not fit.
+// charPtrs lets any char pointer take any other.
+void convAssign(TPtr dest, ExprPtr & value, bool charPtrs, int errNo)
+{
+    if (not typeCheck(dest, value->vt.typ) and not castArith(dest, value) and
+        not (charPtrs and isCharPtr(dest) and isCharPtr(value->vt.typ)))
+        error(errNo);
+    convPtr(dest, value);
+} /* convAssign */
+
 bool areTypesCompatible(ExprPtr & other)
 {
     // A pointer against 0 is against its null.
@@ -7830,10 +7778,7 @@ void parseCallArgs(IdentRecPtr subroutine, ExprPtr callee)
                 if (arg1Type != voidType) {
                     /* Every formal is taken by value, so an actual converts
                        the way an assignment to it would. */
-                    if (not typeCheck(arg1Type, formType) and
-                        not castArith(formType, curExpr))
-                        error(40); /*errIncompatibleArgumentTypes*/
-                    convPtr(formType, curExpr);
+                    convAssign(formType, curExpr, false, 40);
                 }
             }
             curActual = new Expr;
@@ -9199,6 +9144,17 @@ void cgDoCond(CgFrame &f, ExprPtr back)
     brContTarget(); /* removing break */
 } /* cgDoCond */
 
+/* An expression statement. */
+void cgExpr(ExprPtr e)
+{
+    if (irPass == 1) {
+        irRecTree(IR_EXPR, e);
+        return;
+    }
+    curExpr = regRes(e);
+    (void) formOperator(DOIT);
+} /* cgExpr */
+
 void cgFor(CgFrame &f, ExprPtr init)
 {
     if (irPass == 1) {
@@ -9207,8 +9163,7 @@ void cgFor(CgFrame &f, ExprPtr init)
     }
     liveRegs = pinRegs;
     if (init) {
-        curExpr = regRes(init);
-        (void) formOperator(DOIT);
+        cgExpr(init);
     }
     padToLeft();
     f.c = moduleOffset;
@@ -9238,8 +9193,7 @@ void cgEndFor(CgFrame &f, ExprPtr step)
     }
     brContTarget(); /* removing continue */
     if (step) {
-        curExpr = regRes(step);
-        (void) formOperator(DOIT);
+        cgExpr(step);
     }
     formJump(f.c);
     if (f.a) {
@@ -9627,8 +9581,7 @@ void cgReturn(ExprPtr store, ExprPtr value)
         return;
     }
     if (store) {
-        curExpr = regRes(store);
-        (void) formOperator(DOIT);
+        cgExpr(store);
     }
     if (value) {
         curExpr = regRes(value);
@@ -9816,17 +9769,6 @@ void cgEndRoutine(bool framed)
     }
     outputObjFile();
 } /* cgEndRoutine */
-
-/* An expression statement. */
-void cgExpr(ExprPtr e)
-{
-    if (irPass == 1) {
-        irRecTree(IR_EXPR, e);
-        return;
-    }
-    curExpr = regRes(e);
-    (void) formOperator(DOIT);
-} /* cgExpr */
 
 // Write out what items say of size words of the module's data, which start at
 // off; the item that came last wins.  The data goes out as it is declared, so
@@ -11181,13 +11123,7 @@ void returnOp() {
             fullExpression();
             if (procName->typ.p.pk == kindPtr)
                 curExpr = decayArray(curExpr);
-            if (typeCheck(procName->typ, curExpr->vt.typ)) {
-                /* OK */
-            } else if (castArith(procName->typ, curExpr)) {
-                /* int <-> real, converted as C does */
-            } else
-                error(33); /* errIllegalTypesForAssignment */
-            convPtr(procName->typ, curExpr);
+            convAssign(procName->typ, curExpr, false, 33);
             /* A wide result is stored where the caller's pointer says, and
                the pointer is what comes back, as b6cc has it. */
             IdentRecPtr retRec = curRout.retRec;
@@ -11666,10 +11602,7 @@ static void localInit(IdentRecPtr var)
     ExprPtr e = curExpr;
     if (t.p.pk == kindPtr)
         e = decayArray(e);
-    if (not typeCheck(t, e->vt.typ) and not castArith(t, e) and
-        not (isCharPtr(t) and isCharPtr(e->vt.typ)))
-        error(33); /* errIllegalTypesForAssignment */
-    convPtr(t, e);
+    convAssign(t, e, true, 33);
     e = mkExpr(ASSIGNOP, t, mkExpr(GETVAR, t, (ExprPtr)var, NULL), e);
     curRout.inits = mkExpr(NOOP, t, curRout.inits, e);
 } /* localInit */
@@ -11771,44 +11704,27 @@ static void regSysProc(int64_t procId)
     sysProcNum = sysProcNum + 1;
 } /* registerSysProc */
 
+// A built-in scalar type, numen values in bits bits.
+static TPtr mkScalar(int64_t numen, int64_t bits)
+{
+    TPtr t = TPtr();
+    t.setRep(besm6_alloc_record<Types>(offsetof(Types, szScalar)));
+    t.rep()->numen = numen;
+    t.rep()->start = -1;
+    t.rep()->enums = NULL;
+    t.p.psize = 1;
+    t.p.bits = bits;
+    t.p.pk = kindScalar;
+    return t;
+} /* mkScalar */
+
 // The types and routines every source starts with.
 static void initBuiltins()
 {
-    BooleanType.setRep(
-        besm6_alloc_record<Types>(offsetof(Types, szScalar)));
-    BooleanType.rep()->numen = 2;
-    BooleanType.rep()->start = -1;
-    BooleanType.rep()->enums = NULL;
-    BooleanType.p.psize = 1;
-    BooleanType.p.bits = 1;
-    BooleanType.p.pk = kindScalar;
-
-    IntegerType.setRep(
-        besm6_alloc_record<Types>(offsetof(Types, szScalar)));
-    IntegerType.rep()->numen = 100000;
-    IntegerType.rep()->start = -1;
-    IntegerType.rep()->enums = NULL;
-    IntegerType.p.psize = 1;
-    IntegerType.p.bits = 48;
-    IntegerType.p.pk = kindScalar;
-
-    UnsignedType.setRep(
-        besm6_alloc_record<Types>(offsetof(Types, szScalar)));
-    UnsignedType.rep()->numen = 100000;
-    UnsignedType.rep()->start = -1;
-    UnsignedType.rep()->enums = NULL;
-    UnsignedType.p.psize = 1;
-    UnsignedType.p.bits = 48;
-    UnsignedType.p.pk = kindScalar;
-
-    CharType.setRep(
-        besm6_alloc_record<Types>(offsetof(Types, szScalar)));
-    CharType.rep()->numen = 256;
-    CharType.rep()->start = -1;
-    CharType.rep()->enums = NULL;
-    CharType.p.psize = 1;
-    CharType.p.bits = 8;
-    CharType.p.pk = kindScalar;
+    BooleanType = mkScalar(2, 1);
+    IntegerType = mkScalar(100000, 48);
+    UnsignedType = mkScalar(100000, 48);
+    CharType = mkScalar(256, 8);
 
     /* kindReal and kindVoid carry no payload: no descriptor record. */
     RealType.setRep(NULL);
@@ -12273,6 +12189,22 @@ void exitScope(IdentRecPtr arg[128])
 
 // A run of declarations of variables and routines: at file scope, at the
 // head of a routine's body, or at the head of a block.
+// Past `static' or `extern', which a type must follow; false when none does,
+// the declaration skipped.
+static bool afterStorage()
+{
+    inSymbol();
+    markTypeSym();
+    if (has(Bits(TYPESY, LSBSY, STRUCTSY, UNIONSY) | Bits(ENUMSY, CONSTSY), SY))
+        return true;
+    error(errBadSymbol);
+    skip(skipToSet | Bits(SEMICOLON));
+    if (SY == SEMICOLON)
+        inSymbol();
+    markTypeSym();
+    return false;
+} /* afterStorage */
+
 void declRun()
 {
     // The caller's state, which a nested routine's programme sets up afresh.
@@ -12290,31 +12222,11 @@ void declRun()
             markTypeSym();
         }
         bool staticDecl = SY == STATICSY;
-        if (staticDecl) {
-            inSymbol();
-            markTypeSym();
-            if (not has(Bits(TYPESY, LSBSY, STRUCTSY, UNIONSY) | Bits(ENUMSY, CONSTSY), SY)) {
-                error(errBadSymbol);
-                skip(skipToSet | Bits(SEMICOLON));
-                if (SY == SEMICOLON)
-                    inSymbol();
-                markTypeSym();
-                continue;
-            }
-        }
+        if (staticDecl and not afterStorage())
+            continue;
         externDecl = (SY == EXTERNSY);
-        if (externDecl) {
-            inSymbol();
-            markTypeSym();
-            if (not has(Bits(TYPESY, LSBSY, STRUCTSY, UNIONSY) | Bits(ENUMSY, CONSTSY), SY)) {
-                error(errBadSymbol);
-                skip(skipToSet | Bits(SEMICOLON));
-                if (SY == SEMICOLON)
-                    inSymbol();
-                markTypeSym();
-                continue;
-            }
-        }
+        if (externDecl and not afterStorage())
+            continue;
         // The declarator's name is being defined, so it is read in the mode
         // that looks only in this scope -- the one that sets isDefined, and
         // d.wasDefined with it.  It has to be in force before parseTypeRef,

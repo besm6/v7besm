@@ -244,10 +244,7 @@ eptr e;
     e  =  curExpr;
     if (t.p.pk == kindPtr)
         e  =  decayArray(e);
-    if (! typeCheck(t, e->typ) && ! castArith(t, &e) &&
-        ! (isCharPtr(t) && isCharPtr(e->typ)))
-        error(33); /* errIllegalTypesForAssignment */
-    convPtr(t, &e);
+    convAssign(t, &e, true, 33);
     e  =  mkExpr(ASSIGNOP, t, mkExpr(GETVAR, t, (eptr)var, NULL), e);
     curRout.inits  =  mkExpr(NOOP, t, curRout.inits, e);
 } /* localInit */
@@ -343,45 +340,30 @@ static void regSysProc(int procId) {
 } /* regSysProc */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* A built-in scalar type, numen values in bits bits.  The store of rep is
+   of the whole word, which clears the rest. */
+static tptr mkScalar(int numen, int bits) {
+tptr t;
+    t.rep = malloc(offsetof(types, szScalar));
+    { register types *ty = (t.rep);
+        ty->numen  =  numen;
+        ty->start  =  -1;
+        ty->enums  =  NULL;
+    }
+    t.p.psize  =  1;
+    t.p.bits  =  bits;
+    t.p.pk  =  kindScalar;
+    return t;
+} /* mkScalar */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 static void mainProgram() { /* mainProgram */
 int topSize, savedIdent;
 irptr programObj;
-    boolType.rep = malloc(offsetof(types, szScalar));
-    { register types *ty = (boolType.rep);
-        ty->numen  =  2;
-        ty->start  =  -1;
-        ty->enums  =  NULL;
-    }
-    boolType.p.psize  =  1;
-    boolType.p.bits  =  1;
-    boolType.p.pk  =  kindScalar;
-    intType.rep = malloc(offsetof(types, szScalar));
-    { register types *ty = (intType.rep);
-        ty->numen  =  100000;
-        ty->start  =  -1;
-        ty->enums  =  NULL;
-    }
-    intType.p.psize  =  1;
-    intType.p.bits  =  48;
-    intType.p.pk  =  kindScalar;
-    uintType.rep = malloc(offsetof(types, szScalar));
-    { register types *ty = (uintType.rep);
-        ty->numen  =  100000;
-        ty->start  =  -1;
-        ty->enums  =  NULL;
-    }
-    uintType.p.psize  =  1;
-    uintType.p.bits  =  48;
-    uintType.p.pk  =  kindScalar;
-    charType.rep = malloc(offsetof(types, szScalar));
-    { register types *ty = (charType.rep);
-        ty->numen  =  256;
-        ty->start  =  -1;
-        ty->enums  =  NULL;
-    }
-    charType.p.psize  =  1;
-    charType.p.bits  =  8;
-    charType.p.pk  =  kindScalar;
+    boolType  =  mkScalar(2, 1);
+    intType  =  mkScalar(100000, 48);
+    uintType  =  mkScalar(100000, 48);
+    charType  =  mkScalar(256, 8);
     /* kindReal and kindVoid carry no payload: no descriptor record. */
     realType.rep = NULL;
     realType.p.psize  =  1;
@@ -802,6 +784,20 @@ extern void exitScope(int a) {
 /* Set while a block's head is declared: a register pointer there is not one
    the routine's entry pins. */
 int inBlock;
+/* Past `static' or `extern', which a type must follow; false when none does,
+   the declaration skipped. */
+static int afterStorage() {
+    inSymbol();
+    markTypeSym();
+    if (has([TYPESY, LSBSY, STRUCTSY, UNIONSY, ENUMSY, CONSTSY], SY))
+        return true;
+    error(errBadSymbol);
+    skip(skipToSet | [SEMICOLON]);
+    if (SY == SEMICOLON)
+        inSymbol();
+    markTypeSym();
+    return false;
+} /* afterStorage */
 /* A run of declarations of variables and routines: at file scope, at the
    head of a routine's body, or at the head of a block. */
 extern void declRun() {
@@ -817,31 +813,11 @@ routState saved;
             markTypeSym();
         }
         staticDecl  =  SY == STATICSY;
-        if (staticDecl) {
-            inSymbol();
-            markTypeSym();
-            if (! has([TYPESY, LSBSY, STRUCTSY, UNIONSY, ENUMSY, CONSTSY], SY)) {
-                error(errBadSymbol);
-                skip(skipToSet | [SEMICOLON]);
-                if (SY == SEMICOLON)
-                    inSymbol();
-                markTypeSym();
-                continue;
-            }
-        }
+        if (staticDecl && ! afterStorage())
+            continue;
         externDecl  =  SY == EXTERNSY;
-        if (externDecl) {
-            inSymbol();
-            markTypeSym();
-            if (! has([TYPESY, LSBSY, STRUCTSY, UNIONSY, ENUMSY, CONSTSY], SY)) {
-                error(errBadSymbol);
-                skip(skipToSet | [SEMICOLON]);
-                if (SY == SEMICOLON)
-                    inSymbol();
-                markTypeSym();
-                continue;
-            }
-        }
+        if (externDecl && ! afterStorage())
+            continue;
         /* The declarator's name is being defined, so it is read in the mode
            that looks only in this scope -- the one that sets isDefined, and
            curDeclarator.wasDefined with it.  It has to be in force before

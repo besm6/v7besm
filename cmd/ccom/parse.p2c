@@ -218,10 +218,7 @@ tptr routTyp, formType;
                 if (arg1Type != voidType) {
                     /* Every formal is taken by value, so an actual converts
                        the way an assignment to it would. */
-                    if (!typeCheck(arg1Type, formType) &&
-                       ! castArith(formType, &curExpr))
-                        error(40); /*errIncompatibleArgumentTypes*/
-                convPtr(formType, &curExpr);
+                    convAssign(formType, &curExpr, false, 40);
                 }
             }
             curActual = malloc(sizeof(expr));

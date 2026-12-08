@@ -757,13 +757,7 @@ eptr retPtr, store  =  NULL, value  =  NULL;
                 fullExpression();
                 if (pn->typ.p.pk == kindPtr)
                     curExpr = decayArray(curExpr);
-                if (typeCheck(pn->typ, curExpr->typ)) {
-                    /* OK */
-                } else if (castArith(pn->typ, &curExpr)) {
-                    /* int <-> real, converted as C does */
-                } else
-                    error(33); /* errIllegalTypesForAssignment */
-                convPtr(pn->typ, &curExpr);
+                convAssign(pn->typ, &curExpr, false, 33);
                 /* A wide result is stored where the caller's pointer says, and
                    the pointer is what comes back, as b6cc has it. */
                 if (curRout.retRec) {

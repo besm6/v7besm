@@ -190,11 +190,17 @@ extern void cgDoCond(register cgframe *f, eptr back) {
 } /* cgDoCond */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* An expression statement. */
+extern void cgExpr(eptr e) {
+    curExpr  =  regRes(e);
+    formOperator(DOIT);
+} /* cgExpr */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 extern void cgFor(register cgframe *f, eptr init) {
     liveRegs  =  pinRegs;
     if (init) {
-        curExpr  =  regRes(init);
-        formOperator(DOIT);
+        cgExpr(init);
     }
     padToLeft();
     f->c  =  moduleOffset;
@@ -216,8 +222,7 @@ extern void cgForCond(register cgframe *f, eptr cond) {
 extern void cgEndFor(register cgframe *f, eptr step) {
     brContTarget();
     if (step) {
-        curExpr  =  regRes(step);
-        formOperator(DOIT);
+        cgExpr(step);
     }
     formJump(&f->c);
     if (f->a) {
@@ -550,8 +555,7 @@ extern void formReturn() {
    value to the accumulator; either may be NULL. */
 extern void cgReturn(eptr store, eptr value) {
     if (store) {
-        curExpr  =  regRes(store);
-        formOperator(DOIT);
+        cgExpr(store);
     }
     if (value) {
         curExpr  =  regRes(value);
@@ -690,13 +694,6 @@ int k;
     }
     outputObjFile();
 } /* cgEndRoutine */
-//
-//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-/* An expression statement. */
-extern void cgExpr(eptr e) {
-    curExpr  =  regRes(e);
-    formOperator(DOIT);
-} /* cgExpr */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 // Write out what items say of size words of the module's data, which start at

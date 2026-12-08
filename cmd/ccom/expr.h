@@ -44,6 +44,7 @@ extern void markTypeSym();
 extern int isTextWord(tptr arg);
 extern void badExpr();
 extern int castArith(tptr dest, eptr *value);
+extern void convAssign(tptr dest, eptr *value, int charPtrs, int errNo);
 extern void bldBitOp(operator oper, eptr leftArg);
 extern void bldArithOp(operator oper, eptr leftExpr);
 extern void bldRelOp(operator oper, eptr ex2);

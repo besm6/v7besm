@@ -772,6 +772,17 @@ eptr n  =  nullFor(dest, arg);
 } /* castArith */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* *value converted to dest as an assignment converts it, an array already
+   decayed: int <-> real, a pointer's form; errNo reports what does not fit.
+   charPtrs lets any char pointer take any other. */
+extern void convAssign(tptr dest, eptr *value, int charPtrs, int errNo) {
+    if (! typeCheck(dest, (*value)->typ) && ! castArith(dest, value) &&
+        ! (charPtrs && isCharPtr(dest) && isCharPtr((*value)->typ)))
+        error(errNo);
+    convPtr(dest, value);
+} /* convAssign */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 static int areTypesCompatible(eptr *exprp) {
 eptr n;
     /* A pointer against 0 is against its null. */
