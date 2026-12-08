@@ -5336,6 +5336,8 @@ static void genEntry(ExprPtr exprToGen)
         }
         addToInsnList(KVJM+I13);
     } else {
+        // A static callee could set its own count at its entry, saving one
+        // instruction a call (README, "Calls and frames").
         if (nWords)
             addToInsnList(KVTM+I14 + getValueOrAllocSymtab(-nWords));
         addToInsnList(allocGlobalObject(callee) + (KVJM+I13));

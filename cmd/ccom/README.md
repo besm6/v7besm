@@ -41,6 +41,15 @@ file-scope routine, because any may be reached from another module. r1..r5 are s
 which is what keeps a pinned base alive over a call. r6 holds the first argument from the entry on, which is how
 a variadic routine's entry reads its arguments; nothing else uses it, and r7 is never touched.
 
+**The argument count in r14** (`14 vtm -n` before a call) is what lets a `b6cc` routine be called
+with more or fewer arguments than it declares: it pops what was passed. ccom's own routines do not
+need that -- their formals sit at fixed offsets, so the counts must agree anyway -- but it compiles a
+file at a time and cannot tell whether an external routine came from `b6cc`, whose entry reads r14.
+**A possible saving:** a call to a routine of the file's own that is `static`, so not reached from
+anywhere else, could go without the count, the routine setting it in its own entry (one `vtm` per
+routine against one per call). The kernel compiled by ccom has 711 of these loads among 17,776
+instructions, about 355 words; how many of them call a `static` routine is not counted yet.
+
 A routine with `...` cannot have fixed negative offsets, so its arguments stay where they were passed
 and are addressed through r6, the first at 0, as `b6cc` has them: `&last + 1` is the first of the
 rest, and `<stdarg.h>` works as it stands (`test/run/stdarg.p2c`). Its formals carry a flag above the
