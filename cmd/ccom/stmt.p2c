@@ -230,13 +230,14 @@ int i;
 } /* reportStmtType */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-/* break, inside a loop or a switch, or continue, inside a loop. */
-static void structBranch(int *jb8888) {
-    if (loopDepth == 0 && (curIdent != t'break' || switchDepth == 0)) {
+/* break, inside a loop or a switch, or continue, inside a loop.  Elsewhere
+   it is an error, and the statement is read to its end as any other: skipping
+   to a statement's end would stop at once, break being where one begins. */
+static void structBranch() {
+    if (loopDepth == 0 && (curIdent != t'break' || switchDepth == 0))
         error(errNotDefined);
-        longjmp(jb8888, 1);
-    }
-    cgJumpOut(curIdent);
+    else
+        cgJumpOut(curIdent);
 } /* structBranch */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -552,7 +553,6 @@ int startLine;
 int labIdx, isNew;
 cgframe f;
 irptr routRec;
-int jb8888[8];
     if (SY == SEMICOLON) {
         inSymbol();
         return;
@@ -634,8 +634,6 @@ int jb8888[8];
             inSymbol();
         }
     }
-    if (setjmp(jb8888))
-        goto L8888;
     switch (SY) {
     case IDENT:
         if (hashTravPtr == NULL) {
@@ -703,7 +701,7 @@ L8888:      skip(skipToSet | statEndSys);
         cgEndWhile(&f);
         break;
     case BREAKSY: case CONTSY:
-        structBranch(jb8888);
+        structBranch();
         inSymbol();
         checkSymAndRead(SEMICOLON);
         break;

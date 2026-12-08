@@ -171,7 +171,7 @@ typedef enum {
         GOTOSY,     ELSESY,     DOSY,       EXTERNSY,
 /*40B*/ BREAKSY,    CONTSY,     CASESY,     DEFAULTSY,
         UNIONSY,    RETURNSY,   STATICSY,   ELLIPSIS,
-        NOSY
+        NOSY,       STASSERTSY
 } symbol;
 //
 typedef enum {

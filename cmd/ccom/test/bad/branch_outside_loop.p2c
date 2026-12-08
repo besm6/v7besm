@@ -1,0 +1,11 @@
+// break and continue outside a loop are an error each, and the compiler goes
+// on past them: it used to read the same token for ever.
+void f(int x) {
+    continue;
+    break;
+    if (x)
+        continue;
+}
+void main(int argc, char **argv) {
+    f(argc);
+}

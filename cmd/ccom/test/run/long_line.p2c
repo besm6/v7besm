@@ -1,0 +1,5 @@
+// A line is read to its end, however long: lineBuf, which only an error
+// message shows, keeps its first 130 columns.  Macros widen lines past it.
+int printf(char *, ...);
+int three() { return 3; }
+void main(int c, char **v) { int k; k = 1;                                                                                                                                             if (three() == 3) k = 2; switch (k) { case 1: case 2: case 3: case 4: case 5: case 6: case 7: case 8: printf("%d\n", k); } }

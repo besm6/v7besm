@@ -1,0 +1,4 @@
+// A false assertion is error 15.
+_Static_assert(sizeof(int) == 8, "no");
+void main(int argc, char **argv) {
+}

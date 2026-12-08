@@ -882,7 +882,23 @@ L1:         error(errNeedOtherTypesOfOperands);
     else if (isFatPtr(arg2Type) &&
              (ex2->op == GETENUM || ! isFatPtr(arg1Type)))
         curExpr = thinPtr(curExpr, intType);
-    if (has([GTOP, LEOP], oper)) {
+    /* Two integer constants compare now, as _Static_assert and a case label
+       need: equality always, ordering when neither is unsigned. */
+    if (ex2->op == GETENUM && curExpr->op == GETENUM &&
+        arg1Type.p.pk == kindScalar && arg2Type.p.pk == kindScalar &&
+        (has([NEOP, EQOP], oper) ||
+         arg1Type != uintType && arg2Type != uintType)) {
+        switch (oper) {
+        case NEOP: ex2->num1 = ex2->num1 != curExpr->num1; break;
+        case EQOP: ex2->num1 = ex2->num1 == curExpr->num1; break;
+        case LTOP: ex2->num1 = ex2->num1 <  curExpr->num1; break;
+        case GEOP: ex2->num1 = ex2->num1 >= curExpr->num1; break;
+        case GTOP: ex2->num1 = ex2->num1 >  curExpr->num1; break;
+        case LEOP: ex2->num1 = ex2->num1 <= curExpr->num1; break;
+        }
+        ex2->typ = boolType;
+        curExpr = ex2;
+    } else if (has([GTOP, LEOP], oper)) {
         resOp = (oper == GTOP) ? LTOP : GEOP;
         curExpr = mkExpr(resOp, boolType, curExpr, ex2);
     } else {

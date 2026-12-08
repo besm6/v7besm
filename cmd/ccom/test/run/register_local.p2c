@@ -1,0 +1,35 @@
+// register at the head of a routine, as v7 writes it: a word pointer without
+// an initializer is pinned at the entry, as a register formal is (with more
+// of them than registers, the rest in frame slots); on anything else -- an
+// int, a char pointer, a formal that is no word pointer -- the word is
+// dropped and the declaration is an ordinary one.
+int printf(char *, ...);
+typedef struct node { struct node *next; int v; } node;
+node pool[6];
+int count(register char *s) {
+    register int n;
+    n = 0;
+    while (*s++)
+        ++n;
+    return n;
+}
+int sum(int k) {
+    register node *p, *q;
+    register int s;
+    register node *a, *b, *c, *d, *e;
+    s = 0;
+    for (p = pool; p; p = p->next)
+        s += p->v;
+    q = &pool[k];
+    a = q; b = a; c = b; d = c; e = d;
+    s += count("four") + e->v;
+    return s;
+}
+void main(int argc, char **argv) {
+    register int i;
+    for (i = 0; i < 6; ++i) {
+        pool[i].v = i + 1;
+        pool[i].next = i < 5 ? &pool[i + 1] : (node *)0;
+    }
+    printf("%d %d\n", sum(2), count("hello"));
+}

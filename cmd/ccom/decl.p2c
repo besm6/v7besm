@@ -278,6 +278,18 @@ int wasOptional, fwd;
 // the signature; a name spelled out here is read and dropped, since these
 // parameters have no storage and no scope to be visible in.  Every entry is
 // VARID -- a parameter taken by address is not expressible in a type.
+/* `(void)' is an empty list: with SY on the type void and `)' the next
+   character, SY moves on to the `)'.  Anything else stays as it is, so
+   `void *p' is an ordinary parameter. */
+extern void voidList() {
+    if (SY == TYPESY && symType == voidType) {
+        while (skipSp());
+        if (CH == ')')
+            inSymbol();
+    }
+} /* voidList */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 static sigptr parseSignature() {
 declarator sigDecl;
 sigptr head, last, cur;
@@ -287,6 +299,7 @@ int noComma, flags;
     last  =  NULL;
     flags  =  0;
     inSymbol();
+    voidList();
     if (SY != RPAREN) {
         do {
             if (SY == ELLIPSIS) {
@@ -351,6 +364,37 @@ eptr boundary;
     ceVal  =  curVal.i;
     myrollup((int)boundary);
 } /* constExpr */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* _Static_assert(e, "text"); -- inSymbol hands it here wherever it is read,
+   and gets back the token after it, so every place a declaration may stand
+   takes it.  What the parser was in the middle of is put back. */
+extern void staticAssert() {
+int savedLookup, savedNext, savedVal;
+eptr savedExpr;
+tptr savedTyp;
+    savedLookup  =  lookup2;
+    savedNext  =  readNext;
+    savedExpr  =  curExpr;
+    savedVal  =  ceVal;
+    savedTyp  =  ceTyp;
+    lookup2  =  lookupMode  =  lookUse;
+    inSymbol();
+    checkSymAndRead(LPAREN);
+    constExpr();
+    if (ceVal == 0)
+        error(15); /* errStaticAssert */
+    checkSymAndRead(COMMA);
+    if (SY == STRINGSY)
+        inSymbol();
+    checkSymAndRead(RPAREN);
+    lookup2  =  lookupMode  =  savedLookup;
+    readNext  =  savedNext;
+    curExpr  =  savedExpr;
+    ceVal  =  savedVal;
+    ceTyp  =  savedTyp;
+    checkSymAndRead(SEMICOLON);
+} /* staticAssert */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 // What parseTypeRef declares for the routines below.

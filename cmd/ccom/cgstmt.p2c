@@ -617,14 +617,16 @@ int k;
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 /* The register formals pinned, as registerDecls pins a block's pointers but
-   from the formal; returns the registers claimed. */
+   from the formal, and the register locals, which have none: a DEREF of
+   nothing.  Returns the registers claimed. */
 static int pinFormals() {
 irptr r;
 int claimed;
     claimed  =  0U;
     for (r = curRout.regFormals; r; r = r->list) {
-        curExpr  =  mkExpr(DEREF, ptrBase(r->typ),
-                           mkExpr(GETVAR, r->typ, (eptr)r->value, NULL), NULL);
+        curExpr  =  r->value ? mkExpr(GETVAR, r->typ, (eptr)r->value, NULL)
+                             : NULL;
+        curExpr  =  mkExpr(DEREF, ptrBase(r->typ), curExpr, NULL);
         formOperator(SETREG);
         claimed  =  (claimed | (E48 >> curVal.i)) & auxRegs;
         r->value  =  (int)pinList;

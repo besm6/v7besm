@@ -9,4 +9,6 @@ extern int nameOptional;
 extern void parseOneDeclarator(declarator *d, tptr baseType, int isForwardRef);
 extern tptr parseTypeRef(int skipTarget);
 extern tptr readTypeName();
+extern void staticAssert();
+extern void voidList();
 #endif

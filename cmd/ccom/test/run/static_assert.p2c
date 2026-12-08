@@ -1,0 +1,29 @@
+// _Static_assert wherever a declaration may stand -- at file scope, in a
+// structure, at a routine's and a block's head -- and volatile, read and
+// dropped.  Constant comparisons fold, which is what makes the first ones
+// constant at all.
+int printf(char *, ...);
+struct direct { int d_ino; char d_name[18]; };
+_Static_assert(sizeof(struct direct) == 24, "four words");
+_Static_assert(sizeof(int) == 6 && 3 > 2 && -1 < 0, "words of six bytes");
+struct s {
+    int a;
+    _Static_assert(1, "inside a structure");
+    volatile int b;
+};
+volatile int ticks;
+extern volatile int ticks;
+void main(int argc, char **argv) {
+    _Static_assert(2 >= 2, "at a routine's head");
+    volatile int k;
+    struct s x;
+    k = 3;
+    x.b = 4;
+    ticks = k + x.b;
+    if (1 == 2)
+        printf("folded wrong\n");
+    {
+        _Static_assert(5 != 4, "at a block's head");
+        printf("%d %d\n", ticks, 7 <= 6);
+    }
+}

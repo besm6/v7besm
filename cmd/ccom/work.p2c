@@ -112,7 +112,7 @@ irptr np;
 // The state of programme: the routine being compiled.
 static irptr curIdRec, workidr, prevVar;
 int isPredefined, declFlag, retSeen, inTypeDef, hadParens, externDecl,
-    staticDecl, undefSeen;
+    staticDecl, undefSeen, regDecl;
 static int bodyStatSys;
 /* The routines so far: one with a body is the label .Lr<n> (r1.pos). */
 static int routLabs;
@@ -199,6 +199,16 @@ irptr id;
             }
     return n;
 } /* fileExports */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* `register' opening a declaration: it is no keyword, and a variable of that
+   name in sight is what it means. */
+static int isRegisterWord() {
+    if (SY != IDENT || curIdent != t'register')
+        return false;
+    markTypeSym();
+    return SY == IDENT && hashTravPtr == NULL;
+} /* isRegisterWord */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 static void parseDecls(int declKind) {
@@ -470,6 +480,7 @@ int noComma, matching, ii, sawEllips, isReg;
         matching  =  matchTo != NULL;
         lookup2  =  lookupMode  =  lookDef;
         inSymbol();
+        voidList();
         if (SY == RPAREN) {
             if (matching)
                 error(errNoCommaOrParenOrTooFewArgs);
@@ -524,10 +535,8 @@ int noComma, matching, ii, sawEllips, isReg;
                structs by value, and here that is literal. */
             if (curDeclarator.typ.p.pk == kindArray)
                 curDeclarator.typ  =  getPtrType(curDeclarator.typ.rep->base);
-            if (isReg && ! isWordPtr(curDeclarator.typ)) {
-                error(71); /* errRegPtrNotWord */
-                isReg  =  false;
-            }
+            if (! isWordPtr(curDeclarator.typ))
+                isReg  =  false;    /* register: dropped */
             if (matching) {
                 if (matchTo == NULL)
                     error(errTooManyArguments);
@@ -930,7 +939,14 @@ routState saved;
     // 'union' or 'enum' (mirrors parseRecordDecl's own field-group loop
     // condition), so those must be recognized as a declaration start too.
     while (has([TYPESY, LSBSY, STRUCTSY, UNIONSY, ENUMSY, EXTERNSY,
-                STATICSY], SY)) {
+                STATICSY], SY) || isRegisterWord()) {
+        /* register: a word pointer without an initializer is pinned at the
+           entry, as a register formal is; anything else drops the word. */
+        regDecl  =  SY == IDENT;
+        if (regDecl) {
+            inSymbol();
+            markTypeSym();
+        }
         staticDecl  =  SY == STATICSY;
         if (staticDecl) {
             inSymbol();
@@ -1066,6 +1082,15 @@ routState saved;
                         ir->typ  =  curDeclarator.typ;
                     }
                     symHash[curDeclarator.bucket]  =  curIdRec;
+                }
+                if (regDecl && curProcNesting != 1 && ! staticDecl &&
+                    ! externDecl && SY != BECOMES &&
+                    isWordPtr(curDeclarator.typ)) {
+                    curIdRec->pck.p.cl  =  REGID;
+                    curIdRec->value  =  0;
+                    curIdRec->list  =  curRout.regFormals;
+                    curRout.regFormals  =  curIdRec;
+                    goto L13001;
                 }
                 jj  =  typeSize(curDeclarator.typ);
                 /* 'int a[] = { ... }' is sized by its initializer, which has
@@ -1399,6 +1424,9 @@ static int resWordName[20] = {
     }
     SY  =  NOSY;
     regResWord(t'_Noretur');    // names are eight characters
+    regResWord(t'volatile');    // nothing here is cached in a register
+    SY  =  STASSERTSY;
+    regResWord(t'_Static_');
 } /* regKeywords */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%

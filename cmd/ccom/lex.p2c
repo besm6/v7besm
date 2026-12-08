@@ -144,6 +144,8 @@ int err, errPos, prevPos, lastErr;
             printf(":\n");
         }
         printf("%5d  ", lineCnt);
+        if (linePos > maxLineLen + 1)
+            linePos  =  maxLineLen + 1;     /* what lineBuf kept */
         do
             --linePos;
         while (lineBuf[linePos] == ' ' && linePos);
@@ -238,23 +240,18 @@ int c;
             longjmp(jb9999, 1);
         }
         atEOL  =  true;
-        if (linePos < maxLineLen)
-            ++linePos;
+        ++linePos;
         return;
     }
-    /* Columns past lineBuf are dropped, not stored: keep reading them until
-       the line ends, so that CH comes back at the line's end and neither
-       linePos nor the stores leave the buffer. */
-    do {
-        c  =  fgetc(srcIn);
-        CH  =  c < 0 ? 0 : c;
-        atEOL  =  c == '\n' || c < 0;
-        if (linePos < maxLineLen) {
-            ++linePos;
-            lineBuf[linePos]  =  CH;
-            return;
-        } 
-    } while (! atEOL);
+    /* A line may be of any length.  linePos is the true column, which
+       tells one error from the next; lineBuf keeps the first maxLineLen
+       columns, for the message to show. */
+    c  =  fgetc(srcIn);
+    CH  =  c < 0 ? 0 : c;
+    atEOL  =  c == '\n' || c < 0;
+    ++linePos;
+    if (linePos <= maxLineLen)
+        lineBuf[linePos]  =  CH;
 } /* nextCH */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -417,7 +414,7 @@ int textLit;
         while (keywordHashPtr) {
             if (keywordHashPtr->w == curToken.i) {
                 SY  =  keywordHashPtr->sym;
-                if (SY == NOSY)         /* _Noreturn: a specifier, dropped */
+                if (SY == NOSY)         /* _Noreturn, volatile: dropped */
                     longjmp(jb1473, 1);
                 if (SY == TYPESY)
                     symType  =  keywordHashPtr->typ;
@@ -758,6 +755,8 @@ L1473:  while(skipSp());
             lexer(prevSY);
         }
         lookupMode  =  lookup2;
+        if (SY == STASSERTSY)
+            staticAssert();
 } /* inSymbol */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%

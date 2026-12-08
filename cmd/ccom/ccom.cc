@@ -228,7 +228,7 @@ enum Symbol {
         GOTOSY,     ELSESY,     DOSY,       EXTERNSY,
 /*40B*/ BREAKSY,    CONTSY,     CASESY,     DEFAULTSY,
         UNIONSY,    RETURNSY,   STATICSY,   ELLIPSIS,
-        NOSY
+        NOSY,       STASSERTSY
 };
 
 enum IdClass {
@@ -2464,6 +2464,8 @@ void endOfLine()
         if (notSource)
             printf("%s:\n", curName);
         printf("%5ld  ", lineCnt);
+        if (linePos > maxLineLen + 1)
+            linePos = maxLineLen + 1;       // what lineBufBase kept
         do
             linePos = linePos-1;
         while ((lineBufBase[linePos]  == ' ') and (linePos));
@@ -2554,6 +2556,7 @@ void readToPos80()
 }
 
 void inSymbol();
+void staticAssert();
 
 void nextCH()
 {
@@ -2574,24 +2577,19 @@ void nextCH()
         atEOL = true;
         // The column still advances -- requiredSymErr() reports only when
         // linePos has moved past the last error.
-        if (linePos < maxLineLen)
-            linePos = linePos + 1;
+        linePos = linePos + 1;
         return;
     }
-    // Columns past lineBufBase are dropped, not stored: keep reading them
-    // until the line ends, so that CH comes back at the line's end and
-    // neither linePos nor the stores leave the buffer.  (lineBufBase is
-    // 1-based here, so the last column it holds is maxLineLen itself.)
-    do {
-        atEOL = PASINPUT == '\n' || PASINPUT == EOF;
-        CH = PASINPUT == EOF ? 0 : PASINPUT;
-        PASINPUT = getc(pasinput);
-        if (linePos < maxLineLen) {
-            linePos = linePos + 1;
-            lineBufBase[linePos] = CH;
-            return;
-        }
-    } while (not atEOL);
+    // A line may be of any length.  linePos is the true column, which tells
+    // one error from the next; lineBufBase keeps the first maxLineLen columns,
+    // for the message to show.  (It is 1-based, so the last column it holds
+    // is maxLineLen itself.)
+    atEOL = PASINPUT == '\n' || PASINPUT == EOF;
+    CH = PASINPUT == EOF ? 0 : PASINPUT;
+    PASINPUT = getc(pasinput);
+    linePos = linePos + 1;
+    if (linePos <= maxLineLen)
+        lineBufBase[linePos] = CH;
 } /* nextCH */
 
 // A comment, from past its opening slash to past the closing one.
@@ -2752,7 +2750,7 @@ static bool lexer(Symbol prevSY)
             while (keyWordHashPtr) {
                 if (keyWordHashPtr->w.ii == curToken.ii) {
                     SY = keyWordHashPtr->sym;
-                    if (SY == NOSY)     // _Noreturn: a specifier, dropped
+                    if (SY == NOSY)     // _Noreturn, volatile: dropped
                         return true;
                     if (SY == TYPESY)
                         symType = keyWordHashPtr->typ;
@@ -3121,6 +3119,8 @@ L1473:
     if (lexer(prevSY))
         goto L1473;
     lookupMode = lookup2;
+    if (SY == STASSERTSY)
+        staticAssert();
 } /* inSymbol */
 
 void skipToEnd()
@@ -6248,6 +6248,16 @@ void markTypeSym()
     }
 } /* markTypeSym */
 
+// `register' opening a declaration: it is no keyword, and a variable of that
+// name in sight is what it means.
+static bool isRegisterWord()
+{
+    if (SY != IDENT or curIdent != toText("register"))
+        return false;
+    markTypeSym();
+    return SY == IDENT and hashTravPtr == NULL;
+} /* isRegisterWord */
+
 // File scope (not nested in parseTypeRef): makeArrayType and the shared
 // declarator parser (below) both need to construct/consume array sizes,
 // and a struct type nested inside a function is only visible within that
@@ -6637,11 +6647,24 @@ TPtr readTypeName()
 // the signature; a name spelled out here is read and dropped, since these
 // parameters have no storage and no scope to be visible in.  Every entry is
 // VARID -- a parameter taken by address is not expressible in a type.
+// `(void)' is an empty list: with SY on the type void and `)' the next
+// character, SY moves on to the `)'.  Anything else stays as it is, so
+// `void *p' is an ordinary parameter.
+void voidList()
+{
+    if (SY == TYPESY and symType == voidType) {
+        while (skipSp()) ;
+        if (CH == ')')
+            inSymbol();
+    }
+} /* voidList */
+
 SigPtr parseSignature()
 {
     SigPtr head = NULL, last = NULL, cur;
     int64_t flags = 0;
     inSymbol();
+    voidList();
     if (SY != RPAREN) {
         bool noComma;
         do {
@@ -7730,7 +7753,30 @@ void bldRelOp(Operator oper, ExprPtr ex2)
     else if (isFatPtr(arg2Type) and
              (ex2->op == GETENUM or not isFatPtr(arg1Type)))
         curExpr = mkExprFold(SETAND, IntegerType, curExpr, mkIntLit(077777));
-    if (oper == GTOP or oper == LEOP) {
+    // Two integer constants compare now, as _Static_assert and a case label
+    // need: equality always, ordering when neither is unsigned.
+    if (ex2->op == GETENUM and curExpr->op == GETENUM and
+        arg1Type.p.pk == kindScalar and arg2Type.p.pk == kindScalar and
+        (oper == NEOP or oper == EQOP or
+         (arg1Type != UnsignedType and arg2Type != UnsignedType))) {
+        // Raw words for equality; ordering is of the 41-bit integers.
+        int64_t a = ex2->num1, b = curExpr->num1;
+        if (oper != NEOP and oper != EQOP) {
+            a = rawIntToI64(ex2->lit);
+            b = rawIntToI64(curExpr->lit);
+        }
+        switch (oper) {
+        case NEOP: ex2->num1 = a != b; break;
+        case EQOP: ex2->num1 = a == b; break;
+        case LTOP: ex2->num1 = a < b; break;
+        case GEOP: ex2->num1 = a >= b; break;
+        case GTOP: ex2->num1 = a > b; break;
+        case LEOP: ex2->num1 = a <= b; break;
+        default: break;
+        }
+        ex2->vt.typ = BooleanType;
+        curExpr = ex2;
+    } else if (oper == GTOP or oper == LEOP) {
         if (oper == GTOP)
             resOp = LTOP;
         else
@@ -9394,14 +9440,16 @@ static void cgEntry()
 } /* cgEntry */
 
 // The register formals pinned, as registerDecls pins a block's pointers but
-// from the formal; returns the registers claimed.
+// from the formal, and the register locals, which have none: a DEREF of
+// nothing.  Returns the registers claimed.
 static int64_t pinFormals()
 {
     int64_t claimed = Bits();
     for (IdentRecPtr r = curRout.regFormals; r; r = r->list()) {
         IdentRecPtr formal = reinterpret_cast<IdentRecPtr>(r->value());
-        curExpr = mkExpr(DEREF, ptrBase(r->typ),
-                         mkExpr(GETVAR, r->typ, (ExprPtr)formal, NULL), NULL);
+        curExpr = formal ? mkExpr(GETVAR, r->typ, (ExprPtr)formal, NULL)
+                         : NULL;
+        curExpr = mkExpr(DEREF, ptrBase(r->typ), curExpr, NULL);
         (void) formOperator(SETREG);
         claimed = (claimed | Bits(curVal.ii)) & auxRegs;
         r->value() = reinterpret_cast<int64_t>(pinList);
@@ -10223,13 +10271,15 @@ static void reportStmtType(int64_t startLine)
 } /* reportStmtType */
 
 /* break, inside a loop or a switch, or continue, inside a loop. */
+// break, inside a loop or a switch, or continue, inside a loop.  Elsewhere it
+// is an error, and the statement is read to its end as any other: skipping to
+// a statement's end would stop at once, break being where one begins.
 void structBranch()
 {
-    if (loopDepth == 0 and (curIdent != toText("break") or switchDepth == 0)) {
+    if (loopDepth == 0 and (curIdent != toText("break") or switchDepth == 0))
         error(errNotDefined);
-        throw 8888;
-    }
-    cgJumpOut(curIdent);
+    else
+        cgJumpOut(curIdent);
 } /* structBranch */
 
 static void caseStatement(int64_t startLine)
@@ -10531,6 +10581,34 @@ void constExpr()
     ceVal = curVal;
     myrollup(boundary);
 } /* constExpr */
+
+/* _Static_assert(e, "text"); -- inSymbol hands it here wherever it is read,
+   and gets back the token after it, so every place a declaration may stand
+   takes it.  What the parser was in the middle of is put back. */
+void staticAssert()
+{
+    int64_t savedLookup = lookup2;
+    bool savedNext = readNext;
+    ExprPtr savedExpr = curExpr;
+    Word savedVal = ceVal;
+    TPtr savedTyp = ceTyp;
+    lookup2 = lookupMode = lookUse;
+    inSymbol();
+    checkSymAndRead(LPAREN);
+    constExpr();
+    if (ceVal.ii == 0)
+        error(15); /* errStaticAssert */
+    checkSymAndRead(COMMA);
+    if (SY == STRINGSY)
+        inSymbol();
+    checkSymAndRead(RPAREN);
+    lookup2 = lookupMode = savedLookup;
+    readNext = savedNext;
+    curExpr = savedExpr;
+    ceVal = savedVal;
+    ceTyp = savedTyp;
+    checkSymAndRead(SEMICOLON);
+} /* staticAssert */
 
 
 void returnOp() {
@@ -11259,6 +11337,7 @@ void parseParameters(SigPtr matchTo)
     // note on TYPEDEFSY/parseRecordDecl.
     lookup2 = lookupMode = lookDef;
     inSymbol();
+    voidList();
     if (SY == RPAREN) {
         if (matching)
             error(errNoCommaOrParenOrTooFewArgs);
@@ -11314,10 +11393,8 @@ void parseParameters(SigPtr matchTo)
            structs by value, and here that is literal. */
         if (d.type.p.pk == kindArray)
             d.type = getPtrType(d.type.rep()->base);
-        if (isReg and not isWordPtr(d.type)) {
-            error(71); /* errRegPtrNotWord */
-            isReg = false;
-        }
+        if (not isWordPtr(d.type))
+            isReg = false;  // register: dropped
         if (matching) {
             if (matchTo == NULL)
                 error(errTooManyArguments);
@@ -11727,9 +11804,16 @@ void programme(int64_t & argRetSizePtr, IdentRecPtr const argProcName,
     // ... 'int add(int a, int b) { ... }'). Everything else -- a '*'/'[]'
     // on the declarator, a ',', or a bare ';' -- is a variable.
     //
-    while (has(declStartSys, SY)) {
+    while (has(declStartSys, SY) or isRegisterWord()) {
         TPtr baseTy{};
         bool forwardRef;
+        // register: a word pointer without an initializer is pinned at the
+        // entry, as a register formal is; anything else drops the word.
+        bool regDecl = SY == IDENT;
+        if (regDecl) {
+            inSymbol();
+            markTypeSym();
+        }
         bool staticDecl = SY == STATICSY;
         if (staticDecl) {
             inSymbol();
@@ -11865,6 +11949,14 @@ void programme(int64_t & argRetSizePtr, IdentRecPtr const argProcName,
                     curIdRec->list() = NULL;
                     curIdRec->typ = d.type;
                     symHash[d.bucket] = curIdRec;
+                }
+                if (regDecl and curProcNesting != 1 and not staticDecl and
+                    not externDecl and SY != BECOMES and isWordPtr(d.type)) {
+                    curIdRec->pck.cl = REGID;
+                    curIdRec->value() = 0;
+                    curIdRec->list() = curRout.regFormals;
+                    curRout.regFormals = curIdRec;
+                    goto L13001;
                 }
                 jj = typeSize(d.type);
                 /* 'int a[] = { ... }' is sized by its initializer, which has
@@ -12183,6 +12275,9 @@ static void regKeyWords()
     }
     SY = NOSY;
     regResWord(toText("_Noretur"));     // names are eight characters
+    regResWord(toText("volatile"));     // nothing here is cached in a register
+    SY = STASSERTSY;
+    regResWord(toText("_Static_"));
 } /* regKeyWords */
 
 static void initSets()

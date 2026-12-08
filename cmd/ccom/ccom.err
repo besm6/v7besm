@@ -13,6 +13,7 @@
 12 Bad symbol
 13 Variable is not a pointer
 14 Expression is not of integer type
+15 Static assertion failed
 16 Label not defined in block
 17 Label already defined in line
 18 Label not defined

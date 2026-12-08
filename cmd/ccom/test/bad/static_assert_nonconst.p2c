@@ -1,0 +1,5 @@
+// An assertion that is not constant is error 6.
+int n;
+_Static_assert(n, "not a constant");
+void main(int argc, char **argv) {
+}

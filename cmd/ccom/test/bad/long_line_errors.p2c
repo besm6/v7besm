@@ -1,0 +1,3 @@
+// A line of any length is read whole; its message shows the first 130
+// columns, and each error past them is still its own, at its own column.
+void main(int argc, char **argv) {                                                                                                                                   argc = nosuch; argv = alsonot; }

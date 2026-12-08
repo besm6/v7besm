@@ -1,0 +1,4 @@
+Error 6: Missing constant 
+    3  _Static_assert(n, "not a constant");
+^^^^^                  0
+ IN 5 LINES 1 ERRORS

@@ -1,0 +1,4 @@
+Error 15: Static assertion failed 
+    2  _Static_assert(sizeof(int) == 8, "no");
+^^^^^                                 0
+ IN 4 LINES 1 ERRORS

@@ -1,0 +1,16 @@
+// (void) is an empty parameter list, in a prototype, a definition, a pointer
+// to a routine and a structure member; void * is still a parameter.
+int printf(char *, ...);
+int one(void);
+int one(void) { return 1; }
+int two( void ) { return 2; }
+int (*pick)(void);
+struct ops { int (*op)(void); } table;
+int deref(void *p) { return *(int *)p; }
+void main(int argc, char **argv) {
+    int k;
+    k = 40;
+    pick = two;
+    table.op = one;
+    printf("%d %d %d\n", one() + two(), pick() + table.op(), deref(&k));
+}

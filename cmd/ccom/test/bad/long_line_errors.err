@@ -1,0 +1,6 @@
+Error 11: Unknown identifier 
+Error 11: Unknown identifier 
+Error 33: Illegal types for assignment 
+    3  void main(int argc, char **argv) {
+^^^^^                                                                                                                                                                                   0               12
+ IN 3 LINES 3 ERRORS
