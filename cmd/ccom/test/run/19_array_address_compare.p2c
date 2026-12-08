@@ -1,19 +1,30 @@
 //
 // Two arrays compare as the addresses they decay to, as in C, not by their
 // contents: distinct objects are never equal however alike they read, and a
-// pointer into an array compares equal to the array itself.  Comparing the
-// contents of a one-word array is a cast to a scalar word away, which is what
-// `uword` names; cast to a pointer it is its address, as in C.
+// pointer into an array compares equal to the array itself.  A char array
+// is its address in a cast too, as in C, so `(uword)s1' is s1's address.
+// Another one-word packed array cast to a scalar word is its contents, which
+// is how two such arrays compare by what they hold.
 //
 int printf(char *, ...);
 typedef unsigned uword;
+typedef int:8 octet;
 char s1[6] = "HELLO ";
 char s2[6] = "HELLO ";
 char *cp;
+octet o1[6], o2[6];
 //
 void main(int argc, char **argv) {
+    int i;
     printf(" SAME   %2d%2d%2d\n", (s1 == s1), (s1 != s2), (s1 == s2));
     cp  =  s1;
     printf(" PTR    %2d%2d\n", (cp == s1), (cp == s2));
-    printf(" CONTENT%2d\n", ((uword)s1 == (uword)s2));
+    printf(" CHARS  %2d%2d\n", ((uword)s1 == (uword)s2), ((uword)s1 == (uword)cp));
+    for (i = 0; i < 6; i++) {
+        o1[i] = s1[i];
+        o2[i] = s2[i];
+    }
+    printf(" CONTENT%2d\n", ((uword)o1 == (uword)o2));
+    o2[5] = 'X';
+    printf(" DIFFER %2d\n", ((uword)o1 == (uword)o2));
 }

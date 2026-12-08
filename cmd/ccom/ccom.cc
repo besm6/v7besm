@@ -8405,9 +8405,11 @@ void factor()
                     curExpr = mkExpr(TONAME, eltTyp, curExpr, NULL);
                 }
                 // An array cast to a pointer, or to a type of another size, is
-                // its first element's address, as in C; a one-word array cast
-                // to a scalar word is still its contents.
+                // its first element's address, as in C, and so is a char array
+                // cast to anything; another one-word array cast to a scalar
+                // word is still its contents.
                 if (curExpr->vt.typ.p.pk == kindArray and (eltTyp.p.pk == kindPtr or
+                    isCharArray(curExpr->vt.typ) or
                     typeSize(curExpr->vt.typ) != typeSize(eltTyp)))
                     curExpr = decayArray(curExpr);
                 castArith(eltTyp, curExpr);

@@ -1,3 +1,5 @@
  SAME    1 1 0
  PTR     1 0
+ CHARS   0 1
  CONTENT 1
+ DIFFER  0

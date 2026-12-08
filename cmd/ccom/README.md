@@ -782,9 +782,11 @@ out, and then takes any index, a constant one included: its extent is 0 until a 
 (`test/run/extern_unsized.p2c`). The address one past an array's end, `&a[N]`, is C's and passes the
 bound check; `a[N]` and `&a[N+1]` do not (`addrElt` in `gen`, `test/bad/index_past_end.p2c`). An
 array cast to a pointer, or to a type of another size, is its first element's address, as in C
-(`(caddr_t)buf`, `(unsigned)tbl`; `test/run/array_cast.p2c`), where it used to be error 21. A one-word
-array cast to a scalar word is still its contents, as P2C's text comparisons want (`(uword)s1 ==
-(uword)s2`, `uword` an `unsigned` in test 19; test 109 reads the word through an `int *`). For a while
+(`(caddr_t)buf`, `(unsigned)tbl`; `test/run/array_cast.p2c`), where it used to be error 21. A `char`
+array is its address in any cast, as in C, so `(uword)s1 == (uword)s2` compares two addresses. Any
+other one-word packed array cast to a scalar word is still its contents, which is how two of them
+compare by what they hold (an `int:8` array in test 19; test 109 reads a `char` array's word through an
+`int *`). For a while
 a one-word array cast to a pointer read its contents too, and the kernel's `(struct trap
 *)u.u_stack`, `u_stack` being `int [1]`, loaded the stack's first word for the trap frame's address.
 A constant word pointer cast to a char pointer is a char pointer, as a variable is (`(caddr_t)(int
