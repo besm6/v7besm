@@ -865,9 +865,9 @@ int idxOffsets[10];
                     insnCopy.head  =  insnList->head;
                 } else {
                     if (insnCopy.addrmd >= 15) {
-                        idxReg  =   minel(idxRegs);
+                        idxReg  =   (__besm6_anx(idxRegs, 0) - 1);
                         if (0 >= idxReg) {
-                            idxReg  =  minel(freeRegs & (~ insnCopy.regsused));
+                            idxReg  =  (__besm6_anx(freeRegs & (~ insnCopy.regsused), 0) - 1);
                             if (0 >= idxReg)
                                 idxReg  =  9;
                         }
@@ -1653,10 +1653,9 @@ irptr varRec;                   /* the variable or field being reached */
    every arm settles before jumping to the one place that stores it. */
 int insnMode;
 /* The instruction each standard function lowers to, read once, below. */
-static int funcInsn[7] = {
+static int funcInsn[6] = {
     [fnABS]    = KAMX,
     [fnCARD]   = KACX,
-    [fnMINEL]  = macro + mcMINEL,
     [fnMALLOC] = macro + mcMALLOC,
     [fnABSI]   = KAMX };
 /* What genRecip answered about the constant divisor: read by genConstDiv,
@@ -1894,7 +1893,7 @@ L7567:
                             curVal.i  =  (curVal.i & [7..47]) + recip;
                             recip  =  0;
                             if ((unsigned)curVal.i * (unsigned)arg2Val.i <=
-                                1 << (47 - minel(arg2Val.i)))
+                                1 << (47 - (__besm6_anx(arg2Val.i, 0) - 1)))
                                 recip  =  curVal.i;
                         }
                     }
@@ -1921,7 +1920,7 @@ L7567:
                         curVal.i  =  recip | E48;
                         addToInsnList(KMUL+getFCSToffset());
                     }
-                    addToInsnList(ASN64+47-minel(arg2Val.i));
+                    addToInsnList(ASN64+47-(__besm6_anx(arg2Val.i, 0) - 1));
                     if (curOP == IMODOP) {
                         /* what is left is the dividend less the quotient
                            times the divisor */
@@ -2210,7 +2209,6 @@ L10122:         insnList->tail->mode  =  insnMode;
             switch (work) {
             case fnABS:   arg1Val.r  =  abs(arg1Val.r); break;
             case fnCARD:  arg1Val.i  =  card(arg1Val.i); break;
-            case fnMINEL: arg1Val.i  =  minel(arg1Val.i); break;
             case fnABSI:  arg1Val.i  =  abs(arg1Val.i); break;
             case fnMALLOC:
                 addToInsnList(KVTM+I14 + getValueOrAllocSymtab(arg1Val.i));
@@ -2348,7 +2346,7 @@ int noInit;
                    back to.  Without one, the place is all there is. */
                 spareRegs  =  auxRegs & freeRegs;
                 if (spareRegs) {
-                    pinReg  =  minel(spareRegs);
+                    pinReg  =  (__besm6_anx(spareRegs, 0) - 1);
                     if (! noInit) {
                         setAddrTo(pinReg);
                         genOneOp();

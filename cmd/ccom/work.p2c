@@ -470,7 +470,6 @@ irptr programObj;
     regSysProc(t'malloc');
     temptype  =  intType;
     regSysProc(t'card');
-    regSysProc(t'minel');
     /* The first token of the source is read here, not by the caller: sources
        usually open with a type keyword (int, void), so the predefined type
        names must already be registered.  lookupMode is still lookUse. */

@@ -801,9 +801,6 @@ int cond;
                 add2InsnsToBuf(indexreg[curInsn] + KVTM,
                                KITA + curInsn);
                 break;
-            case mcMINEL:
-                add2InsnsToBuf(KANX, KSUB+E1);
-                break;
             case mcPOP2ADDR:
                 addInsnToBuf(KVTM+I14);
                 add2InsnsToBuf(KXTA+SP, KATX+I14);

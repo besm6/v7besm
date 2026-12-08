@@ -5,7 +5,9 @@
 #ifndef CCOM_DEFS_H
 #define CCOM_DEFS_H
 const int fnABS = 0, fnSIZEOF = 1, fnOFFSETOF = 2, fnMALLOC = 3,
-          fnCARD = 4, fnMINEL = 5, fnABSI = 6;
+          fnCARD = 4, fnABSI = 5;
+/* The first set element, counted from the top: what P2C's minel() was. */
+extern unsigned __besm6_anx(unsigned a, unsigned x);
 //
 const int ASN64 = 0360100;
 //
@@ -60,7 +62,7 @@ const int macro = 0100000000,
           mcSTK2ADDR = 10,
           mcACC2ADDR = 11,
           mcMALLOC = 12,
-          mcMINEL = 15,
+          mcMINEL = 15,           /* unused: minel() is __besm6_anx(x, 0) - 1 */
           mcPOP2ADDR = 19,
           mcCOND2INT = 20,
           mcPCKSTORE = 22;

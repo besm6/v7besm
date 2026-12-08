@@ -1,9 +1,10 @@
-//
+// The first set element, P2C's minel() that was, as the <besm6.h> intrinsic.
+#include <besm6.h>
 int printf(char *, ...);
 int i, j;
 void main(int argc, char **argv) {
     for (j = 2; j < 10000; j = j * 2) {
-    i  = minel(j & (~0));
+    i  = __besm6_anx(j & (~0), 0) - 1;
     printf(" %d", i);
     i = (~0U) >> (i+1);
     printf(" %017o", i);

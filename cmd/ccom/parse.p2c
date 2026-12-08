@@ -327,7 +327,7 @@ int hasFields;
     if (arg1Type == realType)
         checkMode  =  [fnABS];
     else if (isIntTyp(arg1Type))
-        checkMode  =  [fnABS, fnMALLOC, fnCARD, fnMINEL];
+        checkMode  =  [fnABS, fnMALLOC, fnCARD];
     else
         checkMode  =  0U;
     asBitset  =  E48 >> stProcNo;

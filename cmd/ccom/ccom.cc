@@ -86,8 +86,8 @@ const int FIXEDLITS = 5;
 
 const int64_t
     fnABS = 0, fnSIZEOF = 1, fnOFFSETOF = 2, fnMALLOC = 3,
-    fnCARD = 4, fnMINEL = 5,
-    fnABSI = 6;
+    fnCARD = 4,
+    fnABSI = 5;
 
 const int64_t
     errBooleanNeeded = 0,
@@ -143,7 +143,7 @@ const int64_t
     mcSTK2ADDR = 10,
     mcACC2ADDR = 11,
     mcMALLOC = 12,
-    mcMINEL = 15,
+    mcMINEL = 15,           // unused: minel() is __besm6_anx(x, 0) - 1
     mcPOP2ADDR = 19,
     mcCOND2INT = 20,
     mcPCKSTORE = 22;
@@ -3885,9 +3885,6 @@ L3556:
             case 14:
                 add2InsnsToBuf(indexreg[curInsn.ii] + KVTM, KITA + curInsn.ii);
                 break;
-            case mcMINEL: {
-                add2InsnsToBuf(KANX, KSUB+E1);   /* minel */
-            } break;
             case mcPOP2ADDR: {
                 addInsnToBuf(KVTM+I14);
                 add2InsnsToBuf(KXTA+SP, KATX+I14);
@@ -5508,11 +5505,11 @@ void genFullExpr(ExprPtr exprToGen)
        and by opfMOD to tell a power of two from anything else. */
     int64_t recip;
     /* The instruction each standard function lowers to, read once, below.
-       Positional in fn* order: ABS, SIZEOF, OFFSETOF, MALLOC, CARD, MINEL,
-       ABSI, the two compile-time ones never reaching it. */
-    static const int64_t funcInsn[7] = {
+       Positional in fn* order: ABS, SIZEOF, OFFSETOF, MALLOC, CARD, ABSI,
+       the two compile-time ones never reaching it. */
+    static const int64_t funcInsn[6] = {
         /*fnABS*/ KAMX, 0, 0, /*fnMALLOC*/ macro + mcMALLOC,
-        /*fnCARD*/ KACX, /*fnMINEL*/ macro + mcMINEL, /*fnABSI*/ KAMX };
+        /*fnCARD*/ KACX, /*fnABSI*/ KAMX };
     /* Positional, since g++ takes no designated array initialisers: the
        entries run in Operator order from SHLEFT, and everything past
        ASSIGNOP is the quiet default. */
@@ -6083,8 +6080,6 @@ L10122:
                 case fnABS:   arg1Val.r = fabs(arg1Val.r);
                     break;
                 case fnCARD:  arg1Val.ii = card(arg1Val.ii);
-                    break;
-                case fnMINEL: arg1Val.ii = minel(arg1Val.ii);
                     break;
                 case fnABSI:  arg1Val.ii = labs(arg1Val.ii);
                     break;
@@ -8162,7 +8157,7 @@ static void stdCall(IdentRecPtr routine)
     if (arg1Type == RealType)
         checkMode = Bits(fnABS);
     else if (isIntTyp(arg1Type))
-        checkMode = Bits(fnABS, fnMALLOC, fnCARD) | Bits(fnMINEL);
+        checkMode = Bits(fnABS, fnMALLOC, fnCARD);
     else
         checkMode = 0;
     asint64_t = Bits(stProcNo);
@@ -11556,7 +11551,6 @@ static void initBuiltins()
     regSysProc(toText("malloc"));
     temptype = IntegerType;
     regSysProc(toText("card"));
-    regSysProc(toText("minel"));
 } /* initBuiltins */
 
 void initScalars()
