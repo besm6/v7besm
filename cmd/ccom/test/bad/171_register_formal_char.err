@@ -1,4 +1,0 @@
-Error 71: Register pointer is not a word pointer 
-    3  int f(register char *p) {
-^^^^^                        0
- IN 5 LINES 1 ERRORS

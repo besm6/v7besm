@@ -1566,7 +1566,9 @@ void Processor::syscall(unsigned num)
     }
 
     case SYS_sync:
-        ::sync();
+        // Nothing to do: every write already went to the host, and the host's
+        // own sync() flushes every file system mounted there -- one that has
+        // stopped answering (a hung FUSE daemon) then holds the test for good.
         sys_ok(0);
         break;
 
