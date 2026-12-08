@@ -1348,9 +1348,13 @@ static void genCopy(insnltyp *otherIns) {
 int work;
 int size;
 insnltyp *lhsIns;
+int sliced, shift, width;
     size  =  typeSize(insnList->typ);
     if (size == 1) {
         lhsIns  =  insnList;
+        sliced  =  lhsIns->st == stSLICE;
+        shift  =  lhsIns->shift;
+        width  =  lhsIns->width;
         insnList  =  otherIns;
         prepLoad();
         { register insnltyp *rhsIns = insnList;
@@ -1366,6 +1370,13 @@ insnltyp *lhsIns;
                 rhsIns->tail  =  lhsIns->tail;
             rhsIns->regsused  =  rhsIns->regsused | lhsIns->regsused | E48;
             rhsIns->ilm  =  ilRVAL;
+            /* A slice's store leaves the whole word in the accumulator: the
+               value, for whoever uses it, is that slice of it. */
+            if (sliced) {
+                rhsIns->st  =  stSLICE;
+                rhsIns->shift  =  shift;
+                rhsIns->width  =  width;
+            }
             insnList  =  rhsIns;
         }
     } else {
@@ -1824,7 +1835,8 @@ L7567:
                         il->typ  =  exprToGen->typ;
                         il->regsused  =  il->regsused | E48;
                         il->ilm  =  ilRVAL;
-                        il->st  =  stWORD;
+                        if (il->st != stSLICE)  /* genCopy's: a slice stored */
+                            il->st  =  stWORD;
                     }
                     return;
                 case opfAND:

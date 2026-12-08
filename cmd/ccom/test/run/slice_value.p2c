@@ -1,0 +1,22 @@
+// The value of a store to a packed member: the member's new value, as the
+// kernel's `if (--xp->x_count == 0)' needs, not the whole word the store
+// leaves in the accumulator.
+int printf(char *, ...);
+struct text { int a, b, c; int *ip; char cnt; char ccnt; char flag; } tx[2];
+int f(register struct text *xp) { return --xp->cnt == 0; }
+int g(register struct text *xp) { return --xp->ccnt == 0; }
+int h(struct text *xp) { return --xp->flag; }
+int main(int argc, char **argv) {
+    int r1, r2, r3, r4, r5, r6, r7;
+    tx[1].cnt = 1; tx[1].ccnt = 2; tx[1].flag = 7;
+    r1 = f(&tx[1]);
+    r2 = g(&tx[1]);
+    r3 = g(&tx[1]);
+    r4 = h(&tx[1]);
+    r5 = (tx[0].ccnt = 9) + 1;
+    r6 = tx[0].ccnt++;
+    r7 = ++tx[0].flag * 2;
+    printf("%d %d %d %d %d %d %d\n", r1, r2, r3, r4, tx[1].cnt, tx[1].ccnt, tx[1].flag);
+    printf("%d %d %d %d %d\n", r5, r6, tx[0].ccnt, r7, tx[0].flag);
+    return 0;
+}

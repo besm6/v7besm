@@ -1964,7 +1964,10 @@ void convPtr(TPtr dest, ExprPtr & value)
     TPtr src = value->vt.typ;
     bool thin;
 
-    if (dest.p.pk != kindPtr or src.p.pk != kindPtr or value->op == GETENUM)
+    // A constant converts too -- (caddr_t)(int *)BADDR is a char pointer --
+    // all but the null pointer, which is 0 whatever it points to.
+    if (dest.p.pk != kindPtr or src.p.pk != kindPtr or
+        (value->op == GETENUM and value->lit.ii == 0))
         return;
     thin = not isFatPtr(src) or
            (value->op == STANDPROC and value->num2 == fnMALLOC);
@@ -5431,6 +5434,8 @@ static void genCopy(InsnList * otherIns)
         // Build the list rather than emitting directly: emitting leaves
         // insnList consumed, and the caller then dereferences NULL.
         lhsIns = insnList;
+        bool sliced = lhsIns->st == stSLICE;
+        int64_t shift = lhsIns->shift, width = lhsIns->width;
         insnList = otherIns;
         prepLoad();
         rhsIns = insnList;
@@ -5445,6 +5450,13 @@ static void genCopy(InsnList * otherIns)
             rhsIns->tail = lhsIns->tail;
         rhsIns->regsused = rhsIns->regsused | lhsIns->regsused | Bits(0);
         rhsIns->ilm = ilRVAL;
+        // A slice's store leaves the whole word in the accumulator: the
+        // value, for whoever uses it, is that slice of it.
+        if (sliced) {
+            rhsIns->st = stSLICE;
+            rhsIns->shift = shift;
+            rhsIns->width = width;
+        }
         insnList = rhsIns;
     } else {
         prepMultiWord(otherIns);
@@ -5723,7 +5735,8 @@ L7567:
                     insnList->typ = exprToGen->vt.typ;
                     insnList->regsused = insnList->regsused | Bits(0);
                     insnList->ilm = ilRVAL;
-                    insnList->st = stWORD;
+                    if (insnList->st != stSLICE)    // genCopy's: a slice stored
+                        insnList->st = stWORD;
                     return;
                 case opfAND:
                     genBoolAnd(exprToGen, otherIns);
@@ -8363,11 +8376,11 @@ void factor()
                     }
                     curExpr = mkExpr(TONAME, eltTyp, curExpr, NULL);
                 }
-                // An array cast to a type of another size is its first
-                // element's address, as in C; a one-word array cast to a
-                // word is still its contents.
-                if (curExpr->vt.typ.p.pk == kindArray and
-                    typeSize(curExpr->vt.typ) != typeSize(eltTyp))
+                // An array cast to a pointer, or to a type of another size, is
+                // its first element's address, as in C; a one-word array cast
+                // to a scalar word is still its contents.
+                if (curExpr->vt.typ.p.pk == kindArray and (eltTyp.p.pk == kindPtr or
+                    typeSize(curExpr->vt.typ) != typeSize(eltTyp)))
                     curExpr = decayArray(curExpr);
                 castArith(eltTyp, curExpr);
                 convPtr(eltTyp, curExpr);

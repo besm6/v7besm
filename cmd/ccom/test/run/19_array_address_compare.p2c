@@ -2,10 +2,11 @@
 // Two arrays compare as the addresses they decay to, as in C, not by their
 // contents: distinct objects are never equal however alike they read, and a
 // pointer into an array compares equal to the array itself.  Comparing the
-// contents of a one-word array is a cast away, which is what `uword` names.
+// contents of a one-word array is a cast to a scalar word away, which is what
+// `uword` names; cast to a pointer it is its address, as in C.
 //
 int printf(char *, ...);
-typedef void *uword;
+typedef unsigned uword;
 char s1[6] = "HELLO ";
 char s2[6] = "HELLO ";
 char *cp;

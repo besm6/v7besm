@@ -1,0 +1,14 @@
+// A constant word pointer cast to a char pointer becomes a char pointer, as
+// a variable does -- the kernel's (caddr_t)(int *)BADDR -- and the null
+// pointer stays 0.
+int printf(char *, ...);
+int main(int argc, char **argv) {
+    int *ip;
+    char *a, *b, *z;
+    ip = (int *)8;
+    a = (char *)ip;
+    b = (char *)(int *)8;
+    z = (char *)(int *)0;
+    printf("%d %d %d\n", a == b, (int *)b == ip, z == 0);
+    return 0;
+}

@@ -449,11 +449,11 @@ int firstElt;
                 }
                 curExpr = mkExpr(TONAME, eltTyp, curExpr, NULL);
             }
-            /* An array cast to a type of another size is its first
-               element's address, as in C; a one-word array cast to a word
-               is still its contents. */
-            if (curExpr->typ.p.pk == kindArray &&
-                typeSize(curExpr->typ) != typeSize(eltTyp))
+            /* An array cast to a pointer, or to a type of another size, is
+               its first element's address, as in C; a one-word array cast to
+               a scalar word is still its contents. */
+            if (curExpr->typ.p.pk == kindArray && (eltTyp.p.pk == kindPtr ||
+                typeSize(curExpr->typ) != typeSize(eltTyp)))
                 curExpr = decayArray(curExpr);
             castArith(eltTyp, &curExpr);
             convPtr(eltTyp, &curExpr);

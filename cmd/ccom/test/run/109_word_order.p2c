@@ -6,7 +6,7 @@
 //
 // 'uword' names the void pointer, so a cast to it orders two words by their
 // bits, which is what a sorted table of arbitrary words needs.  A one-word
-// packed char array orders the same way once cast.
+// packed char array orders the same way once its word is read.
 //
 int printf(char *, ...);
 typedef void *uword;
@@ -35,10 +35,11 @@ void main(int argc, char **argv) {
     i  =  -1;
     j  =  1;
     printf(" SIGN  %2d%2d\n", (i < j), ((uword)i < (uword)j));
-    // A packed char array is an address in a value context, so ordering
-    // its contents takes the same cast a word does.
-    printf(" ALFA  %2d%2d%2d%2d\n", ((uword)a < (uword)b), ((uword)b < (uword)a),
-           ((uword)a <= (uword)b), ((uword)a == (uword)b));
+    // A packed char array is an address in a value context, cast to a
+    // pointer too, so ordering its contents reads its word first.
+    printf(" ALFA  %2d%2d%2d%2d\n", ((uword)*(int *)a < (uword)*(int *)b),
+           ((uword)*(int *)b < (uword)*(int *)a), ((uword)*(int *)a <= (uword)*(int *)b),
+           ((uword)*(int *)a == (uword)*(int *)b));
     // Equality reads the same whatever the spelling.
     i  =  'AAAAAA';
     printf(" EQ    %2d%2d%2d\n", (i == w[2]), ((uword)i == (uword)w[2]), (i != w[3]));

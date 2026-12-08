@@ -115,11 +115,13 @@ The code is what shrinks: the C files' text goes from 15,648 words to 9,155, 41%
 smaller (`dev/tty.c` 1,556 to 840, `sys1.c` 1,290 to 694). Data and bss together grow by 640 words,
 and move: `b6cc` makes an uninitialized variable a common, which lands in bss, and ccom puts it in
 its module's `.Lglob`, in data once the module initializes anything (`conf.c`'s `proc[]` and the
-other tables). **It boots part of the way:** `main()` runs, the root is mounted, process 1 enters user
-mode and makes its first system call, but its `exec` of `/etc/init` comes back to the icode, which
-parks in `spin`, with 11 in r14 -- `EAGAIN`, which only `fork` sets, so most likely not a true error
-number but a sign of something compiled wrongly on the way through `exec` or the system call's
-return. Not looked into yet.
+other tables). **It boots to the shell's prompt** under `kernel/test`'s `boot` dialogue. It did not at
+first, and `test/kmix.sh`, which boots a kernel of ccom's objects for the files it names and `b6cc`'s
+for the rest, found the three causes one file at a time (the names ccom cut to eight characters are
+written out again for it, so that any mix links): `syscall.c` took the trap frame's address from a
+one-word array cast to a pointer as that array's contents; `text.c` tested the value of
+`--xp->x_count`, which was the whole word; and it gave `readi` a word pointer where a char pointer was
+wanted, the constant `(caddr_t)(int *)BADDR`. All three are fixed in the compiler, above.
 
 **A register pointer lives in one place for its whole block**: `register T *p = e;` pins `p` in a
 free register of r2..r6, or, when none is left, in a frame slot that is loaded into M14 before each
@@ -769,10 +771,20 @@ what the compiler's own sources, using no header, count on. An `extern` array ma
 out, and then takes any index, a constant one included: its extent is 0 until a definition gives one
 (`test/run/extern_unsized.p2c`). The address one past an array's end, `&a[N]`, is C's and passes the
 bound check; `a[N]` and `&a[N+1]` do not (`addrElt` in `gen`, `test/bad/index_past_end.p2c`). An
-array cast to a type of another size is its first element's address, as in C (`(caddr_t)buf`,
-`(unsigned)tbl`; `test/run/array_cast.p2c`), where it used to be error 21. A one-word array cast to
-a word is still its contents, as P2C's text comparisons want (`(uword)s1 == (uword)s2`, tests 19 and
-109), so `char b[6]` cast to a pointer reads the six chars, not their address: C code must write `&b[0]`.
+array cast to a pointer, or to a type of another size, is its first element's address, as in C
+(`(caddr_t)buf`, `(unsigned)tbl`; `test/run/array_cast.p2c`), where it used to be error 21. A one-word
+array cast to a scalar word is still its contents, as P2C's text comparisons want (`(uword)s1 ==
+(uword)s2`, `uword` an `unsigned` in test 19; test 109 reads the word through an `int *`). For a while
+a one-word array cast to a pointer read its contents too, and the kernel's `(struct trap
+*)u.u_stack`, `u_stack` being `int [1]`, loaded the stack's first word for the trap frame's address.
+A constant word pointer cast to a char pointer is a char pointer, as a variable is (`(caddr_t)(int
+*)BADDR` in `xalloc`): `convPtr` used to leave every constant alone, and now leaves only the null
+pointer (`test/run/const_ptr_cast.p2c`).
+
+**The value of a store to a packed member is the member's**: the store leaves the whole word in the
+accumulator, so `genCopy` describes its result as that slice of it, which whoever uses the value
+extracts (`--xp->x_count == 0`; `test/run/slice_value.p2c`). It used to be the word, and the
+assignment arm called it one.
 
 A compound assignment or `++`/`--` whose lvalue is not cheap to reach twice (`isCheapLval`) saves its
 address once, on the stack, and a sentinel (`STKLVAL`) stands for it in the read and in the store. A
