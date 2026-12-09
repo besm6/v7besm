@@ -20,10 +20,14 @@ set(CMAKE_CXX_FLAGS "-Wall -Werror -Wshadow")
 set(CMAKE_C_FLAGS   "-Wall -Werror -Wshadow")
 
 #
-# Enable cppcheck by default
+# cppcheck is off unless asked for (-DB6_CPPCHECK=ON): found merely by being
+# installed, it failed the build on false positives in the host tools.
 #
-find_program(Cppcheck NAMES cppcheck)
-if(NOT (Cppcheck MATCHES "NOTFOUND"))
+option(B6_CPPCHECK "Run cppcheck over the host sources" OFF)
+if(B6_CPPCHECK)
+    find_program(Cppcheck NAMES cppcheck)
+endif()
+if(B6_CPPCHECK AND NOT (Cppcheck MATCHES "NOTFOUND"))
     message(STATUS "Found Cppcheck: ${Cppcheck}")
     set(CMAKE_CXX_CPPCHECK "${Cppcheck}"
         "--std=c++17"
