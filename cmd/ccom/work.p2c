@@ -7,12 +7,12 @@
 #include "stmt.h"
 #include "cgstmt.h"
 #include "decl.h"
-int statEndSys = [SEMICOLON, ENDSY, ELSESY, WHILESY];
-static int blockBegSys = [CONSTSY, TYPEDEFSY, TYPESY, STATICSY, BEGINSY];
-static int statBegSys = [IDENT, EXPROP, LPAREN, INTCONST, REALCONST,
-                  CHARCONST, STRINGSY, LBRACK, BEGINSY, IFSY,
-                  SWITCHSY, DOSY, WHILESY, FORSY, GOTOSY,
-                  BREAKSY, CONTSY, RETURNSY, SEMICOLON];
+int statEndSys = (E48>>SEMICOLON | E48>>ENDSY | E48>>ELSESY | E48>>WHILESY);
+static int blockBegSys = (E48>>CONSTSY | E48>>TYPEDEFSY | E48>>TYPESY | E48>>STATICSY | E48>>BEGINSY);
+static int statBegSys = (E48>>IDENT | E48>>EXPROP | E48>>LPAREN | E48>>INTCONST | E48>>REALCONST |
+                  E48>>CHARCONST | E48>>STRINGSY | E48>>LBRACK | E48>>BEGINSY | E48>>IFSY |
+                  E48>>SWITCHSY | E48>>DOSY | E48>>WHILESY | E48>>FORSY | E48>>GOTOSY |
+                  E48>>BREAKSY | E48>>CONTSY | E48>>RETURNSY | E48>>SEMICOLON);
 int skipToSet;
 int needsFrame;
 symbol SY;
@@ -312,7 +312,7 @@ sigptr mainSig;
     } else if (CH != '\0') {
         do {
             statement();
-            declFlag = has(blockBegSys | [TYPESY], SY) | (CH == '\0');
+            declFlag = has(blockBegSys | (E48>>TYPESY), SY) | (CH == '\0');
             if (! declFlag)
                 errAndSkip(errBadSymbol, skipToSet);
         } while (! declFlag);
@@ -528,7 +528,7 @@ int noComma, matching, ii, sawEllips, isReg;
                         cr->r1.sig  =  newSig;
                     else
                         lastSig->next  =  newSig;
-                    cr->flags  =  cr->flags | [23];
+                    cr->flags  =  cr->flags | (E48>>23);
                 }
                 inSymbol();
                 break;
@@ -537,7 +537,7 @@ int noComma, matching, ii, sawEllips, isReg;
             isReg  =  SY == IDENT && curIdent == t'register';
             if (isReg)
                 inSymbol();
-            paramType = parseTypeRef(skipToSet | [IDENT,RPAREN,COMMA]);
+            paramType = parseTypeRef(skipToSet | (E48>>IDENT | E48>>RPAREN | E48>>COMMA));
             /* Set only here, and only once parseTypeRef is done, so that a
                struct spelled out in the parameter's own type-spec still holds
                its fields to the usual "every declarator is named" rule. */
@@ -789,10 +789,10 @@ int inBlock;
 static int afterStorage() {
     inSymbol();
     markTypeSym();
-    if (has([TYPESY, LSBSY, STRUCTSY, UNIONSY, ENUMSY, CONSTSY], SY))
+    if (has((E48>>TYPESY | E48>>LSBSY | E48>>STRUCTSY | E48>>UNIONSY | E48>>ENUMSY | E48>>CONSTSY), SY))
         return true;
     error(errBadSymbol);
-    skip(skipToSet | [SEMICOLON]);
+    skip(skipToSet | (E48>>SEMICOLON));
     if (SY == SEMICOLON)
         inSymbol();
     markTypeSym();
@@ -803,8 +803,8 @@ static int afterStorage() {
 extern void declRun() {
 /* The caller's state, which a nested routine's compileScope sets up afresh. */
 routState saved;
-    while (has([TYPESY, LSBSY, STRUCTSY, UNIONSY, ENUMSY, EXTERNSY,
-                STATICSY], SY) || isRegisterWord()) {
+    while (has((E48>>TYPESY | E48>>LSBSY | E48>>STRUCTSY | E48>>UNIONSY | E48>>ENUMSY | E48>>EXTERNSY |
+                E48>>STATICSY), SY) || isRegisterWord()) {
         /* register: a word pointer without an initializer is pinned at the
            entry, as a register formal is; anything else drops the word. */
         regDecl  =  SY == IDENT;
@@ -824,7 +824,7 @@ routState saved;
            parseTypeRef, whose own trailing inSymbol reads that name.  The
            typedef path does the same for the same reason. */
         lookup2  =  lookupMode  =  lookDef;
-        specType = parseTypeRef(skipToSet | [IDENT, LPAREN, COMMA, SEMICOLON]);
+        specType = parseTypeRef(skipToSet | (E48>>IDENT | E48>>LPAREN | E48>>COMMA | E48>>SEMICOLON));
         if (SY == SEMICOLON) {
             /* 'struct X { ... };' declares the tag alone. */
             lookup2  =  lookupMode  =  lookUse;
@@ -1063,7 +1063,7 @@ nextName:         moreDecls  =  (SY == COMMA);
                     ir->value  =  0;
                     ir->r1.sig  =  NULL;
                     ir->r2.preDefLink  =  NULL;
-                    ir->flags  =  [0:15];
+                    ir->flags  =  (all1 >> 0 ^ all1 >> 1 >> 15);
                     ++routLabs;
                     ir->r1.pos  =  routLabs;
                     curFrameRegTemplate += frameRegTemplate;
@@ -1116,7 +1116,7 @@ nextName:         moreDecls  =  (SY == COMMA);
                 /* A routine of the file's own is exported, as in C, unless
                    it is static. */
                 if (curProcNesting == 2 && ! staticDecl)
-                    curIdRec->flags  =  curIdRec->flags | [22];
+                    curIdRec->flags  =  curIdRec->flags | (E48>>22);
                 if (externDecl && curProcNesting != 2)
                     error(errBadSymbol);
                 if (! hadParens)
@@ -1145,7 +1145,7 @@ nextName:         moreDecls  =  (SY == COMMA);
                took it off the pending list, and here it goes back on. */
             { register identrec *ir = curIdRec;
                 if ((curProcNesting == 2 || externDecl) && ! staticDecl)
-                    ir->flags  =  ir->flags | [20];
+                    ir->flags  =  ir->flags | (E48>>20);
                 ir->r2.level  =  formalWords;
                 ir->r2.preDefLink  =  curRout.preDefHead;
                 curRout.preDefHead  =  curIdRec;
@@ -1200,15 +1200,15 @@ extern void compileScope(int *argRetSizePtr, irptr argProcName, int argBodyBlock
         lookup2  =  lookupMode  =  lookUse;
         inSymbol();
         markTypeSym();
-        if (! has([TYPESY, LSBSY, STRUCTSY, ENUMSY], SY)) {
+        if (! has((E48>>TYPESY | E48>>LSBSY | E48>>STRUCTSY | E48>>ENUMSY), SY)) {
             error(errNotAType);
-            skip(skipToSet | [SEMICOLON]);
+            skip(skipToSet | (E48>>SEMICOLON));
             if (SY == SEMICOLON)
                 inSymbol();
         } else {
             lookup2  =  lookupMode  =  lookDef;
-            specType = parseTypeRef(skipToSet | [IDENT, LPAREN, COMMA,
-                                                 SEMICOLON]);
+            specType = parseTypeRef(skipToSet | (E48>>IDENT | E48>>LPAREN | E48>>COMMA |
+                                                 E48>>SEMICOLON));
             moreDecls  =  true;
             while (moreDecls) {
                 noExtentOk  =  true;
@@ -1218,7 +1218,7 @@ extern void compileScope(int *argRetSizePtr, irptr argProcName, int argBodyBlock
                 lookup2  =  lookupMode  =  lookUse;
                 if (curDeclarator.ptrOnly && SY == LPAREN) {
                     error(errBadSymbol);       /* no const routines */
-                    skip(skipToSet | [SEMICOLON]);
+                    skip(skipToSet | (E48>>SEMICOLON));
                     moreDecls  =  false;
                     continue;
                 }
@@ -1237,8 +1237,8 @@ extern void compileScope(int *argRetSizePtr, irptr argProcName, int argBodyBlock
                 symHash[curDeclarator.bucket]  =  workidr;
                 if (SY != BECOMES || charClass != ASSIGNOP) {
                     error(errBadSymbol);
-                    if (! has([COMMA, SEMICOLON], SY))
-                        skip(skipToSet | [COMMA, SEMICOLON]);
+                    if (! has((E48>>COMMA | E48>>SEMICOLON), SY))
+                        skip(skipToSet | (E48>>COMMA | E48>>SEMICOLON));
                 } else {
                     inSymbol();
                     parseConstDeclValue(curDeclarator.typ, &workidr->typ,
@@ -1273,7 +1273,7 @@ extern void compileScope(int *argRetSizePtr, irptr argProcName, int argBodyBlock
         inTypeDef  =  true;
         lookup2  =  lookupMode  =  lookDef;
         inSymbol();
-        specType = parseTypeRef(skipToSet | [IDENT, SEMICOLON]);
+        specType = parseTypeRef(skipToSet | (E48>>IDENT | E48>>SEMICOLON));
         do {
             parseOneDeclarator(&curDeclarator, specType, isForwardRef);
             if (curDeclarator.name) {
@@ -1349,19 +1349,19 @@ extern void compileScope(int *argRetSizePtr, irptr argProcName, int argBodyBlock
     }
     if (curRout.bodyBlock) {
         if (! has(statBegSys | blockBegSys, SY) &&
-            ! has([TYPESY,LSBSY,STRUCTSY,ENUMSY,STATICSY,ENDSY], SY))
+            ! has((E48>>TYPESY | E48>>LSBSY | E48>>STRUCTSY | E48>>ENUMSY | E48>>STATICSY | E48>>ENDSY), SY))
             errAndSkip(84 /* errErrorInDeclarations */,
-                       skipToSet | statBegSys | blockBegSys | [ENDSY]);
+                       skipToSet | statBegSys | blockBegSys | (E48>>ENDSY));
     } else if (CH != '\0' && (SY != BEGINSY) &&
-       ! has([TYPESY,LSBSY,STRUCTSY,ENUMSY,STATICSY], SY) &&
+       ! has((E48>>TYPESY | E48>>LSBSY | E48>>STRUCTSY | E48>>ENUMSY | E48>>STATICSY), SY) &&
        ! has(blockBegSys, SY))
         errAndSkip(84 /* errErrorInDeclarations */, skipToSet);
     } while (! ((curRout.bodyBlock && (has(statBegSys, SY) ||
-                               has([TYPESY,LSBSY,STRUCTSY,ENUMSY,
-                                    STATICSY,ENDSY], SY))) ||
+                               has((E48>>TYPESY | E48>>LSBSY | E48>>STRUCTSY | E48>>ENUMSY |
+                                    E48>>STATICSY | E48>>ENDSY), SY))) ||
                 (! curRout.bodyBlock && ((CH == '\0') || has(statBegSys, SY) ||
-                                 has([TYPESY,LSBSY,STRUCTSY,ENUMSY,
-                                      STATICSY], SY)))));
+                                 has((E48>>TYPESY | E48>>LSBSY | E48>>STRUCTSY | E48>>ENUMSY |
+                                      E48>>STATICSY), SY)))));
     // Checked once per compileScope() call (guarded by curProcNesting==1, so
     // effectively once for the whole compile), not once per do-while
     // iteration: each variable or typedef declaration stands on its own,
@@ -1468,7 +1468,7 @@ static int resWordName[20] = {
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 extern void initTables() { /* initTables */
     cgSetup();
-    skipToSet  =  (blockBegSys | statBegSys) & ~[CASESY];
+    skipToSet  =  (blockBegSys | statBegSys) & ~(E48>>CASESY);
     regKeywords();
     internHead  =  NULL;
     numLabTop  =  0;

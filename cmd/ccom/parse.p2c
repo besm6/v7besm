@@ -6,7 +6,7 @@
 #include "cgstmt.h"
 #include "decl.h"
 #include "work.h"
-int lvalOpSet = [GETELT, GETVAR, GETFIELD, DEREF];
+int lvalOpSet = (E48>>GETELT | E48>>GETVAR | E48>>GETFIELD | E48>>DEREF);
 /* The construct an error is reported against, as the one word its six
    characters occupy: an array is not assignable, so it is held as a word,
    which is what %a prints.  Every one of them is exactly six characters,
@@ -260,10 +260,10 @@ int hasFields;
         badExpr();
         return;
     }
-    if (has([fnSIZEOF, fnOFFSETOF], stProcNo)) {
+    if (has((E48>>fnSIZEOF | E48>>fnOFFSETOF), stProcNo)) {
         lookupMode = lookUse;
         inSymbol();
-        if (has([TYPESY, STRUCTSY, UNIONSY, ENUMSY, CONSTSY], SY)) {
+        if (has((E48>>TYPESY | E48>>STRUCTSY | E48>>UNIONSY | E48>>ENUMSY | E48>>CONSTSY), SY)) {
             /* A whole type name, declarator and all: sizeof(char *),
                sizeof(int[4]), offsetof(rec, f). */
             argTyp = readTypeName();
@@ -329,9 +329,9 @@ int hasFields;
     /* The set of functions this argument type admits.  Every type outside
        these two admits none: the address-of operator is not one of them. */
     if (arg1Type == realType)
-        checkMode  =  [fnABS];
+        checkMode  =  (E48>>fnABS);
     else if (isIntTyp(arg1Type))
-        checkMode  =  [fnABS, fnMALLOC];
+        checkMode  =  (E48>>fnABS | E48>>fnMALLOC);
     else
         checkMode  =  0U;
     asBitset  =  E48 >> stProcNo;
@@ -418,7 +418,7 @@ int firstElt;
         break;
     case LPAREN:
         inSymbol();
-        if (has([TYPESY, STRUCTSY, UNIONSY, ENUMSY, CONSTSY], SY)) {
+        if (has((E48>>TYPESY | E48>>STRUCTSY | E48>>UNIONSY | E48>>ENUMSY | E48>>CONSTSY), SY)) {
             /* '(' type-name ')' cast-expression.  int and float differ in
                representation, so a cast between the two converts, the way an
                assignment does; any other pair of types of the same size is a
@@ -558,7 +558,7 @@ static void parseUnaryExpression() {
 operator oper  =  NOOP;
 eptr leftExpr;
 int bit;
-    if (has([PLUSOP, MINUSOP, BITNEGOP, NOTOP, MUL, SETAND, INCROP, DECROP],
+    if (has((E48>>PLUSOP | E48>>MINUSOP | E48>>BITNEGOP | E48>>NOTOP | E48>>MUL | E48>>SETAND | E48>>INCROP | E48>>DECROP),
             charClass)) {
         if (charClass != PLUSOP)
             oper = charClass;

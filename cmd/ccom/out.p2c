@@ -611,17 +611,17 @@ int noElide, i, tempInsn, cond;
         curInsn  =  insnPtr[bufPos];
         noElide  =  curInsn & insnNoElide;
         curInsn &= ~insnNoElide;
-        tempInsn  =  curInsn & [23:32];
+        tempInsn  =  curInsn & (all1 >> 23 ^ all1 >> 1 >> 32);
         if (tempInsn == KATX+SP) {
             i  =  bufPos + 1;
             while (insnBufIdx + 1 != i) {
-                curVal.i  =  insnPtr[i] & [23, 28:35];
-                tempInsn  =  curVal.i & [23, 28:32];
+                curVal.i  =  insnPtr[i] & (E48>>23 | (all1 >> 28 ^ all1 >> 1 >> 35));
+                tempInsn  =  curVal.i & (E48>>23 | (all1 >> 28 ^ all1 >> 1 >> 32));
                 if (curVal.i == KXTA) {
-                    insnPtr[i] ^= [32, 34, 35];
+                    insnPtr[i] ^= (E48>>32 | E48>>34 | E48>>35);
                     return;
                 } else if (curVal.i == KITA) {
-                    insnPtr[i] |= [35];
+                    insnPtr[i] |= (E48>>35);
                     return;
                 } else if (curVal.i == KNTR ||
                     tempInsn == KUTC ||
@@ -778,15 +778,15 @@ int cond;
                 addInsnToBuf(3*macro + curInsn);
                 break;
             case mcPOP:
-                if ((insnBuf[insnBufIdx-1] & [21:23, 28:35]) == 0U)
-                    insnBuf[insnBufIdx-1] |= [35];
+                if ((insnBuf[insnBufIdx-1] & ((all1 >> 21 ^ all1 >> 1 >> 23) | (all1 >> 28 ^ all1 >> 1 >> 35))) == 0U)
+                    insnBuf[insnBufIdx-1] |= (E48>>35);
                 else
                     addInsnToBuf(KXTA+SP);
                 break;
             case mcPUSH:
                 if (elt) {
                     tempInsn  =  elt->code;
-                    if ((tempInsn & [21:23, 28:35]) == [32]) {
+                    if ((tempInsn & ((all1 >> 21 ^ all1 >> 1 >> 23) | (all1 >> 28 ^ all1 >> 1 >> 35))) == (E48>>32)) {
                         elt->code  =
                             tempInsn - KXTA + KXTS;
                         break;

@@ -147,7 +147,7 @@ int wasGroup  =  false;
         d->wasDefined  =  isDefined;
         d->foundRec  =  hashTravPtr;
         inSymbol();
-    } else if (nameOptional && has([RPAREN, COMMA, LBRACK], SY)) {
+    } else if (nameOptional && has((E48>>RPAREN | E48>>COMMA | E48>>LBRACK), SY)) {
         /* Abstract declarator: a formal parameter's name is optional
            ('int', 'int *', 'int [3]').  curDeclarator is a global, so
            the fields the name would have filled are cleared here; the
@@ -250,8 +250,8 @@ tptr readTypeName() {
 declarator d;
 tptr nameBase;
 int wasOptional, fwd  =  false;
-    if (has([STRUCTSY, UNIONSY, ENUMSY, CONSTSY], SY)) {
-        nameBase  =  parseTypeRef(skipToSet | [RPAREN, COMMA]);
+    if (has((E48>>STRUCTSY | E48>>UNIONSY | E48>>ENUMSY | E48>>CONSTSY), SY)) {
+        nameBase  =  parseTypeRef(skipToSet | (E48>>RPAREN | E48>>COMMA));
         fwd  =  isForwardRef;
     } else {
         nameBase  =  symType;
@@ -302,11 +302,11 @@ int noComma, flags  =  0;
                     head  =  cur;
                 else
                     last->next  =  cur;
-                flags  =  [23];
+                flags  =  (E48>>23);
                 inSymbol();
                 break;
             }
-            paramType = parseTypeRef(skipToSet | [IDENT,RPAREN,COMMA]);
+            paramType = parseTypeRef(skipToSet | (E48>>IDENT | E48>>RPAREN | E48>>COMMA));
             nameOptional  =  true;
             noExtentOk  =  true;
             parseDclAt(&sigDecl, paramType, isForwardRef, declOpCount);
@@ -413,7 +413,7 @@ irptr found;
 int isEnum  =  SY == ENUMSY, useOnly;
 int tagName, tagBucket;
     inSymbol();
-    if (! has([IDENT,TYPESY], SY))
+    if (! has((E48>>IDENT | E48>>TYPESY), SY))
         return false;
     tagName  =  curIdent;
     tagBucket  =  bucket;
@@ -646,14 +646,14 @@ int recIsLsb, fieldIsInt, fieldIsNarrow, declWidth, anonymous;
     // type, and without, an anonymous member (promoteMember).
     layBase  =  ts.lay;
     layMax  =  ts.lay;
-    while (has([IDENT, TYPESY, ENUMSY, STRUCTSY, UNIONSY, LSBSY, CONSTSY], SY)) {
+    while (has((E48>>IDENT | E48>>TYPESY | E48>>ENUMSY | E48>>STRUCTSY | E48>>UNIONSY | E48>>LSBSY | E48>>CONSTSY), SY)) {
         /* 'struct {' may be an anonymous member; 'struct X' begins a type. */
         anonymous  =  false;
-        if (has([STRUCTSY, UNIONSY], SY)) {
+        if (has((E48>>STRUCTSY | E48>>UNIONSY), SY)) {
             while (skipSp());
             anonymous  =  CH == '{';
         }
-        selType = parseTypeRef(skipTarget | [UNIONSY, STRUCTSY, ENDSY]);
+        selType = parseTypeRef(skipTarget | (E48>>UNIONSY | E48>>STRUCTSY | E48>>ENDSY));
         lsbOrder  =  recIsLsb;
         if (anonymous && SY == SEMICOLON) {
             promoteMember(selType, isUnion, layBase, &layMax, recIsLsb);
@@ -875,7 +875,7 @@ typeSpec:
         }
     } else if (charClass == MUL) {
         inSymbol();
-        if (! has([IDENT,TYPESY], SY)) {
+        if (! has((E48>>IDENT | E48>>TYPESY), SY)) {
             error(errNoIdent);
             ts.curType  =  voidPtr;
         } else {
@@ -897,7 +897,7 @@ notAType:             error(errNotAType);
             }
             inSymbol();
         }
-    } else if (has([IDENT,TYPESY], SY)) {
+    } else if (has((E48>>IDENT | E48>>TYPESY), SY)) {
         if (SY == TYPESY) {
             ts.curType  =  symType;
         } else if ((hashTravPtr == NULL) && inTypeDef) {
@@ -943,7 +943,7 @@ notAType:             error(errNotAType);
             inSymbol();
             goto typeSpec;
         }
-        if (has([STRUCTSY, UNIONSY], SY)) {
+        if (has((E48>>STRUCTSY | E48>>UNIONSY), SY)) {
             // A union is a kindStruct whose members overlap (same base offset,
             // size = max member); the only difference from a struct is the
             // layout mode passed to parseRecordDecl.
@@ -1001,7 +1001,7 @@ dims:
         ts.curType  =  makeArrayType(ranges[curDim], ts.curType);
     }
     if (errors)
-        skip(skipToSet | [RPAREN, RBRACK, SEMICOLON]);
+        skip(skipToSet | (E48>>RPAREN | E48>>RBRACK | E48>>SEMICOLON));
     tempType  =  ts.curType;
     ts  =  savedTs;
     return tempType;

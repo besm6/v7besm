@@ -142,7 +142,7 @@ const int ZERO =      040000000,
 // so no call may take one out of liveRegs, whatever the callee's flags say
 // about the registers it touches.  An ASSEMBLER external has no entry helper
 // to do the saving and is held to the same rule by hand.
-          calleeSaved = [2:6],
+          calleeSaved = (all1 >> 2 ^ all1 >> 1 >> 6),
 //
           lookDef = 0,
           lookUse = 1,

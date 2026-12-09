@@ -173,7 +173,7 @@ operator sign;
 tptr ret;
     *litValue  =  curToken.i;
     if (SY > STRINGSY) {
-        if (allowSign && has([PLUSOP, MINUSOP], charClass)) {
+        if (allowSign && has((E48>>PLUSOP | E48>>MINUSOP), charClass)) {
             sign  =  charClass;
             inSymbol();
             ret = parseLiteral(litValue, false);
@@ -293,7 +293,7 @@ extern tptr makeRoutineType(irptr routine) {
    keeps in the routine's record stay there: a call through a pointer takes
    every register as clobbered. */
     return mkRoutineTyp(routine->typ, routine->r1.sig,
-                        routine->flags & ~([0:15] | [25]));
+                        routine->flags & ~((all1 >> 0 ^ all1 >> 1 >> 15) | (E48>>25)));
 } /* makeRoutineType */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -364,7 +364,7 @@ sigptr p1, p2;
        the type.  Bit 20 (extern) is linkage, and including it would keep
        every declared function pointer type (flags 0) from ever accepting an
        extern routine. */
-    if ((type1.rep->rflags & [23]) != (type2.rep->rflags & [23])) {
+    if ((type1.rep->rflags & (E48>>23)) != (type2.rep->rflags & (E48>>23))) {
         return false;
     }
     if (type1.rep->rresult != type2.rep->rresult &&
@@ -947,7 +947,7 @@ badOps:         error(errNeedOtherTypesOfOperands);
        need: equality always, ordering when neither is unsigned. */
     if (ex2->op == GETENUM && curExpr->op == GETENUM &&
         arg1Type.p.pk == kindScalar && arg2Type.p.pk == kindScalar &&
-        (has([NEOP, EQOP], oper) ||
+        (has((E48>>NEOP | E48>>EQOP), oper) ||
          arg1Type != uintType && arg2Type != uintType)) {
         switch (oper) {
         case NEOP: ex2->num1 = ex2->num1 != curExpr->num1; break;
@@ -959,7 +959,7 @@ badOps:         error(errNeedOtherTypesOfOperands);
         }
         ex2->typ = boolType;
         curExpr = ex2;
-    } else if (has([GTOP, LEOP], oper)) {
+    } else if (has((E48>>GTOP | E48>>LEOP), oper)) {
         resOp = (oper == GTOP) ? LTOP : GEOP;
         curExpr = mkExpr(resOp, boolType, curExpr, ex2);
     } else {

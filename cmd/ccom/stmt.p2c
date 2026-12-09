@@ -276,7 +276,7 @@ tptr regType, regBase;
 int regOk;
     while ((SY == IDENT) && (curIdent == t'register')) { // pins a pointer in an index register
         inSymbol();
-        regType = parseTypeRef(skipToSet | [IDENT, SEMICOLON]);
+        regType = parseTypeRef(skipToSet | (E48>>IDENT | E48>>SEMICOLON));
         parseOneDeclarator(&regDecl, regType, isForwardRef);
         /* The pointee goes through regBase because it is needed again
            below, for the DEREF node. */
@@ -335,7 +335,7 @@ int savedSize, savedPins, savedTop, bound;
     savedTop  =  curRout.frontTop;
     registerDecls(&blockDecls, f);
     bound  =  0;
-    if (has([TYPESY, LSBSY, STRUCTSY, UNIONSY, ENUMSY, EXTERNSY, STATICSY], SY)) {
+    if (has((E48>>TYPESY | E48>>LSBSY | E48>>STRUCTSY | E48>>UNIONSY | E48>>ENUMSY | E48>>EXTERNSY | E48>>STATICSY), SY)) {
         /* The block's own variables, in frame words above the parser's and
            above any a pin of the routine or of an open block may have taken,
            which pass 2 is told of; their names go at the closing brace.  The
@@ -831,7 +831,7 @@ irptr routRec;
        Duff's device interleaves them with a do-while -- reaches it from here.
        Several may stand in front of one statement, and the statement they
        label is then the one this same call goes on to parse. */
-    while (switchDepth && has([CASESY, DEFAULTSY], SY)) {
+    while (switchDepth && has((E48>>CASESY | E48>>DEFAULTSY), SY)) {
         if (SY == DEFAULTSY) {
             if (curSwitch.otherSeen)
                 error(73); /* errCaseLabelsIdentical */
@@ -1021,7 +1021,7 @@ skipStmt:      skip(skipToSet | statEndSys);
            to go, colon included: dropping the keyword alone would leave the
            constant and the colon for the enclosing loop to spin on instead.
            The statement the label was attached to still parses. */
-        errAndSkip(errBadSymbol, [COLON, SEMICOLON, ENDSY, NOSY]);
+        errAndSkip(errBadSymbol, (E48>>COLON | E48>>SEMICOLON | E48>>ENDSY | E48>>NOSY));
         if (SY == COLON)
             inSymbol();
         break;
