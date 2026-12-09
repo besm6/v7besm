@@ -20,10 +20,6 @@
 
 #define MAXWANT 3
 
-// The dimension is written out rather than inferred from the initialiser: b6lower
-// answers `get_size: Array size not specified' to `struct key_test tests[] = {...}'.
-#define NTESTS 26
-
 struct key_test {
     char *name;
     char *input;
@@ -40,7 +36,7 @@ static void fail(char *name, int got, int expected)
 
 int main(void)
 {
-    struct key_test tests[NTESTS] = {
+    struct key_test tests[] = {
         { "CSI Home", "\033[H", 3, 1, { KEY_HOME } },
         { "SS3 Home", "\033OH", 3, 1, { KEY_HOME } },
         { "Home 1", "\033[1~", 4, 1, { KEY_HOME } },
