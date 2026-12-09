@@ -293,9 +293,26 @@ TEST(Syscall, Getpid)
     Machine machine{ memory };
 
     run_syscall(machine, SYS_getpid, {}, 0);
-    EXPECT_EQ((long)machine.cpu.get_acc(), (long)getpid());
-    EXPECT_EQ((long)machine.cpu.get_m(12), (long)(getppid() & 077777));
+    EXPECT_EQ((long)machine.cpu.get_acc(), (long)SimKernel::guest_pid(getpid()));
+    EXPECT_EQ((long)machine.cpu.get_m(12), (long)SimKernel::guest_pid(getppid()));
     EXPECT_EQ(machine.cpu.get_m(14), 0u);
+}
+
+//
+// A host pid past v7's range is folded into 1..29999, and kill() maps the guest's own
+// back to the host's.
+//
+TEST(Syscall, GuestPid)
+{
+    EXPECT_EQ(SimKernel::guest_pid(1), 1);
+    EXPECT_EQ(SimKernel::guest_pid(29999), 29999);
+    EXPECT_EQ(SimKernel::guest_pid(30000), 1 + 30000 % 29999);
+    EXPECT_EQ(SimKernel::guest_pid(4194303), 1 + 4194303 % 29999);
+    EXPECT_LT(SimKernel::guest_pid(1060584), 30000);
+    EXPECT_EQ(SimKernel::host_pid(SimKernel::guest_pid(getpid())), (int64_t)getpid());
+    EXPECT_EQ(SimKernel::host_pid(-SimKernel::guest_pid(getpgrp())), -(int64_t)getpgrp());
+    EXPECT_EQ(SimKernel::host_pid(0), 0);
+    EXPECT_EQ(SimKernel::host_pid(-1), -1);
 }
 
 //

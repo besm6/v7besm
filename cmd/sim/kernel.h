@@ -227,7 +227,18 @@ public:
     // /dev/mem covers all of core (kernel/dev/mem.c).
     static unsigned dev_limit(int minor);
 
+    // Pids as the guest sees them: the host's, folded into v7's range, 1..29999, when they
+    // are past it (kernel/slp.c wraps mpid at 30000), so that ps and pstat columns hold
+    // them as on the machine.  host_pid() maps one back for kill(): this process, its
+    // parent, its group and the children it forked; anything else passes unchanged.
+    static int64_t guest_pid(int64_t host);
+    static int64_t host_pid(int64_t guest);
+    static void child_add(int64_t host) { children.push_back(host); }
+    static void child_drop(int64_t host);
+    static void children_clear() { children.clear(); }
+
 private:
+    static std::vector<int64_t> children; // host pids of the children forked and not reaped
     std::vector<Word> image; // KREACH words, the kernel's low core as b6sim pretends it
     std::vector<Entry> table;
     std::map<int, Node> nodes;

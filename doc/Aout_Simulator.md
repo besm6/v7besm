@@ -109,10 +109,9 @@ at all here, unlike their v7 C prototypes.
 `r12` and not `r13`: `r13` is the ABI's return-address register and belongs to the caller. The
 BESM-6 Unix kernel uses the same slot — `R_VAL2` in
 [`include/sys/reg.h`](../include/sys/reg.h) — so one binary runs on both. Note that `r12` is an
-index register and therefore **15 bits**: a second result above 32767 is truncated. Nothing a
-v7 guest produces comes close, but a *host* pid can, so `getpid`/`fork`'s second value may not
-match the host's `getppid()` on a modern system. The first result is unaffected — the
-accumulator is a full word.
+index register and therefore **15 bits**: a second result above 32767 is truncated. No pid
+reaches it: v7's stop below 30000, and b6sim folds a host's past that into 1…29999 (below). The
+first result is unaffected — the accumulator is a full word.
 
 The `$77 N` trap stands in for the called function, so it also performs the callee's stack
 cleanup: on return it decrements `r15` by *N*−1 — the number of arguments the caller pushed
@@ -357,7 +356,11 @@ same `KCTL_GET`/`KCTL_STAT`/`KCTL_LIST` and readable through `/dev/kmem` and `/d
 **Every value b6sim genuinely knows is the real one**, and every value it does not is left
 **zero** rather than invented. The guest's own pid, uid and parent fill `proc[0]` — the very
 numbers `getpid`, `getuid` and `getppid` return, so a program can check the table against
-something it learned another way. `time` is the host clock; `tk_nin`/`tk_nout` are the bytes
+something it learned another way. The pids are the host's as v7 would have them: one past
+v7's 29999, as most are on a modern host, is folded into 1…29999 (`SimKernel::guest_pid()`),
+for the guest's own, its parent's, its group's and those `fork` and `wait` return, so that
+`ps` and `pstat` columns hold them; `kill` maps one back for b6sim itself, its parent, its group
+and the children it forked, and passes any other through. `time` is the host clock; `tk_nin`/`tk_nout` are the bytes
 actually moved through descriptors 0, 1 and 2; `nsyscall` is the `$77` dispatches b6sim made
 itself; `lbolt` and `dk_time` come from the instruction
 counter, **all of it billed to `dk_time[0]`**, because there is no kernel here to charge system
@@ -433,7 +436,8 @@ register**, so `sys_ok2()` has already truncated it to fifteen bits. The two agr
 the invoking shell's pid stayed under 32768, and the failure was intermittent by construction:
 the same simulator, the same program, a different day. Nothing but running the guest test in
 both worlds would have found it, and `cmd/sim/test`'s own cases could not have — they compare
-b6sim against itself.
+b6sim against itself. Its pids are folded below 30000 now, which made the masking moot; host
+pids past 999999 had broken `ps`'s and `pstat`'s columns the same intermittent way.
 
 Files, standard input/output/error, and pipes map straight onto the corresponding host
 descriptors, so a program's output appears in your terminal and the files it creates are real

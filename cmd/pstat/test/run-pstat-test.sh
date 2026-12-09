@@ -7,7 +7,8 @@
 # mount and both allocation maps are zero on purpose in b6sim's imitation kernel, and the
 # terminal array is two all-zero rows, which is what pins NSC and the 29-word tty stride.
 # This script is for the two modes whose numbers the host supplies: -p, whose uid, pgrp, pid
-# and ppid are the build machine's, and -u, whose uids are too.
+# and ppid are the build machine's (the pids folded below 30000, as v7's are), and -u, whose
+# uids are too.
 #
 # WHAT IT IS ACTUALLY FOR, though, is neither of those.  It is the CROSS-REFERENCE: `pstat -p'
 # prints a LOC computed as kgetsym("proc") + i * (sizeof(struct proc)/NBPW), and `pstat -u 0'

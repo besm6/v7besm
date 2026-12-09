@@ -42,8 +42,9 @@ env -i "$sim" "$prog" >out1.txt 2>&1
 row=$(sed -n 2p out1.txt)
 
 # PID, right-justified in six.  It has to be OUR pid, and the only handle the shell has on
-# that is that b6sim's guest pid IS b6sim's own pid -- so compare the two ranges rather than
-# the numbers, and leave the exact value to the image.
+# that is that b6sim's guest pid is b6sim's own pid, folded below 30000 as v7's are
+# (cmd/sim/kernel.h) -- so compare the ranges rather than the numbers, and leave the exact
+# value to the image.
 case "$row" in
 [\ 0-9][\ 0-9][\ 0-9][\ 0-9][\ 0-9][0-9]" "*) ;;
 *) fail "the PID column is not six characters of right-justified decimal" out1.txt ;;

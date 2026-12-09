@@ -788,8 +788,10 @@ int curPrec;
                 else
                     error(33); /* errIllegalTypesForAssignment */
             }
-            if (oper == ASSIGNOP)
+            if (oper == ASSIGNOP) {
                 convForm(arg1Type, &curExpr);
+                curExpr  =  maskUs40(arg1Type, curExpr);
+            }
             curExpr = mkExpr(oper != ASSIGNOP ? RMWASSIGN : ASSIGNOP,
                              arg1Type, leftExpr, curExpr);
         } else {

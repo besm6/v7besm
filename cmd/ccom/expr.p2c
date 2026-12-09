@@ -608,6 +608,16 @@ extern eptr toUs40(tptr dest, eptr e) {
 } /* toUs40 */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* A value assigned to an unsigned short, or initializing one, keeps its low
+   40 bits, which costs an AAX unless it is known to be in range already; a
+   cast leaves the range to the program, as an argument and a result do. */
+extern eptr maskUs40(tptr dest, eptr e) {
+    if (dest != ushortType || inUs40(e))
+        return e;
+    return mkExprFold(SETAND, ushortType, e, mkIntLit(MASK40));
+} /* maskUs40 */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 /* What an implicit or explicit conversion does to a value's form: a constant
    reduced to an unsigned short's 40 bits (toUs40), and a pointer made thin or
    fat.  A constant is null, and malloc's value is a word address whatever its

@@ -109,8 +109,10 @@ becomes `uword_t`); **signed→unsigned reinterprets the word**, so `(unsigned)-
 not all ones — write `~0U` (vcc's design; `doc/C_Compiler_Issues.md`); **no VLAs**; a **`double` is one word** (5.42e-20 … 9.22e+18, twelve digits) and a
 **floating overflow is a machine FAULT** that `kernel/trap.c` turns into `SIGFPE`, so a range
 test goes *before* the operation — underflow raises nothing and silently becomes zero;
-**no `posix_spawn()` and no `waitpid()`**, `<sys/wait.h>` having the
-argument-less `wait(2)` only; and `mkstemp()`/`mkstemps()` are **not atomic**, this kernel
+**no `posix_spawn()` and no `waitpid()`**, `<sys/wait.h>` having
+`wait(int *status)` only -- its gate takes no argument, the status coming back in `r12`, but
+the function stores through the pointer unless it is 0, so a `wait()` declared without one
+writes wherever the accumulator happened to point (`lib/libc/sys/wait.S`); and `mkstemp()`/`mkstemps()` are **not atomic**, this kernel
 having no `O_CREAT` and no `O_EXCL`.
 
 `build/rootfs/` is staged only, never installed, and also carries
