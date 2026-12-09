@@ -195,16 +195,12 @@ node *pa2stat(node *a, node *b, node *c);
 node *linkum(node *a, node *b);
 node *genprint(void);
 
-// proctab.c
-void procinit(void);
-
 // run.c
 void run(void);
 obj execute(node *u);
 void tempfree(obj a);
 obj gettemp(void);
 obj nodetoobj(node *a);
-obj nullproc(node **a, int n);
 obj dopa2(node **a, int n);
 char *format(char *s, node *a);
 void redirprint(char *s, int a, node *b);
@@ -257,7 +253,7 @@ int yywrap(void);
 int yyparse(void);
 
 #define cantexec(n) (n->ntype == NVALUE)
-#define notlegal(n) (n <= FIRSTTOKEN || n >= LASTTOKEN || proctab[n - FIRSTTOKEN] == nullproc)
+#define notlegal(n) (n <= FIRSTTOKEN || n >= LASTTOKEN || proctab[n - FIRSTTOKEN] == NULL)
 #define isexpr(n)   (n->ntype == NEXPR)
 #define isjump(n)   (n.otype == OJUMP)
 #define isexit(n)   (n.otype == OJUMP && n.osub == JEXIT)

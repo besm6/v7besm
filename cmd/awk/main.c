@@ -21,7 +21,6 @@ int main(int argc, char *argv[])
 
     if (argc == 1)
         error(FATAL, "Usage: awk [-f source | 'cmds'] [files]");
-    procinit();
     syminit();
     fldinit();
     while (argc > 1) {

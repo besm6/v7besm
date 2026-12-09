@@ -23,17 +23,13 @@ int donefld; // 1 = implies rec broken into fields
 int donerec; // 1 = record is valid (no flds have changed)
 int mustfld; // 1 = NF seen, so always break
 
-// v7 initialized this statically.  A string literal cannot initialize a char * inside a
-// struct initializer here, so it is built at startup.
-static cell fldtab[MAXFLD];
+// The record is field 0, initialized statically as v7 did; fldinit() marks the rest.
+static cell fldtab[MAXFLD] = { { .nval = "$record", .sval = record, .tval = STR | FLD } };
 
 void fldinit(void)
 {
     int i;
 
-    fldtab[0].nval = "$record";
-    fldtab[0].sval = record;
-    fldtab[0].tval = STR | FLD;
     for (i = 1; i < MAXFLD; i++)
         fldtab[i].tval = FLD | STR;
 }

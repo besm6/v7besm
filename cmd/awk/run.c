@@ -865,10 +865,6 @@ obj print(node **a, int n)
     return awkfalse;
 }
 
-obj nullproc(node **a, int n)
-{
-    return awkfalse; // v7 returned nothing at all from a struct-returning function
-}
 
 obj nodetoobj(node *a)
 {

@@ -1,39 +1,61 @@
-// The dispatch table execute() indexes by token, filled at startup.  v7 generated this
-// file by building and running proc.c; README.md says why that is gone.
-//
-// Not a sparse static initializer: c-compiler's b6lower ignored designated initializers.
+// The dispatch table execute() indexes by token.  v7 generated this file by building and
+// running proc.c; README.md says why that is gone.  A token with no handler is a null
+// slot, which notlegal() (awk.h) rejects before execute() calls through it.
 #include "awk.h"
 #include "y.tab.h"
 
 #define NPROC (LASTTOKEN - FIRSTTOKEN)
 
-static const struct {
-    int token;
-    procfn fn;
-} procs[] = {
-    { PROGRAM, program },    { BOR, boolop },       { AND, boolop },        { NOT, boolop },
-    { NE, relop },           { EQ, relop },         { LE, relop },          { LT, relop },
-    { GE, relop },           { GT, relop },         { ARRAY, array },       { INDIRECT, indirect },
-    { SUBSTR, substr },      { INDEX, sindex },     { SPRINTF, asprintf },  { ADD, arith },
-    { MINUS, arith },        { MULT, arith },       { DIVIDE, arith },      { MOD, arith },
-    { UMINUS, arith },       { PREINCR, incrdecr }, { POSTINCR, incrdecr }, { PREDECR, incrdecr },
-    { POSTDECR, incrdecr },  { CAT, cat },          { PASTAT, pastat },     { PASTAT2, dopa2 },
-    { MATCH, matchop },      { NOTMATCH, matchop }, { PRINTF, aprintf },    { PRINT, print },
-    { SPLIT, split },        { ASSIGN, assign },    { ADDEQ, assign },      { SUBEQ, assign },
-    { MULTEQ, assign },      { DIVEQ, assign },     { MODEQ, assign },      { IF, ifstat },
-    { WHILE, whilestat },    { FOR, forstat },      { IN, instat },         { NEXT, jump },
-    { EXIT, jump },          { BREAK, jump },       { CONTINUE, jump },     { FNCN, fncn },
-    { GETLINE, awkgetline },
+procfn proctab[NPROC] = {
+    // clang-format off
+    [PROGRAM - FIRSTTOKEN] = program,
+    [BOR - FIRSTTOKEN] = boolop,
+    [AND - FIRSTTOKEN] = boolop,
+    [NOT - FIRSTTOKEN] = boolop,
+    [NE - FIRSTTOKEN] = relop,
+    [EQ - FIRSTTOKEN] = relop,
+    [LE - FIRSTTOKEN] = relop,
+    [LT - FIRSTTOKEN] = relop,
+    [GE - FIRSTTOKEN] = relop,
+    [GT - FIRSTTOKEN] = relop,
+    [ARRAY - FIRSTTOKEN] = array,
+    [INDIRECT - FIRSTTOKEN] = indirect,
+    [SUBSTR - FIRSTTOKEN] = substr,
+    [INDEX - FIRSTTOKEN] = sindex,
+    [SPRINTF - FIRSTTOKEN] = asprintf,
+    [ADD - FIRSTTOKEN] = arith,
+    [MINUS - FIRSTTOKEN] = arith,
+    [MULT - FIRSTTOKEN] = arith,
+    [DIVIDE - FIRSTTOKEN] = arith,
+    [MOD - FIRSTTOKEN] = arith,
+    [UMINUS - FIRSTTOKEN] = arith,
+    [PREINCR - FIRSTTOKEN] = incrdecr,
+    [POSTINCR - FIRSTTOKEN] = incrdecr,
+    [PREDECR - FIRSTTOKEN] = incrdecr,
+    [POSTDECR - FIRSTTOKEN] = incrdecr,
+    [CAT - FIRSTTOKEN] = cat,
+    [PASTAT - FIRSTTOKEN] = pastat,
+    [PASTAT2 - FIRSTTOKEN] = dopa2,
+    [MATCH - FIRSTTOKEN] = matchop,
+    [NOTMATCH - FIRSTTOKEN] = matchop,
+    [PRINTF - FIRSTTOKEN] = aprintf,
+    [PRINT - FIRSTTOKEN] = print,
+    [SPLIT - FIRSTTOKEN] = split,
+    [ASSIGN - FIRSTTOKEN] = assign,
+    [ADDEQ - FIRSTTOKEN] = assign,
+    [SUBEQ - FIRSTTOKEN] = assign,
+    [MULTEQ - FIRSTTOKEN] = assign,
+    [DIVEQ - FIRSTTOKEN] = assign,
+    [MODEQ - FIRSTTOKEN] = assign,
+    [IF - FIRSTTOKEN] = ifstat,
+    [WHILE - FIRSTTOKEN] = whilestat,
+    [FOR - FIRSTTOKEN] = forstat,
+    [IN - FIRSTTOKEN] = instat,
+    [NEXT - FIRSTTOKEN] = jump,
+    [EXIT - FIRSTTOKEN] = jump,
+    [BREAK - FIRSTTOKEN] = jump,
+    [CONTINUE - FIRSTTOKEN] = jump,
+    [FNCN - FIRSTTOKEN] = fncn,
+    [GETLINE - FIRSTTOKEN] = awkgetline,
+    // clang-format on
 };
-
-procfn proctab[NPROC];
-
-void procinit(void)
-{
-    int i;
-
-    for (i = 0; i < NPROC; i++)
-        proctab[i] = nullproc;
-    for (i = 0; i < (int)(sizeof procs / sizeof procs[0]); i++)
-        proctab[procs[i].token - FIRSTTOKEN] = procs[i].fn;
-}

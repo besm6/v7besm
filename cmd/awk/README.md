@@ -122,7 +122,7 @@ Five, all of them reachable:
   Ownership is tracked in `follown[]` now and the sets are freed once, in `makedfa()`.
 
 And two functions fell off the end while returning a struct by value — `nullproc()`, which
-`notlegal()` gates, and **`instat()`, which runs on every normal exit from `for (v in a)`**.
+`notlegal()` gates (and which has since gone, with `proctab.c`'s loop), and **`instat()`, which runs on every normal exit from `for (v in a)`**.
 That one is a live crash, not a theoretical one, and `cmd_awk_forin` is the case for it.
 
 ## The float, and the fault that is not a value
@@ -177,10 +177,10 @@ v7's makefile built awk out of three things that are not in the source tree:
   had no reader and the file is deleted. If a diagnostic ever wants to name a token,
   `proctab.c`'s rows already carry one per token and v7's third column was exactly that string.
 * **`proctab.c`** was the output of compiling `proc.c` into a host program and running it.
-  It is hand-written now and filled by a loop at startup. It cannot be a sparse static
-  initializer: **c-compiler's `b6lower`, the compiler of the time, ignored designated
-  initializers** and filled positionally, silently, so `[TOK - FIRSTTOKEN] = fn` would have put
-  every handler in the wrong slot. vcc honours them; the loop stays.
+  It is hand-written now, one designated initializer `[TOK - FIRSTTOKEN] = fn` per handler; a
+  token with no handler is a null slot, which `notlegal()` refuses, so v7's `nullproc` went.
+  Until 2026-12-09 it was a pair list copied in by a loop at startup, because c-compiler's
+  `b6lower` ignored designators and filled positionally, silently.
 
 The dispatch itself was the port's biggest unknown, and a spike retired it before any of the
 work: `obj` is two words, so every one of the twenty-odd handlers returns through a hidden
