@@ -7820,7 +7820,13 @@ void bldBitOp(Operator oper, ExprPtr leftArg)
         error(errNeedOtherTypesOfOperands);
         return;
     }
-    curExpr = mkExprFold(oper, arg2Type, leftArg, curExpr);
+    TPtr resTyp = arg2Type;
+    // A shift has its left operand's type, promoted as in C: a char, an enum
+    // or an int:N shifts as an int.  The others still take the right
+    // operand's.
+    if (oper <= SHRIGHT)
+        resTyp = arg1Type.p.bits < 48 ? IntegerType : arg1Type;
+    curExpr = mkExprFold(oper, resTyp, leftArg, curExpr);
 } /* bldBitOp */
 
 void bldArithOp(Operator oper, ExprPtr leftExpr)

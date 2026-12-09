@@ -811,12 +811,18 @@ eptr n;
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 extern void bldBitOp(operator oper, eptr leftArg) {
+tptr resTyp  =  arg2Type;
     if (arg1Type.p.pk != kindScalar || arg2Type.p.pk != kindScalar) {
         error(errNeedOtherTypesOfOperands);
         curExpr = uVarPtr;
         return;
     }
-    curExpr = mkExprFold(oper, arg2Type, leftArg, curExpr);
+    /* A shift has its left operand's type, promoted as in C: a char, an enum
+       or an int:N shifts as an int.  The others still take the right
+       operand's. */
+    if (oper <= SHRIGHT)
+        resTyp  =  arg1Type.p.bits < 48 ? intType : arg1Type;
+    curExpr = mkExprFold(oper, resTyp, leftArg, curExpr);
 } /* bldBitOp */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
