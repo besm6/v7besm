@@ -42,11 +42,10 @@ The header is `defs.h` and not `defs` because the generated parser is compiled o
 `gram.yacc.dir`, not out of this directory, so the include is found by `-I` rather than by
 proximity; a name CMake and `b6cpp` both recognise is worth more than the original spelling.
 
-**Bit-fields went.** `struct nameblock` packed `done` and `septype` into three bits each and
-`struct varblock` `noreset` and `used` into one. `b6parse` accepts the syntax and then drops the
-width before layout — `new_member()` takes a name, a type and an offset and no width — so each
-already occupied a whole 48-bit word. Saying so costs nothing and stops the program depending on
-undocumented behaviour. There is no space pressure here: a `struct nameblock` is 6 words.
+**The bit-fields are v7's**: `struct nameblock` packs `done` and `septype` into three bits
+each and `struct varblock` `noreset` and `used` into one, as `unsigned` fields so that `YES`
+stays 1. Until 2026-12-09 they were plain `int`s, because c-compiler's `b6parse` accepted the
+syntax and dropped the width before layout. vcc lays them out and truncates on assignment.
 
 ## Directories
 

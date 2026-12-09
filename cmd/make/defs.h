@@ -43,8 +43,8 @@ struct nameblock {
     struct nameblock *nxtnameblock;
     char *namep;
     struct lineblock *linep;
-    int done; // v7 packed done and septype into three bits each
-    int septype;
+    unsigned done : 3; // 0..3, doname.c
+    unsigned septype : 3; // 0, ALLDEPS or SOMEDEPS
     TIMETYPE modtime;
 };
 
@@ -68,8 +68,8 @@ struct varblock {
     struct varblock *nxtvarblock;
     char *varname;
     char *varval;
-    int noreset;
-    int used;
+    unsigned noreset : 1;
+    unsigned used : 1;
 };
 
 struct pattern {
