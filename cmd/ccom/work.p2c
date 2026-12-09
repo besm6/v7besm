@@ -437,7 +437,7 @@ irptr programObj;
     }
     temptype.rep = NULL;
     sysProcNum  =  0;
-    regSysProc(t'besm');
+    regSysProc(t'asm');
     sysProcNum  =  0;
     temptype  =  realType;
     regSysProc(t'abs');

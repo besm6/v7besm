@@ -336,7 +336,7 @@ of image. The switch followed (62 more): the parser checks the labels against a 
 `cgstmt` keeps another, with their offsets, in a record of the switch at the top of the heap, for
 `cgEndSwitch` to build the decoder from. Names are still eight characters: `cgSwitchBreak` was
 `cgSwitch`. Then `return`, the register declarations of a block (`cgPin` pins a pointer and returns
-the entry its name stands for; the block's frame keeps what the block puts back), `besm`, and the
+the entry its name stands for; the block's frame keeps what the block puts back), `asm`, and the
 frame words a statement's calls take (55 more). An initializer's place in the module's data is now worked out from its
 tree (`initDisp`: the variable, its members, its elements at constant indexes) instead of by forming
 an instruction for it and keeping the address field, and `work` calls `parseInitializer` itself
@@ -767,6 +767,20 @@ same for twenty nested parentheses. `test/frames.py` lists the frames and the re
 
 `cc x.p2c`, here and on the machine, is `ccom`, `as` and `ld` with `-lccom` ([../cc/README.md](../cc/README.md)).
 `kernel/test/multi` does it inside Unix, with nothing pinned. The manual page is `ccom(1)`.
+
+## Machine instructions: `asm`
+
+`asm(...)`, P2C's `besm` until 2026-12-08, lays instructions into the code where it stands, as
+numbers: `asm(02200000)` is one half-word as written, and `asm(0100000 : x)` forms the instruction
+that loads `x` (stores into it, when it is a variable) and replaces its opcode, so that the compiler
+supplies the register and address fields -- which is how an insert reaches a local, a frame slot or a
+register pointer. The list is padded to a word after its last item (`test/run/148_asm_multiple.p2c`).
+Text is not accepted: the routine's code is held in a buffer whose offsets the compiler computes
+(`.L40015+28`), and an insert of unknown length would make every offset across it wrong, short of
+counting halves as `b6as` does. With labels for jump targets instead of the buffer that problem goes,
+and an `asm("...")` of whole lines naming globals, clobbering every scratch register as a call does,
+could follow. `b6cc` has no `asm`; the `__besm6_*` intrinsics are what the two compilers share, and
+what the kernel uses.
 
 ## Routines and the library
 

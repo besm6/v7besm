@@ -14,7 +14,7 @@ import sys
 KINDS = """LINE TYPE ID END SETUP MODULE DECLS FLUSH STRING CALLSEEN EXTERN
 ROUTINE ENDROUTINE INIT STMT ENDSTMT EXPR COND ELSE ENDIF WHILE ENDWHILE DO
 DOBODY DOCOND FOR FORCOND ENDFOR JUMPOUT LABEL GOTO SWITCH DEFAULT CASE
-ENDSWITCH BLOCK PIN ENDBLOCK RETURN BESMWORD BESMOP ENDBESM NAMES LOCALS""".split()
+ENDSWITCH BLOCK PIN ENDBLOCK RETURN ASMWORD ASMOP ENDASM NAMES LOCALS""".split()
 CLASSES = "TYPEID ENUMID ROUTINEID VARID FIELDID REGID STATICID".split()
 KINDNAMES = "void real scalar ptr array struct routine".split()
 BUILTINS = [None, "bool", "int", "unsigned", "char", "void*", "flatmem"]
@@ -29,8 +29,8 @@ FIELDS = {
     "EXPR": "e", "COND": "e", "ENDIF": "i", "DOCOND": "e", "FOR": "e",
     "FORCOND": "e", "ENDFOR": "e", "JUMPOUT": "w", "LABEL": "i i",
     "GOTO": "i i", "SWITCH": "e", "CASE": "w", "ENDSWITCH": "t i",
-    "PIN": "d e", "ENDBLOCK": "i", "RETURN": "e e", "BESMWORD": "i",
-    "BESMOP": "i e i", "LOCALS": "i",
+    "PIN": "d e", "ENDBLOCK": "i", "RETURN": "e e", "ASMWORD": "i",
+    "ASMOP": "i e i", "LOCALS": "i",
 }
 # ccom.cc's enum Operator, in its order: a node prints by its name.
 OPS = """SHLEFT SHRIGHT SETAND SETXOR SETOR MUL IMULOP RDIVOP IDIVOP IMODOP

@@ -6313,7 +6313,7 @@ void formOperator(OpGen op)
 /* Extract the value of a constant expression into curVal.  With folding at
    construction a constant expression is already a GETENUM node, so read it
    directly instead of lowering it through genFullExpr, which saves an insnList
-   allocation per constant (case labels, const decls, array sizes, besm). */
+   allocation per constant (case labels, const decls, array sizes, asm). */
 // After an error the value is still taken -- left as it was, every case
 // label after it would equal the one before -- only what is not a constant
 // goes unreported then.
@@ -8686,7 +8686,7 @@ enum IrKind {
     IR_FOR, IR_FORCOND, IR_ENDFOR, IR_JUMPOUT, IR_LABEL, IR_GOTO,
     IR_SWITCH, IR_DEFAULT, IR_CASE, IR_ENDSWITCH,
     IR_BLOCK, IR_PIN, IR_ENDBLOCK, IR_RETURN,
-    IR_BESMWORD, IR_BESMOP, IR_ENDBESM, IR_NAMES, IR_LOCALS
+    IR_ASMWORD, IR_ASMOP, IR_ENDASM, IR_NAMES, IR_LOCALS
 };
 
 static FILE * irFile;
@@ -9589,26 +9589,26 @@ void cgReturn(ExprPtr store, ExprPtr value)
     formReturn();
 } /* cgReturn */
 
-/* besm(...): a word laid as it is.  Literal commands are not candidates for
+/* asm(...): a word laid as it is.  Literal commands are not candidates for
    the ordinary instruction peepholes: their history is reset, leaving the
    half cursor alone, so successive operands fill successive halves. */
-void cgBesmWord(int64_t insn)
+void cgAsmWord(int64_t insn)
 {
     if (irPass == 1) {
-        irRecWord(IR_BESMWORD, insn);
+        irRecWord(IR_ASMWORD, insn);
         return;
     }
     prevOpcode = 0;
     form1Insn(insn);
-} /* cgBesmWord */
+} /* cgAsmWord */
 
-/* besm(opcode: e): e formed, an lvalue through STORE's final ATX, anything
+/* asm(opcode: e): e formed, an lvalue through STORE's final ATX, anything
    else through LOAD, and the opcode of the instruction just formed replaced,
    its register and address fields kept. */
-void cgBesmOp(int64_t opcode, ExprPtr e, bool isLval)
+void cgAsmOp(int64_t opcode, ExprPtr e, bool isLval)
 {
     if (irPass == 1) {
-        irOpen(IR_BESMOP); irW(opcode); irTree(e); irW(isLval);
+        irOpen(IR_ASMOP); irW(opcode); irTree(e); irW(isLval);
         return;
     }
     prevOpcode = 0;
@@ -9618,17 +9618,17 @@ void cgBesmOp(int64_t opcode, ExprPtr e, bool isLval)
     else
         (void) formOperator(LOAD);
     setObjHalf(objHalfIdx-1, (getObjHalf(objHalfIdx-1) & ~02770000LL) | opcode);
-} /* cgBesmOp */
+} /* cgAsmOp */
 
-void cgEndBesm()
+void cgEndAsm()
 {
     if (irPass == 1) {
-        irRec(IR_ENDBESM);
+        irRec(IR_ENDASM);
         return;
     }
     padToLeft();
     prevOpcode = 1;
-} /* cgEndBesm */
+} /* cgEndAsm */
 
 // The routine being compiled: where its code starts, the registers it was
 // given, those its register formals pinned, and the entry's frame-size half
@@ -10396,13 +10396,13 @@ static void irReadAll()
             ExprPtr store = irTreeIn();
             cgReturn(store, irTreeIn());
         } break;
-        case IR_BESMWORD: cgBesmWord(irR()); break;
-        case IR_BESMOP: {
+        case IR_ASMWORD: cgAsmWord(irR()); break;
+        case IR_ASMOP: {
             int64_t opcode = irR();
             ExprPtr e = irTreeIn();
-            cgBesmOp(opcode, e, irR());
+            cgAsmOp(opcode, e, irR());
         } break;
-        case IR_ENDBESM: cgEndBesm(); break;
+        case IR_ENDASM: cgEndAsm(); break;
         default:
             fprintf(stderr, "%s: IR: a record of kind %ld\n", progname,
                     (long)kind);
@@ -11141,7 +11141,7 @@ void returnOp() {
 static void standProc(IdentRecPtr routRec)
 { /* standProc */
     int64_t procNo;
-    int64_t besmOpcode;
+    int64_t asmOpcode;
 
     curVal.ii = routRec->low();
     procNo = curVal.ii;
@@ -11150,24 +11150,24 @@ static void standProc(IdentRecPtr routRec)
         return;
     }
     switch (procNo) {
-    case 0: { /* besm */
+    case 0: { /* asm */
         do {
             expression();
             takeConstFromExpr();
             if (SY == COLON) {
-                besmOpcode = curVal.ii;
+                asmOpcode = curVal.ii;
                 inSymbol();
                 /* An lvalue supplies its address through STORE's final
                    ATX; any other expression is formed normally through
                    LOAD. */
                 readNext = false;
                 expression();
-                cgBesmOp(besmOpcode, curExpr,
+                cgAsmOp(asmOpcode, curExpr,
                          has(lvalOpSet, curExpr->op) and not isRegName(curExpr));
             } else
-                cgBesmWord(curVal.ii);
+                cgAsmWord(curVal.ii);
         } while (SY == COMMA);
-        cgEndBesm();
+        cgEndAsm();
     } break;
     }
     checkSymAndRead(RPAREN);
@@ -11285,7 +11285,7 @@ void Statement()
                     if (idCls == ROUTINEID) {
                         routRec = hashTravPtr;
                         if (routRec->pck.offset == 0) {
-                            /* System procedure (BESM): special syntax,
+                            /* System procedure (asm): special syntax,
                                handled directly. */
                             inSymbol();
                             standProc(routRec);
@@ -11803,7 +11803,7 @@ static void initBuiltins()
 
     temptype.setRep(NULL);
     sysProcNum = 0;
-    regSysProc(toText("besm"));
+    regSysProc(toText("asm"));
     sysProcNum = 0;
     temptype = RealType;
     regSysProc(toText("abs"));

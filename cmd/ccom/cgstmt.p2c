@@ -565,19 +565,19 @@ extern void cgReturn(eptr store, eptr value) {
 } /* cgReturn */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-/* besm(...): a word laid as it is.  Literal commands are not candidates for
+/* asm(...): a word laid as it is.  Literal commands are not candidates for
    the ordinary instruction peepholes: their history is reset, leaving the
    half cursor alone, so successive operands fill successive halves. */
-extern void cgBesmWord(int insn) {
+extern void cgAsmWord(int insn) {
     prevOpcode  =  0;
     form1Insn(insn);
-} /* cgBesmWord */
+} /* cgAsmWord */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-/* besm(opcode: e): e formed, an lvalue through STORE's final ATX, anything
+/* asm(opcode: e): e formed, an lvalue through STORE's final ATX, anything
    else through LOAD, and the opcode of the instruction just formed replaced,
    its register and address fields kept. */
-extern void cgBesmOp(int opcode, eptr e, int isLval) {
+extern void cgAsmOp(int opcode, eptr e, int isLval) {
     prevOpcode  =  0;
     curExpr  =  regRes(e);
     if (isLval)
@@ -586,13 +586,13 @@ extern void cgBesmOp(int opcode, eptr e, int isLval) {
         formOperator(LOAD);
     objBuffer.halves[objHalfIdx-1]  =
         (objBuffer.halves[objHalfIdx-1] & ~02770000U) | opcode;
-} /* cgBesmOp */
+} /* cgAsmOp */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-extern void cgEndBesm() {
+extern void cgEndAsm() {
     padToLeft();
     prevOpcode  =  1;
-} /* cgEndBesm */
+} /* cgEndAsm */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 /* The routine being compiled: where its code starts, the registers it was

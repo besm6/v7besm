@@ -778,7 +778,7 @@ eptr retPtr, store  =  NULL, value  =  NULL;
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 static void standProc(irptr routRec) { /* standProc */
 int procNo;
-int besmOpcode;
+int asmOpcode;
     curVal.i  =  routRec->low;
     procNo  =  curVal.i;
     if (SY != LPAREN) {
@@ -786,23 +786,23 @@ int besmOpcode;
         return;
     }
     switch (procNo) {
-    case 0: /* besm */
+    case 0: /* asm */
         do {
             expression();
             takeConstFromExpr();
             if (SY == COLON) {
-                besmOpcode  =  curVal.i;
+                asmOpcode  =  curVal.i;
                 inSymbol();
                 /* An lvalue supplies its address through STORE's final ATX;
                    any other expression is formed normally through LOAD. */
                 readNext  =  false;
                 expression();
-                cgBesmOp(besmOpcode, curExpr,
+                cgAsmOp(asmOpcode, curExpr,
                          has(lvalOpSet, curExpr->op) && ! isRegName(curExpr));
             } else
-                cgBesmWord(curVal.i);
+                cgAsmWord(curVal.i);
         } while (SY == COMMA);
-        cgEndBesm();
+        cgEndAsm();
         break;
     }
     checkSymAndRead(RPAREN);
@@ -910,7 +910,7 @@ skipStmt:      skip(skipToSet | statEndSys);
         if (idCls == ROUTINEID) {
             routRec  =  hashTravPtr;
             if (routRec->pck.p.offset == 0) {
-                /* System procedure (BESM): special syntax, handled
+                /* System procedure (asm): special syntax, handled
                    directly. */
                 inSymbol();
                 standProc(routRec);

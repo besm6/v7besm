@@ -522,13 +522,13 @@ irframe *c;
             e1  =  irTreeIn();
             cgReturn(e1, irTreeIn());
             break;
-        case IR_BESMWORD: cgBesmWord(irR()); break;
-        case IR_BESMOP:
+        case IR_ASMWORD: cgAsmWord(irR()); break;
+        case IR_ASMOP:
             k  =  irR();
             e1  =  irTreeIn();
-            cgBesmOp(k, e1, irR());
+            cgAsmOp(k, e1, irR());
             break;
-        case IR_ENDBESM: cgEndBesm(); break;
+        case IR_ENDASM: cgEndAsm(); break;
         default:
             irFail("a record of an unknown kind");
         }

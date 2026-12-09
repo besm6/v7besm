@@ -270,8 +270,8 @@ extern void cgEndBlock(cgframe *f, int pinned) {
     irRecWord(IR_ENDBLOCK, pinned);
 } /* cgEndBlock */
 extern void cgLocals(int n) { irRecWord(IR_LOCALS, n); }
-extern void cgBesmWord(int insn) { irRecWord(IR_BESMWORD, insn); }
-extern void cgEndBesm() { irOpen(IR_ENDBESM); }
+extern void cgAsmWord(int insn) { irRecWord(IR_ASMWORD, insn); }
+extern void cgEndAsm() { irOpen(IR_ENDASM); }
 extern void cgExpr(eptr e) { irRecTree(IR_EXPR, e); }
 extern void cgSetup() { irRecWord(IR_SETUP, checkTypes); }
 extern void cgModule() { irOpen(IR_MODULE); }
@@ -315,12 +315,12 @@ extern void cgReturn(eptr store, eptr value) {
     irTree(value);
 } /* cgReturn */
 //
-extern void cgBesmOp(int opcode, eptr e, int isLval) {
-    irOpen(IR_BESMOP);
+extern void cgAsmOp(int opcode, eptr e, int isLval) {
+    irOpen(IR_ASMOP);
     irW(opcode);
     irTree(e);
     irW(isLval);
-} /* cgBesmOp */
+} /* cgAsmOp */
 //
 extern void cgRoutine() {
 int n;
