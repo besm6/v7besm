@@ -183,6 +183,8 @@ const int64_t
     KWTC =      02300000,
     KVTM =      02400000,
     KUTM =      02500000,
+    KUZA =      02600000,
+    KU1A =      02700000,
     KUJ =       03000000,
     KVJM =      03100000,
     KVZM =      03400000,
@@ -2108,7 +2110,7 @@ void setObjHalf(int64_t idx, int64_t insn)
 void form1Insn(int64_t arg)
 {
     Word Insn, opcode;
-    static Word prevInsn;
+    static Word prevInsn, beforePrev;
     int64_t pos;
     bool noElide;
     noElide = (arg & insnNoElide) != 0;
@@ -2121,10 +2123,12 @@ void form1Insn(int64_t arg)
             return;
         if (not (objHalfIdx & 1) and (prevOpcode == 1)) {
             pos = objHalfIdx - 2;
-            // The half before the call must not be setting C for it.
-            int64_t before = getObjHalf(pos-1) & 03700000;
+            // The half before the call must not be setting C for it; a bare
+            // UTC, the padding after another call, adds nothing.
+            int64_t before = getObjHalf(pos-1);
             if ((getObjHalf(pos) & ~077777) == I13+KVJM and
-                before != KUTC and before != KWTC) {
+                (before == KUTC or (before & 03700000) != KUTC) and
+                (before & 03700000) != KWTC) {
                 // Chaining the call and the jump.
                 int64_t addr1, addr2;
                 prevOpcode = opcode.ii;
@@ -2135,20 +2139,26 @@ void form1Insn(int64_t arg)
                 return;
             }
         }
-    } else if (not noElide && prevOpcode > 1 && Insn.ii % 4096 &&
+    } else if (prevOpcode > 1 && (Insn.ii & (SP | 07777)) &&
                (Insn.ii ^ prevInsn.ii) == Bits(32)) /* maybe ATX/XTA */ {
 // Load after store; if the load reg/off is the same as the store,
-// and the store was not a stack push, there is no need to so the read.
-// Not when the load is marked: it is feeding a branch, and dropping it would
-// leave the branch reading whatever omega the body computed with -- after an
-// additive op that is a sign test, not "is it zero".
+// and the store was not a stack push, there is no need to do the read.
+// Not when a UTC or WTC moved the store elsewhere, and not from address 0,
+// where the store went wherever C pointed.  A marked load feeds a branch:
+// dropped, it leaves the omega the ATX kept, which is a load's only if a load
+// made it -- after an additive op it is a sign test, not "is it zero".
 // prevOpcode > 1, not != -1: at 1 the last thing emitted was a call, and
 // prevInsn still holds what preceded it, so it says nothing about memory now.
+        int64_t before = beforePrev.ii & 03700000;
         if ((prevInsn.ii != 074000000) /* not 15,ATX, */ &&
-            (prevInsn.ii & (Bits(28)|BitRange(30,35))) == Bits() /* but still ATX */)
+            (prevInsn.ii & (Bits(28)|BitRange(30,35))) == Bits() /* but still ATX */ &&
+            (beforePrev.ii == KUTC or (before != KUTC and before != KWTC)) &&
+            (not noElide or (beforePrev.ii & 02770000) == KXTA or
+             (beforePrev.ii & 02770000) == KXTS))
             return; /* skip the XTA */
     }
     prevOpcode = opcode.ii;
+    beforePrev = prevInsn;
     prevInsn = Insn;
     setObjHalf(objHalfIdx, Insn.ii);
     ++objHalfIdx;
@@ -2182,6 +2192,11 @@ void disableNorm()
     }
 }
 
+// The last chain formJump extended, and where its jump went: fixup moves
+// that jump.  The half a label last began at.
+static int64_t *jumpVar;
+static int64_t jumpPos, padPos;
+
 void formJump(int64_t & arg)
 {
     int64_t pos;
@@ -2191,6 +2206,8 @@ void formJump(int64_t & arg)
         if (objHalfIdx == pos)
             pos -= 2;
         arg = pos;
+        jumpVar = &arg;
+        jumpPos = pos;
     }
 }
 
@@ -2199,6 +2216,7 @@ void padToLeft()
     if (objHalfIdx & 1)
         form1Insn(InsnTemp[UTC]);
     prevOpcode = -1;
+    padPos = objHalfIdx;
 }
 
 void formAndAlign(int64_t arg)
@@ -2438,6 +2456,20 @@ void fixup(int64_t mode, int64_t arg)
     int64_t work, offset;
     if (mode == 0) {
         int64_t addr, insn;
+        // A conditional jump over a UJ that begins a word, to here: the
+        // condition inverted takes the UJ's target, and the word goes.
+        work = objHalfIdx - 1;
+        insn = getObjHalf(arg) & 077700000;
+        if (arg == work - 1 and (objHalfIdx & 1) and work != padPos and
+            (getObjHalf(work) & 077700000) == KUJ and
+            (insn == KUZA or insn == KU1A)) {
+            offset = getObjHalf(arg) & 077777;
+            setObjHalf(arg, (insn ^ (KUZA ^ KU1A)) | (getObjHalf(work) & 077777));
+            if (jumpPos == work)
+                *jumpVar = arg;
+            objHalfIdx = work;
+            arg = offset;
+        }
         padToLeft();
         curVal.ii = moduleOffset;
 patch:     addr = curVal.ii & 077777;

@@ -313,7 +313,7 @@ int insn, opcode;
 int half1, half2;
 int pos;
 int noElide  =  arg & insnNoElide;
-static int prevInsn;
+static int prevInsn, beforePrev;
     insn  =  arg & ~insnNoElide;
     opcode = insn & 077700000;
     if (opcode == KUJ) {
@@ -321,10 +321,12 @@ static int prevInsn;
             return; /* no use in UJ after UJ */
         if (! (objHalfIdx & 1) && prevOpcode == 1) {
             pos  =  objHalfIdx - 2;
-            // The half before the call must not be setting C for it.
-            half1  =  objBuffer.halves[pos-1] & 03700000;
+            // The half before the call must not be setting C for it; a bare
+            // UTC, the padding after another call, adds nothing.
+            half1  =  objBuffer.halves[pos-1];
             if ((objBuffer.halves[pos] & 077700000) == KVJM+I13 &&
-                half1 != KUTC && half1 != KWTC) {
+                (half1 == KUTC || (half1 & 03700000) != KUTC) &&
+                (half1 & 03700000) != KWTC) {
                 prevOpcode  =  opcode;
                 half1 = insn & 077777U;
                 half2 = objBuffer.halves[pos] & 077777U;
@@ -333,18 +335,24 @@ static int prevInsn;
                 return;
             }
         }
-    } else if (!noElide && prevOpcode > 1 && insn & 07777 &&
+    } else if (prevOpcode > 1 && insn & (SP | 07777) &&
         (insn ^ prevInsn) == (KATX ^ KXTA) /* maybe ATX/XTA */) {
 // Load after store; if the load reg/off is the same as the store,
 // and the store was not a stack push, there is no need to do the read.
-// Not when the load is marked: it is feeding a branch, and dropping it would
-// leave the branch reading whatever omega the body computed with -- after an
-// additive op that is a sign test, not "is it zero".
+// Not when a UTC or WTC moved the store elsewhere, and not from address 0,
+// where the store went wherever C pointed.  A marked load feeds a branch:
+// dropped, it leaves the omega the ATX kept, which is a load's only if a load
+// made it -- after an additive op it is a sign test, not "is it zero".
+        half1  =  beforePrev & 03700000;
         if (prevInsn != KATX+SP &&
-            (prevInsn & 02770000) == KATX /* but still ATX */)
+            (prevInsn & 02770000) == KATX /* but still ATX */ &&
+            (beforePrev == KUTC || half1 != KUTC && half1 != KWTC) &&
+            (!noElide || (beforePrev & 02770000) == KXTA ||
+             (beforePrev & 02770000) == KXTS))
             return; /* skip the XTA */
     }
     prevOpcode  =  opcode;
+    beforePrev  =  prevInsn;
     prevInsn  =  insn;
     objBuffer.halves[objHalfIdx]  =  insn & halfWord;
     ++objHalfIdx;
@@ -379,6 +387,11 @@ const int disNormTemplate = KNTR+7;
 } /* disableNorm */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* The last chain formJump extended, and where its jump went: fixup moves
+   that jump.  The half a label last began at. */
+static int *jumpVar;
+static int jumpPos, padPos;
+//
 extern void formJump(register int *arg) {
 int pos;
     if (prevOpcode != KUJ) {
@@ -387,6 +400,8 @@ int pos;
         if (objHalfIdx == pos)
             pos -= 2;
         *arg  =  pos;
+        jumpVar  =  arg;
+        jumpPos  =  pos;
     }
 } /* formJump */
 //
@@ -395,6 +410,7 @@ extern void padToLeft() {
     if (objHalfIdx & 1)
         form1Insn(KUTC);
     prevOpcode  =  0;
+    padPos  =  objHalfIdx;
 } /* padToLeft */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -516,6 +532,21 @@ extern void fixup(int mode, int arg) {
 int addr, insn;
 int work, offset;
     if (mode == 0) {
+        /* A conditional jump over a UJ that begins a word, to here: the
+           condition inverted takes the UJ's target, and the word goes. */
+        work  =  objHalfIdx - 1;
+        insn  =  objBuffer.halves[arg] & 077700000;
+        if (arg == work - 1 && (objHalfIdx & 1) && work != padPos &&
+            (objBuffer.halves[work] & 077700000) == KUJ &&
+            (insn == KUZA || insn == KU1A)) {
+            offset  =  objBuffer.halves[arg] & 077777U;
+            objBuffer.halves[arg]  =  (insn ^ (KUZA ^ KU1A)) |
+                                      objBuffer.halves[work] & 077777U;
+            if (jumpPos == work)
+                *jumpVar  =  arg;
+            objHalfIdx  =  work;
+            arg  =  offset;
+        }
         padToLeft();
         curVal.i  =  moduleOffset;
 patch:     addr  =  curVal.i & 077777U;

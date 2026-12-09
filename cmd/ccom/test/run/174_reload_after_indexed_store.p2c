@@ -1,0 +1,16 @@
+// A load right after a store of the same encoding is dropped only when it
+// reads the cell the store wrote: here the store is ga[i], moved there by a
+// WTC, and the load is ga[0], the same instruction without it.  A local
+// reloaded straight after its store is still dropped.
+int printf(char *, ...);
+int pad[9];
+int ga[10];
+int i = 3;
+void main(int argc, char **argv) {
+    int r, s;
+    ga[i] = 7;
+    r = ga[0];
+    s = r + 2;
+    if (s)
+        printf("%d %d %d\n", r, ga[3], s);
+}

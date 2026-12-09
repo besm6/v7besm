@@ -212,6 +212,43 @@ from it, assigns the global. `genEntry`, `genGetElt` and `genComparison`, the ro
 most `insnList->`, call `genFullExpr` or a routine that sets `insnList` between uses, so only
 stretches of them could be pinned.
 
+## Peephole rules
+
+All in `out.p2c`, at the last moment, on instructions already chosen:
+
+- **In `genOneOp`'s buffer**, before anything is written: a push (`15 atx`) and the plain load
+  after it, across `ntr`, `utc`, `wtc` and `vtm`, become one `xts`, and `ita` becomes `its`; a pop
+  (`mcPOP`) folds into the instruction before it when that one names no register and no address,
+  which then reads the stack; a push before a plain `xta` becomes that `xts` (`mcPUSH`); an
+  `ntr` moves ahead of the `utc`/`wtc` run it follows, so it does not come between them and their
+  instruction; a bare `utc` is dropped; and an `ntr` is written only when the arithmetic mode
+  changes (`arithMode`).
+- **In `form1Insn`**, as each half goes into the word buffer: a `uj` after a `uj` is dropped
+  (and `formJump` writes none); a call in a left half followed by a `uj` becomes `13 vtm target;
+  uj callee`, the callee returning straight to the target, which saves a word -- also when the half
+  before the call is a bare `utc`, the padding after another call, which sets C to nothing; and a
+  load of the cell the last instruction stored is dropped. Not when a `utc` or `wtc` before the
+  store moved it elsewhere -- `ga[i] = 7; r = ga[0];` stores with `1 wtc i; 1 atx ga` and loads
+  with `1 xta ga`, the store's twin, so `r` was 7 until 2026-12-09
+  (`test/run/174_reload_after_indexed_store.p2c`) -- nor from address 0 with no register, which
+  is wherever C pointed. A load feeding a branch is dropped only when the instruction before the
+  store was itself a load, `xta` or `xts`: `atx` keeps ω, so the branch then tests what a load
+  would have left.
+- **In `fixup`**, when a label is defined: a conditional jump straight before a `uj` that begins a
+  word, both ending at the label, is inverted to take the `uj`'s target, and the `uj`'s word goes.
+  That is `if (c) break;`, `continue`, `goto` and `return`, and the last term of `||`
+  (`test/run/175_branch_over_jump.p2c`). A forward `uj` is the head of a chain whose variable
+  `formJump` remembers (`jumpVar`), so it is moved there; one that a label began at (`padPos`) is
+  left alone. A `uj` in a right half saves nothing, its half becoming padding before the label.
+
+`tools/peepstat.py` counts what is left in the compiler's own text, `build/cmd/ccom/rootfs/*.s`.
+On 2026-12-09 the last two rules saved 88 words of the passes (ccom1 16,110 to 16,025, ccom2
+14,494 to 14,491, after their own code) and 93 of the kernel. What it still finds is not worth a
+rule: the 91 jumps over a `uj` in a right half save nothing; the 25 loads feeding a branch after a
+call or an additive op are needed; the 549 `xta #00` could read address 0 instead, but `b6ld`
+merges equal literals, so that is one word a program; and 432 jumps to a `uj` could be retargeted,
+saving time but no space.
+
 ## The text printer
 
 **Text is formatted when a routine is flushed, from finished binary halves.** `baseasm.cc`, which
