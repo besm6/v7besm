@@ -1,0 +1,3 @@
+// sizeof is a keyword, and cannot be declared.
+int sizeof;
+void main(int argc, char **argv) { }

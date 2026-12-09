@@ -445,7 +445,6 @@ irptr programObj;
     temptype  =  realType;
     regSysProc(t'abs');
     temptype  =  intType;
-    regSysProc(t'sizeof');
     regSysProc(t'offsetof');
     temptype  =  voidPtr;
     regSysProc(t'malloc');
@@ -1466,6 +1465,8 @@ static int resWordName[20] = {
     regResWord(t'volatile');    // nothing here is cached in a register
     SY  =  STASSERTSY;
     regResWord(t'_Static_');
+    SY  =  SIZEOFSY;
+    regResWord(t'sizeof');
 } /* regKeywords */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%

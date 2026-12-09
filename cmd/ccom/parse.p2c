@@ -249,76 +249,58 @@ tptr argTyp;
 int asBitset;
 int stProcNo  =  routine->low, checkMode, resultValue;
 int hasFields;
-    if (SY != LPAREN && stProcNo == fnSIZEOF) {
-        /* sizeof unary-expression: an array keeps its own size. */
-        parseUnaryExpression();
-        curExpr  =  mkIntLit(byteSize(curExpr->typ));
-        return;
-    }
     if (SY != LPAREN) {
         requiredSymErr(LPAREN);
         badExpr();
         return;
     }
-    if (has(Bits(fnSIZEOF, fnOFFSETOF), stProcNo)) {
+    if (stProcNo == fnOFFSETOF) {
         lookupMode = lookUse;
         inSymbol();
         if (has(Bits(TYPESY, STRUCTSY, UNIONSY, ENUMSY) | Bits(CONSTSY), SY)) {
-            /* A whole type name, declarator and all: sizeof(char *),
-               sizeof(int[4]), offsetof(rec, f). */
             argTyp = readTypeName();
         } else {
-            if (stProcNo == fnSIZEOF) {
-                readNext = false;
-                expression();
-                argTyp = curExpr->typ;
-            } else {
-                error(errNotAType);
-                argTyp = intType;
-                if (SY == IDENT)
-                    inSymbol();
-            }
+            error(errNotAType);
+            argTyp = intType;
+            if (SY == IDENT)
+                inSymbol();
         }
-        if (stProcNo == fnOFFSETOF) {
-            /* Only a record has fields.  Error 22 names the construct it is
-               reporting on, since ctxName otherwise still holds whatever
-               operator set it last. */
-            hasFields  =  argTyp.p.pk == kindStruct;
-            if (! hasFields) {
-                ctxName  =  'OFFSET';
-                error(errWrongVarTypeBefore);
-            }
-            if (SY != COMMA)
-                requiredSymErr(COMMA);
-            else {
-                fieldOwner = argTyp;
-                lookupMode = lookField;
-                inSymbol();
-            }
-            resultValue = 0;
-            if (SY != IDENT) {
-                error(errNoIdent);
-            } else {
-                /* The name is read either way, to keep the parse in step, but
-                   looked up only where a field could be found. */
-                if (hasFields) {
-                    if (hashTravPtr == NULL)
-                        error(errNotDefined);
-                    else {
-                        /* In bytes; a packed char's own is its byte. */
-                        resultValue = hashTravPtr->pck.p.offset * 6;
-                        if (hashTravPtr->fpk.p.pckfield &&
-                            hashTravPtr->typ == charType)
-                            resultValue += (40 - hashTravPtr->fpk.p.shift) / 8;
-                        else if (hashTravPtr->fpk.p.pckfield == 0 &&
-                                 isCharBased(hashTravPtr->typ))
-                            resultValue += hashTravPtr->fpk.p.shift;
-                    }
-                }
-                inSymbol();
-            }
+        /* Only a record has fields.  Error 22 names the construct it is
+           reporting on, since ctxName otherwise still holds whatever
+           operator set it last. */
+        hasFields  =  argTyp.p.pk == kindStruct;
+        if (! hasFields) {
+            ctxName  =  'OFFSET';
+            error(errWrongVarTypeBefore);
+        }
+        if (SY != COMMA)
+            requiredSymErr(COMMA);
+        else {
+            fieldOwner = argTyp;
+            lookupMode = lookField;
+            inSymbol();
+        }
+        resultValue = 0;
+        if (SY != IDENT) {
+            error(errNoIdent);
         } else {
-            resultValue = byteSize(argTyp);
+            /* The name is read either way, to keep the parse in step, but
+               looked up only where a field could be found. */
+            if (hasFields) {
+                if (hashTravPtr == NULL)
+                    error(errNotDefined);
+                else {
+                    /* In bytes; a packed char's own is its byte. */
+                    resultValue = hashTravPtr->pck.p.offset * 6;
+                    if (hashTravPtr->fpk.p.pckfield &&
+                        hashTravPtr->typ == charType)
+                        resultValue += (40 - hashTravPtr->fpk.p.shift) / 8;
+                    else if (hashTravPtr->fpk.p.pckfield == 0 &&
+                             isCharBased(hashTravPtr->typ))
+                        resultValue += hashTravPtr->fpk.p.shift;
+                }
+            }
+            inSymbol();
         }
         curExpr = mkIntLit(resultValue);
         checkSymAndRead(RPAREN);
@@ -382,7 +364,7 @@ tptr eltTyp;
                 inSymbol();
                 if (routine->pck.p.offset == 0) {
                     if ((routine->typ != voidType) &&
-                       (SY == LPAREN || routine->low == fnSIZEOF)) {
+                       SY == LPAREN) {
                         stdCall(routine);
                     } else {
                         error(44); /* errIncorrectUsageOfStandProcOrFunc */
@@ -495,10 +477,37 @@ tptr eltTyp;
 } /* factor */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* sizeof: of a type name in parentheses, or of a unary expression, whose
+   array keeps its own size; (a)[0] is such an expression. */
+static void parseSizeof() {
+tptr t;
+    inSymbol();
+    if (SY == LPAREN) {
+        inSymbol();
+        if (has(Bits(TYPESY, STRUCTSY, UNIONSY, ENUMSY) | Bits(CONSTSY), SY)) {
+            t  =  readTypeName();
+            checkSymAndRead(RPAREN);
+            curExpr  =  mkIntLit(byteSize(t));
+            return;
+        }
+        readNext  =  false;
+        fullExpression();
+        checkSymAndRead(RPAREN);
+        parsePostfix();
+    } else
+        parseUnaryExpression();
+    curExpr  =  mkIntLit(byteSize(curExpr->typ));
+} /* parseSizeof */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 static void parseUnaryExpression() {
 operator oper  =  NOOP;
 eptr leftExpr;
 int bit;
+    if (SY == SIZEOFSY) {
+        parseSizeof();
+        return;
+    }
     if (has(Bits(PLUSOP, MINUSOP, BITNEGOP, NOTOP) | Bits(MUL, SETAND, INCROP, DECROP),
             charClass)) {
         if (charClass != PLUSOP)

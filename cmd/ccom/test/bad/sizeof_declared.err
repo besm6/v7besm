@@ -1,0 +1,5 @@
+Error 3: Missing identifier 
+Error 104:  Required token not found:  BEGIN 
+    2  int sizeof;
+^^^^^           01
+ IN 3 LINES 2 ERRORS

@@ -14,8 +14,7 @@
 #define BitsN(a, b, c, d, n, ...) Bits##n
 #define Bits(...)               BitsN(__VA_ARGS__, 4, 3, 2, 1, 0)(__VA_ARGS__)
 #define BitRange(a, b)          (all1 >> (a) ^ all1 >> 1 >> (b))
-const int fnABS = 0, fnSIZEOF = 1, fnOFFSETOF = 2, fnMALLOC = 3,
-          fnABSI = 4;
+const int fnABS = 0, fnOFFSETOF = 1, fnMALLOC = 2, fnABSI = 3;
 #include <besm6.h>
 //
 const int ASN64 = 0360100;
@@ -174,7 +173,7 @@ typedef enum {
         GOTOSY,     ELSESY,     DOSY,       EXTERNSY,
 /*40B*/ BREAKSY,    CONTSY,     CASESY,     DEFAULTSY,
         UNIONSY,    RETURNSY,   STATICSY,   ELLIPSIS,
-        NOSY,       STASSERTSY
+        NOSY,       STASSERTSY, SIZEOFSY
 } symbol;
 //
 typedef enum {

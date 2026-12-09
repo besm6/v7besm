@@ -1,0 +1,15 @@
+// sizeof is a keyword.  Its operand in parentheses is a type name, or the
+// start of a unary expression, so postfix operators after the parentheses
+// belong to it: sizeof (a)[0] is an element's size.  A constant expression,
+// usable as a bound and a case label.
+int printf(char *, ...);
+int a[3];
+struct s { int x; char c; } v, *p;
+char str[10];
+int b[sizeof(struct s)];
+void main(int argc, char **argv) {
+    switch (argc) { case sizeof(int): break; }
+    printf("%d %d %d %d\n", sizeof(b), sizeof (a)[0], sizeof v.x, sizeof(a));
+    printf("%d %d %d %d\n", sizeof (v).c, sizeof (p)->x, sizeof str, -sizeof(int) + 1);
+    printf("%d\n", sizeof (str)[1]);
+}

@@ -585,7 +585,10 @@ parts that begin mid-word included.
   built-in `malloc` takes bytes too, rounding up to the arena's words, so the compiler's own
   `malloc(offsetof(identrec, szBase))` came through unchanged; its one `talloc`, which takes words,
   divides by six. `sizeof` takes an expression without parentheses too, `sizeof sf`, a unary expression
-  whose array keeps its own size (`test/run/sizeof_expr.p2c`).
+  whose array keeps its own size (`test/run/sizeof_expr.p2c`). It is a keyword, as in C, so it cannot
+  be declared, and an operand in parentheses that is not a type name is only the start of the unary
+  expression: `sizeof (a)[0]` is an element's size (`test/run/173_sizeof_keyword.p2c`). `offsetof`
+  stays a built-in routine, which a declaration can shadow, as C's macro can be redefined.
 
 An array that begins a word, a whole object or a member or row that happens to, is indexed as it
 always was. One that need not is reached through a char pointer to its first byte: `charAligned()`

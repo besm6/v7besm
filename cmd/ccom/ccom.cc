@@ -85,8 +85,7 @@ const int MAXLIT = 256;         // of one routine; a power of two
 const int FIXEDLITS = 5;
 
 const int64_t
-    fnABS = 0, fnSIZEOF = 1, fnOFFSETOF = 2, fnMALLOC = 3,
-    fnABSI = 4;
+    fnABS = 0, fnOFFSETOF = 1, fnMALLOC = 2, fnABSI = 3;
 
 const int64_t
     errBooleanNeeded = 0,
@@ -216,7 +215,7 @@ enum Symbol {
         GOTOSY,     ELSESY,     DOSY,       EXTERNSY,
 /*40B*/ BREAKSY,    CONTSY,     CASESY,     DEFAULTSY,
         UNIONSY,    RETURNSY,   STATICSY,   ELLIPSIS,
-        NOSY,       STASSERTSY
+        NOSY,       STASSERTSY, SIZEOFSY
 };
 
 enum IdClass {
@@ -5575,7 +5574,7 @@ void genFullExpr(ExprPtr exprToGen)
        Positional in fn* order: ABS, SIZEOF, OFFSETOF, MALLOC, ABSI, the two
        compile-time ones never reaching it. */
     static const int64_t funcInsn[5] = {
-        /*fnABS*/ KAMX, 0, 0, /*fnMALLOC*/ macro + mcMALLOC, /*fnABSI*/ KAMX };
+        /*fnABS*/ KAMX, 0, /*fnMALLOC*/ macro + mcMALLOC, /*fnABSI*/ KAMX };
     /* Positional, since g++ takes no designated array initialisers: the
        entries run in Operator order from SHLEFT, and everything past
        ASSIGNOP is the quiet default. */
@@ -8090,76 +8089,58 @@ static void stdCall(IdentRecPtr routine)
 
     curVal.ii = routine->low();
     stProcNo = curVal.ii;
-    if (SY != LPAREN and stProcNo == fnSIZEOF) {
-        // sizeof unary-expression: an array keeps its own size.
-        parseUnaryExpression();
-        curExpr = mkIntLit(byteSize(curExpr->vt.typ));
-        return;
-    }
     if (SY != LPAREN) {
         requiredSymErr(LPAREN);
         badExpr();
         return;
     }
-    if (stProcNo == fnSIZEOF or stProcNo == fnOFFSETOF) {
+    if (stProcNo == fnOFFSETOF) {
         lookupMode = lookUse;
         inSymbol();
         if (has(Bits(TYPESY, STRUCTSY, UNIONSY, ENUMSY) | Bits(CONSTSY), SY)) {
-            /* A whole type name, declarator and all: sizeof(char *),
-               sizeof(int[4]), offsetof(rec, f). */
             argTyp = readTypeName();
         } else {
-            if (stProcNo == fnSIZEOF) {
-                readNext = false;
-                expression();
-                argTyp = curExpr->vt.typ;
-            } else {
-                error(errNotAType);
-                argTyp = IntegerType;
-                if (SY == IDENT)
-                    inSymbol();
-            }
+            error(errNotAType);
+            argTyp = IntegerType;
+            if (SY == IDENT)
+                inSymbol();
         }
-        if (stProcNo == fnOFFSETOF) {
-            /* Only a record has fields.  Error 22 names the construct it is
-               reporting on, since ctxName otherwise still holds whatever
-               operator set it last. */
-            bool hasFields = argTyp.p.pk == kindStruct;
-            if (not hasFields) {
-                ctxName = "OFFSET";
-                error(errWrongVarTypeBefore);
-            }
-            if (SY != COMMA)
-                requiredSymErr(COMMA);
-            else {
-                fieldOwner = argTyp;
-                lookupMode = lookField;
-                inSymbol();
-            }
-            resultValue = 0;
-            if (SY != IDENT) {
-                error(errNoIdent);
-            } else {
-                /* The name is read either way, to keep the parse in step, but
-                   looked up only where a field could be found. */
-                if (hasFields) {
-                    if (hashTravPtr == NULL)
-                        error(errNotDefined);
-                    else {
-                        /* In bytes; a packed char's own is its byte. */
-                        resultValue = hashTravPtr->pck.offset * 6;
-                        if (hashTravPtr->fpk.pckfield and
-                            hashTravPtr->typ == CharType)
-                            resultValue += (40 - hashTravPtr->fpk.shift) / 8;
-                        else if (not hashTravPtr->fpk.pckfield and
-                                 isCharBased(hashTravPtr->typ))
-                            resultValue += hashTravPtr->fpk.shift;
-                    }
-                }
-                inSymbol();
-            }
+        /* Only a record has fields.  Error 22 names the construct it is
+           reporting on, since ctxName otherwise still holds whatever
+           operator set it last. */
+        bool hasFields = argTyp.p.pk == kindStruct;
+        if (not hasFields) {
+            ctxName = "OFFSET";
+            error(errWrongVarTypeBefore);
+        }
+        if (SY != COMMA)
+            requiredSymErr(COMMA);
+        else {
+            fieldOwner = argTyp;
+            lookupMode = lookField;
+            inSymbol();
+        }
+        resultValue = 0;
+        if (SY != IDENT) {
+            error(errNoIdent);
         } else {
-            resultValue = byteSize(argTyp);
+            /* The name is read either way, to keep the parse in step, but
+               looked up only where a field could be found. */
+            if (hasFields) {
+                if (hashTravPtr == NULL)
+                    error(errNotDefined);
+                else {
+                    /* In bytes; a packed char's own is its byte. */
+                    resultValue = hashTravPtr->pck.offset * 6;
+                    if (hashTravPtr->fpk.pckfield and
+                        hashTravPtr->typ == CharType)
+                        resultValue += (40 - hashTravPtr->fpk.shift) / 8;
+                    else if (not hashTravPtr->fpk.pckfield and
+                             isCharBased(hashTravPtr->typ))
+                        resultValue += hashTravPtr->fpk.shift;
+                }
+            }
+            inSymbol();
         }
         curExpr = mkIntLit(resultValue);
         checkSymAndRead(RPAREN);
@@ -8220,7 +8201,7 @@ void factor()
                     inSymbol();
                     if (routine->pck.offset == 0) {
                         if (routine->typ != voidType and
-                            (SY == LPAREN or routine->low() == fnSIZEOF)) {
+                            SY == LPAREN) {
                             stdCall(routine);
                         } else {
                             error(44); /* errIncorrectUsageOfStandProcOrFunc */
@@ -8341,10 +8322,36 @@ void factor()
     }
 } /* factor */
 
+// sizeof: of a type name in parentheses, or of a unary expression, whose
+// array keeps its own size; (a)[0] is such an expression.
+static void parseSizeof()
+{
+    inSymbol();
+    if (SY == LPAREN) {
+        inSymbol();
+        if (has(Bits(TYPESY, STRUCTSY, UNIONSY, ENUMSY) | Bits(CONSTSY), SY)) {
+            TPtr t = readTypeName();
+            checkSymAndRead(RPAREN);
+            curExpr = mkIntLit(byteSize(t));
+            return;
+        }
+        readNext = false;
+        fullExpression();
+        checkSymAndRead(RPAREN);
+        parsePostfix();
+    } else
+        parseUnaryExpression();
+    curExpr = mkIntLit(byteSize(curExpr->vt.typ));
+} /* parseSizeof */
+
 void parseUnaryExpression()
 {
     Operator oper;
 
+    if (SY == SIZEOFSY) {
+        parseSizeof();
+        return;
+    }
     oper = NOOP;
     if (has((Bits(PLUSOP, MINUSOP, BITNEGOP, NOTOP) |
          Bits(MUL, SETAND, INCROP, DECROP)), charClass)) {
@@ -11810,7 +11817,6 @@ static void initBuiltins()
     temptype = RealType;
     regSysProc(toText("abs"));
     temptype = IntegerType;
-    regSysProc(toText("sizeof"));
     regSysProc(toText("offsetof"));
     temptype = voidPtr;
     regSysProc(toText("malloc"));
@@ -12867,6 +12873,8 @@ static void regKeyWords()
     regResWord(toText("volatile"));     // nothing here is cached in a register
     SY = STASSERTSY;
     regResWord(toText("_Static_"));
+    SY = SIZEOFSY;
+    regResWord(toText("sizeof"));
 } /* regKeyWords */
 
 static void initSets()
