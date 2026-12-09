@@ -35,8 +35,10 @@
 ; back with ENOENT and the icode fell into its `spin' loop, which is what it used to check;
 ; task 23 put coninit there and the assertion became its `console init' banner; task 25b put
 ; the real init there and it is the shell's prompt now.  `spin' is still the FAILURE case, and
-; the breakpoint below is kept purely to diagnose it, since ACC and r14 there say exactly why
-; exec() refused the file.
+; execerr() (kernel/sys1.c) says why on the console, `exec init: error N', which the second
+; expect below turns into a FAIL.  It used to be a breakpoint on `spin', but the icode runs at
+; its kernel address, so once /etc/init is running that same virtual address is the init's
+; own code: a breakpoint there fires on a boot that worked.
 ;
 ; WHAT THIS TEST DOES NOT DO IS TALK TO THE SHELL.  It watches for the prompt and stops.  The
 ; typed line, the erase and kill characters, ^D and /dev/tty belonged to console.ini, and
@@ -79,8 +81,8 @@
 ; and `expect' sees the ASCII the kernel actually emitted.  Console output reaches the expect
 ; machinery through sim_putchar -> tmxr_putc_ln -> sim_exp_check, so no logging is needed.
 ;
-; @SPIN@ is pulled from unix.nm by genboot.cmake at build time -- it is a LINKED address that
-; moves as the kernel grows, which is why this file is generated rather than hardcoded.
+; This file is still put through genboot.cmake, which once substituted `spin''s linked address;
+; nothing in it is substituted now.
 
 reset
 set cpu latin
@@ -94,12 +96,10 @@ attach -n drum1 boot1.drum
 load ../unix
 
 expect -c "# " echof "PASS: boot -- the kernel mounted the root, entered user mode, exec'd /etc/init, which forked /bin/sh, and the shell prompted"; quit
-break @SPIN@
+expect "exec init: error " echof "FAIL: exec of /etc/init failed, and the icode fell into its spin loop. The number printed is the errno: 2 ENOENT means the image carries no /etc/init (does ../../scripts/root.manifest still name build/rootfs/etc/init, and did rootfs stage it?), 8 ENOEXEC means getxfile() rejected the a.out header, 13 EACCES means the mode is not executable."; exit 1
 step 50000000
 
-; Only reached when the expect never fired.  BEWARE THE REGISTER NAMES: SIMH numbers index
-; registers in OCTAL, so r14 is `M16' and r15 is `M17'.
-if (PC == @SPIN@) echof "FAIL: exec of /etc/init failed, and the icode fell into its spin loop. r14 (SIMH M16) is the errno: 2 ENOENT means the image carries no /etc/init (does ../../scripts/root.manifest still name build/rootfs/etc/init, and did rootfs stage it?), 8 ENOEXEC means getxfile() rejected the a.out header, 13 EACCES means the mode is not executable. ACC and r14:"; ex ACC; ex M16; exit 1
+; Only reached when neither expect fired.
 echof "FAIL: the boot never reached the shell's root prompt. A PC in panic()'s stop loop means iinit() panicked (no root fs / iinit) -- e.g. the b_un.b_addr fat-pointer fix was reverted; a PC in the kernel means process 1 never left it, and if the step count ran out it hung, in idle() if something slept and never woke. If init ran but the shell did not, the exec of /bin/sh failed inside single() and said nothing. Look the PC up in unix.nm. PC:"
 ex PC
 exit 1
