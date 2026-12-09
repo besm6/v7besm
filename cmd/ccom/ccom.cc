@@ -3306,6 +3306,26 @@ bool isIntTyp(TPtr t)
     return t == IntegerType or t == UnsignedType;
 } /* isIntTyp */
 
+// C's integer promotion: a char, a bool, an enum or an int:N is an int.
+TPtr promType(TPtr t)
+{
+    if (t.p.pk == kindScalar and t != UnsignedType)
+        return IntegerType;
+    return t;
+} /* promType */
+
+// C's usual arithmetic conversions, for two arithmetic operands.  The callers
+// for ?:, &, | and ^ keep two bools a bool, the result being 0 or 1 as well:
+// C's int, with the value range the code generator keeps conditions in.
+TPtr arithTyp(TPtr t1, TPtr t2)
+{
+    if (t1.p.pk == kindReal or t2.p.pk == kindReal)
+        return RealType;
+    if (t1 == UnsignedType or t2 == UnsignedType)
+        return UnsignedType;
+    return IntegerType;
+} /* arithTyp */
+
 // The code generator's side, which the parser calls (see cgstmt.p2c).
 void cgString(int64_t k);
 /* The pool's labels so far, .Ls<n>: wide string literals and enum name
@@ -7820,12 +7840,11 @@ void bldBitOp(Operator oper, ExprPtr leftArg)
         error(errNeedOtherTypesOfOperands);
         return;
     }
-    TPtr resTyp = arg2Type;
-    // A shift has its left operand's type, promoted as in C: a char, an enum
-    // or an int:N shifts as an int.  The others still take the right
-    // operand's.
-    if (oper <= SHRIGHT)
-        resTyp = arg1Type.p.bits < 48 ? IntegerType : arg1Type;
+    // As in C: a shift has its promoted left operand's type, &, | and ^ the
+    // usual arithmetic conversion of both.
+    TPtr resTyp = oper <= SHRIGHT ? promType(arg1Type)
+                : arg1Type == BooleanType and arg2Type == BooleanType
+                ? BooleanType : arithTyp(arg1Type, arg2Type);
     curExpr = mkExprFold(oper, resTyp, leftArg, curExpr);
 } /* bldBitOp */
 
@@ -7911,13 +7930,9 @@ void bldArithOp(Operator oper, ExprPtr leftExpr)
         resTyp = RealType;
     } else {
         resOp = Operator(oper + (oper != IMODOP));
-        /* One integer, but not one multiply: a product with an unsigned
-           operand is the unsigned one, and says so in its own type, so a
-           chain of them stays unsigned. */
-        resTyp = IntegerType;
-        if (resOp == IMULOP and
-            (arg1Type == UnsignedType or arg2Type == UnsignedType))
-            resTyp = UnsignedType;
+        /* Unsigned if either operand is, as in C; it tells only in a
+           product, the unsigned multiply. */
+        resTyp = arithTyp(arg1Type, arg2Type);
     }
     curExpr = mkExprFold(resOp, resTyp, leftExpr, curExpr);
 } /* bldArithOp */
@@ -8022,11 +8037,23 @@ void bldCondOp(ExprPtr condExpr, ExprPtr thenExpr)
         thenExpr = m;
         arg1Type = arg2Type;
     }
-    if (not typeCheck(arg1Type, arg2Type)) {
+    // Two arithmetic arms take the usual arithmetic conversion, as in C;
+    // anything else must match.
+    if ((arg1Type.p.pk == kindReal or arg1Type.p.pk == kindScalar) and
+        (arg2Type.p.pk == kindReal or arg2Type.p.pk == kindScalar)) {
+        resType = arg1Type == BooleanType and arg2Type == BooleanType
+                  ? BooleanType : arithTyp(arg1Type, arg2Type);
+        if (resType == RealType) {
+            if (arg1Type != RealType)
+                castToReal(thenExpr);
+            if (arg2Type != RealType)
+                castToReal(curExpr);
+        }
+    } else if (not typeCheck(arg1Type, arg2Type)) {
         error(errNeedOtherTypesOfOperands);
         return;
-    }
-    resType = arg1Type;
+    } else
+        resType = arg1Type;
     if (typeSize(resType) != 1) {
         error(errNeedOtherTypesOfOperands);
         return;
@@ -8319,7 +8346,7 @@ void parseUnaryExpression()
             if (arg1Type == RealType)
                 curExpr = mkUnaryFold(RNEGOP, RealType, curExpr);
             else if (typeCheck(arg1Type, IntegerType))
-                curExpr = mkUnaryFold(INEGOP, IntegerType, curExpr);
+                curExpr = mkUnaryFold(INEGOP, promType(arg1Type), curExpr);
             else {
                 error(69); /* errUnaryMinusNeedRealOrInteger */
                 return;
@@ -8327,7 +8354,7 @@ void parseUnaryExpression()
         } break;
         case BITNEGOP: {
             if (typeCheck(arg1Type, IntegerType))
-                curExpr = mkUnaryFold(BITNEGOP, IntegerType, curExpr);
+                curExpr = mkUnaryFold(BITNEGOP, promType(arg1Type), curExpr);
             else {
                 error(62); /* errIntegerNeeded */
                 return;

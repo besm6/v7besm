@@ -17,6 +17,8 @@ extern tptr mkIntScl(int bitWid);
 extern int isTextArray(tptr arg);
 extern tptr makeArrayType(int asize, tptr elementType);
 extern int isIntTyp(tptr t);
+extern tptr promType(tptr t);
+extern tptr arithTyp(tptr t1, tptr t2);
 extern tptr parseLiteral(int *litValue, int allowSign);
 extern irptr hash(irptr list, irptr rec);
 extern tptr mkRoutineTyp(tptr result, sigptr params, int flags);

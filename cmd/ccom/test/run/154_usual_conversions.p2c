@@ -1,0 +1,19 @@
+//
+// C's usual arithmetic conversions: an operation with an unsigned operand is
+// unsigned, and so is a unary minus or ~ of one, and a ?: with an unsigned
+// arm.  Only a product tells: the unsigned multiply makes -3 * 5 2^40 - 15
+// where the signed one makes -15, so each result is multiplied by 5.  ~ is
+// unsigned of an unsigned too, but ~3 sets the bits above an int's 41, where
+// neither multiply means anything.
+//
+int printf(char *, ...);
+unsigned u, v;
+int s, c;
+void main(int argc, char **argv) {
+    s = -3;  u = s;  v = 3;  c = 1;
+    printf("%d %d %d\n", u * 5, s * 5, (s + 0) * 5);
+    printf("%d %d\n", (u + 0) * 5, (u - 0) * 5);
+    printf("%d %d %d\n", (u | 0) * 5, (u ^ 0) * 5, (u & ~0) * 5);
+    printf("%d\n", (-v) * 5);
+    printf("%d %d\n", (c ? u : s) * 5, (c ? s : v) * 5);
+}

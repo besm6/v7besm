@@ -168,6 +168,26 @@ extern int isIntTyp(tptr t) {
 } /* isIntTyp */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* C's integer promotion: a char, a bool, an enum or an int:N is an int. */
+extern tptr promType(tptr t) {
+    if (t.p.pk == kindScalar && t != uintType)
+        return intType;
+    return t;
+} /* promType */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* C's usual arithmetic conversions, for two arithmetic operands.  The callers
+   for ?:, &, | and ^ keep two bools a bool, the result being 0 or 1 as well:
+   C's int, with the value range the code generator keeps conditions in. */
+extern tptr arithTyp(tptr t1, tptr t2) {
+    if (t1.p.pk == kindReal || t2.p.pk == kindReal)
+        return realType;
+    if (t1 == uintType || t2 == uintType)
+        return uintType;
+    return intType;
+} /* arithTyp */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 extern tptr parseLiteral(register int *litValue, int allowSign) {
 operator sign;
 tptr ret;
@@ -811,17 +831,19 @@ eptr n;
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 extern void bldBitOp(operator oper, eptr leftArg) {
-tptr resTyp  =  arg2Type;
+tptr resTyp;
     if (arg1Type.p.pk != kindScalar || arg2Type.p.pk != kindScalar) {
         error(errNeedOtherTypesOfOperands);
         curExpr = uVarPtr;
         return;
     }
-    /* A shift has its left operand's type, promoted as in C: a char, an enum
-       or an int:N shifts as an int.  The others still take the right
-       operand's. */
+    /* As in C: a shift has its promoted left operand's type, &, | and ^ the
+       usual arithmetic conversion of both. */
     if (oper <= SHRIGHT)
-        resTyp  =  arg1Type.p.bits < 48 ? intType : arg1Type;
+        resTyp  =  promType(arg1Type);
+    else
+        resTyp  =  arg1Type == boolType && arg2Type == boolType
+                   ? boolType : arithTyp(arg1Type, arg2Type);
     curExpr = mkExprFold(oper, resTyp, leftArg, curExpr);
 } /* bldBitOp */
 //
@@ -908,12 +930,9 @@ badOps:     curExpr = uVarPtr;
         resTyp = realType;
     } else {
         resOp = oper + (oper != IMODOP);
-        /* One integer, but not one multiply: a product with an unsigned
-           operand is the unsigned one, and says so in its own type, so a
-           chain of them stays unsigned. */
-        resTyp = (resOp == IMULOP &&
-                  (arg1Type == uintType || arg2Type == uintType))
-                 ? uintType : intType;
+        /* Unsigned if either operand is, as in C; it tells only in a
+           product, the unsigned multiply. */
+        resTyp = arithTyp(arg1Type, arg2Type);
     }
     curExpr = mkExprFold(resOp, resTyp, leftExpr, curExpr);
 } /* bldArithOp */
@@ -1015,11 +1034,23 @@ eptr altExpr, n;
             arg1Type  =  arg2Type;
         }
     }
-    if (!typeCheck(arg1Type, arg2Type)) {
+    /* Two arithmetic arms take the usual arithmetic conversion, as in C;
+       anything else must match. */
+    if ((arg1Type.p.pk == kindReal || arg1Type.p.pk == kindScalar) &&
+        (arg2Type.p.pk == kindReal || arg2Type.p.pk == kindScalar)) {
+        resType = arg1Type == boolType && arg2Type == boolType
+                  ? boolType : arithTyp(arg1Type, arg2Type);
+        if (resType == realType) {
+            if (arg1Type != realType)
+                castToReal(&thenExpr);
+            if (arg2Type != realType)
+                castToReal(&curExpr);
+        }
+    } else if (!typeCheck(arg1Type, arg2Type)) {
         error(errNeedOtherTypesOfOperands);
         return;
-    }
-    resType = arg1Type;
+    } else
+        resType = arg1Type;
     if (typeSize(resType) != 1) {
         error(errNeedOtherTypesOfOperands);
         return;

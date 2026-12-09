@@ -516,7 +516,7 @@ int bit;
             if (arg1Type == realType) {
                 curExpr = mkUnaryFold(RNEGOP, realType, curExpr);
             } else if (typeCheck(arg1Type, intType)) {
-                curExpr = mkUnaryFold(INEGOP, intType, curExpr);
+                curExpr = mkUnaryFold(INEGOP, promType(arg1Type), curExpr);
             } else {
                 error(69); /* errUnaryMinusNeedRealOrInteger */
                 return;
@@ -524,7 +524,7 @@ int bit;
             break;
         case BITNEGOP:
             if (typeCheck(arg1Type, intType)) {
-                curExpr = mkUnaryFold(BITNEGOP, intType, curExpr);
+                curExpr = mkUnaryFold(BITNEGOP, promType(arg1Type), curExpr);
             } else {
                 error(62); /* errIntegerNeeded */
                 return;

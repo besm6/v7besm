@@ -1,9 +1,9 @@
 //
 // This machine has one integer but not one multiply.  'unsigned' is a type of
 // its own for that reason alone: a product with an unsigned operand takes the
-// multiply the m- mode takes, and says so in its own type, so a chain of them
-// stays unsigned.  Nothing else propagates -- '(a + 1) * 3' is signed even for
-// unsigned a -- and a cast reaches what that misses.
+// multiply the m- mode takes.  As in C, any operation with an unsigned operand
+// is unsigned, so '(a + 1) * 3' is an unsigned product (154_usual_conversions),
+// and a cast reaches the rest.
 //
 // What the two multiplies do differently only shows where a product overflows,
 // which is undefined; what is tested here is that the unsigned one computes

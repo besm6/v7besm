@@ -796,6 +796,27 @@ unchanged, and so is every unit's text but where the constructor was.
 compiling, their nodes living to the end of their statement: pass 1's peak went from 7,388 to
 7,408 words (`gen`; `work` and `decl` +24). Pass 2's is unchanged.
 
+## Expression types
+
+An operator's result has the type C gives it (2026-12-08; `promType` and `arithTyp` in `expr.p2c`
+and `ccom.cc`). A char, a `bool`, an enum or an `int:N` is promoted to `int`; a shift has its
+promoted left operand's type, unary `-` and `~` their promoted operand's; `+ - * / %`, `& | ^` and
+the arms of `?:` take the usual arithmetic conversion, `real` if either operand is, else
+`unsigned` if either is, else `int`. Before, `& | ^` took the right operand's type, every other
+integer result was `int` but a product with an `unsigned` operand, and `?:` the then-arm's type,
+the arms having to match.
+
+Signedness tells only in a product, the unsigned multiply being the m- mode's, without the
+`C/MI` fixup: `unsigned` -3 times 5 is 2^40 - 15, and now so is `(u + 0) * 5`
+(`test/run/154_usual_conversions.p2c`). Division is exact only below 2^40 for either, so the
+rest of what C's unsigned arithmetic promises is not there to promise.
+
+One deliberate difference: a comparison, `!`, `&&` and `||` are `bool`, not `int`, and so are
+`?:`, `&`, `|` and `^` of two `bool`s. A `bool` is an int that is 0 or 1, and the code generator
+keeps a condition in a form it reads off that type (`omegaIsZeroTest`, the `aex` making one a
+value), so typing them `int` would only lengthen the code. Every test and unit compiled to the
+same text after the change.
+
 ## Routines and the library
 
 As in C, a routine defined at file scope is exported (`.globl`) unless it is `static`, and a
