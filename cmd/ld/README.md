@@ -132,9 +132,10 @@ what this program is short of. C9b is evidence against that change, not for it.
   ([`include/sys/param.h`](../../include/sys/param.h)); the two spellings are now
   character-identical, which they must be — `b6cpp` rejects a redefinition whose replacement
   text differs at all, and a native program can include both headers.
-- **c-compiler's `b6lower` ignored designated initializers** and initialized *positionally*.
-  `struct linker ld = { .basaddr = BADDR, ... }` put those values into `filhdr`'s first members,
-  without a word. `ld_link()` assigns them; vcc, the compiler now, honours designators.
+- **`ld_link()` assigns `basaddr`, `ofilename` and `delarg`** rather than `ld` being initialized:
+  the unit test links many times in one process, and each link starts from the defaults. (It was
+  first done to get past c-compiler's `b6lower`, which ignored designated initializers and
+  initialized positionally, without a word; vcc honours them.)
 
 `mkstemp()` also does not exist in this libc; the scratch files are `tmpfile()`, which is
 exactly the `fopen("w+")` + `unlink()` the old code spelled by hand — and that removed a real

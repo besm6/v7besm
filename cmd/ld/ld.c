@@ -85,10 +85,8 @@
 // The entire engine state, bundled into one struct (mirrors cmd/as).  Only the
 // few fields below need a non-zero initial value; the rest are zeroed.
 //
-// Zero and assign rather than a designated initializer: b6lower ignores the
-// designators and initializes POSITIONALLY, so the three values below would land
-// in filhdr's first members instead.  It compiles and it is silent.  ld_link()
-// sets them, which is also where a second link in one process would want them.
+// Assigned by ld_link() rather than initialized here: the unit test runs many links
+// in one process, and each must start from the defaults, not the last one's -o or -T.
 struct linker ld;
 
 // The big tables, at file scope for the reason intern.h gives where it declares

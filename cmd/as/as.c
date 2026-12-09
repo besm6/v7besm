@@ -49,9 +49,8 @@
 
 // The single instance of the assembler's state.  Entirely zero to start with:
 // assemble() memsets it anyway at the head of each run, and fills in outfile
-// from its arguments (defaulting to "a.out") right afterwards.  It is not
-// initialized here because the BESM-6 compiler cannot initialize a char * from
-// a string literal inside a struct initializer, and the value was redundant.
+// from its arguments (defaulting to "a.out") right afterwards, so an initializer
+// here would be redundant.
 struct assembler as;
 
 // The big tables, at file scope for the reason as.h gives where it declares them.

@@ -100,11 +100,11 @@ Three related things were **not** retypings:
 - `mkstemp()` does not exist in this libc. The eight scratch files are `tmpfile()` now, which
   is precisely the `fopen("w+")` + `unlink()` the old code spelled by hand.
 
-**And one compiler limit that shaped this code, silently:** c-compiler's `b6lower`, the compiler
-before vcc, ignored designated initializers and initialized **positionally**. `struct assembler_args args = { .outfile =
-"a.out" };` put the literal into `infile`, the first member, and the native assembler read its
-own output file as its input. It compiles without a word. [`main.c`](main.c) zeroes and
-assigns instead.
+**A compiler limit that once shaped this code, silently:** c-compiler's `b6lower`, the compiler
+before vcc, ignored designated initializers and initialized **positionally**. `struct
+assembler_args args = { .outfile = "a.out" };` put the literal into `infile`, the first member,
+and the native assembler read its own output file as its input, without a word. [`main.c`](main.c)
+zeroed and assigned instead until vcc, which honours the designator; it is written that way now.
 
 ### Testing the native build
 
