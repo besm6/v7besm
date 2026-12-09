@@ -7233,15 +7233,19 @@ notAType:             error(errNotAType);
         } else
             goto notAType;
         inSymbol();
-        // A run of type specifiers is one type: this machine has one integer,
-        // so 'unsigned', 'long long', 'short int' and the rest all name it.
-        // A later specifier that is not int wins, making 'unsigned char' a
-        // char.  Only a built-in type keyword is taken -- a typedef name is
-        // raised to TYPESY by markTypeSym, which does not run here.
+        // A run of type specifiers is one type: 'short', 'long' and 'int'
+        // carry int, and an 'unsigned' anywhere in the run makes it unsigned.
+        // A later specifier that is not an integer wins, making 'unsigned
+        // char' a char.  Only a built-in type keyword is taken -- a typedef
+        // name is raised to TYPESY by markTypeSym, which does not run here.
+        bool unsSeen = ts.curType == UnsignedType;
         while (isIntTyp(ts.curType) and SY == TYPESY) {
+            unsSeen = unsSeen or symType == UnsignedType;
             ts.curType = symType;
             inSymbol();
         }
+        if (unsSeen and ts.curType == IntegerType)
+            ts.curType = UnsignedType;
         if (isIntTyp(ts.curType) and SY == COLON) {
             inSymbol();
             if (SY != INTCONST)

@@ -773,7 +773,7 @@ int recIsLsb, fieldIsInt, fieldIsNarrow, declWidth, anonymous;
 tptr parseTypeRef(int skipTarget) {
 int typeIsUnion;
 trstate savedTs;
-int bitWidth, span, rangeCnt, curDim;
+int bitWidth, span, rangeCnt, curDim, unsSeen;
 int nextEnum, hasExplicit, enumName, enumBucket, enumLookup;
 tptr tempType;
 int ranges[20];
@@ -916,15 +916,19 @@ notAType:             error(errNotAType);
         } else
             goto notAType;
         inSymbol();
-        /* A run of type specifiers is one type: this machine has one integer,
-           so 'unsigned', 'long long', 'short int' and the rest all name it.
-           A later specifier that is not int wins, making 'unsigned char' a
-           char.  Only a built-in type keyword is taken -- a typedef name is
-           raised to TYPESY by markTypeSym, which does not run here. */
+        /* A run of type specifiers is one type: 'short', 'long' and 'int'
+           carry int, and an 'unsigned' anywhere in the run makes it unsigned.
+           A later specifier that is not an integer wins, making 'unsigned
+           char' a char.  Only a built-in type keyword is taken -- a typedef
+           name is raised to TYPESY by markTypeSym, which does not run here. */
+        unsSeen  =  ts.curType == uintType;
         while (isIntTyp(ts.curType) && (SY == TYPESY)) {
+            unsSeen  =  unsSeen || symType == uintType;
             ts.curType  =  symType;
             inSymbol();
         }
+        if (unsSeen && ts.curType == intType)
+            ts.curType  =  uintType;
         if (isIntTyp(ts.curType) && (SY == COLON)) {
             inSymbol();
             if (SY != INTCONST)
