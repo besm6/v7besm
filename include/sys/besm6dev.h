@@ -55,8 +55,8 @@
 
 // Bits of ГРП, the main interrupt register.  An external interrupt (vector 0501)
 // fires while GRP & MGRP is non-zero and the PSW does not block interrupts.
-// The values need the U suffix: bit 42 and up do not fit in a signed int, which
-// holds only 41 of the machine's 48 bits.
+// The U suffix spells out what C infers anyway: bit 42 and up do not fit in a signed
+// int, which holds only 41 of the machine's 48 bits.
 #define GRP_TIMER 00010000000000000U // 40: interval timer tick
 #define GRP_SLAVE 00001000000000000U // 37: see below
 

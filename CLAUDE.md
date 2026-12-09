@@ -105,7 +105,9 @@ relational lowers to an out-of-line call** (`b$ge`, `b$lt`, …), even `x >= 0` 
 
 Traps: there is **no
 `int64_t`** (an `int` is 41 bits, an `unsigned` exactly 48, so only what holds a whole word
-becomes `uword_t`); a **`double` is one word** (5.42e-20 … 9.22e+18, twelve digits) and a
+becomes `uword_t`); **signed→unsigned reinterprets the word**, so `(unsigned)-1` is 2⁴¹−1 and
+not all ones — write `~0U` (vcc's design; `doc/C_Compiler_Issues.md`); **no VLAs and no flexible
+array members**; a **`double` is one word** (5.42e-20 … 9.22e+18, twelve digits) and a
 **floating overflow is a machine FAULT** that `kernel/trap.c` turns into `SIGFPE`, so a range
 test goes *before* the operation — underflow raises nothing and silently becomes zero;
 **no `posix_spawn()` and no `waitpid()`**, `<sys/wait.h>` having the

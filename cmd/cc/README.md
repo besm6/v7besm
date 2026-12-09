@@ -49,12 +49,15 @@ either driver at a tool that is not on its search path.
 
 ## What the external passes get wrong
 
-Nothing that this tree has met. c-compiler, the external compiler before vcc, had four
-departures from C11, which are why some code here is written the long way round: designated
-initializers taken positionally, an unsuffixed octal or hex constant too big for an `int` left a
-negative `int`, enumerators lost when the `enum` specifier also declared a name, and brace
-elision refused in an array of structs. vcc does all four as C11 says, checked on 2026-12-09 with
-one program covering them; `../../doc/C_Compiler_Issues.md` keeps the probes.
+Nothing that this tree has met, as of 2026-12-09. c-compiler, the external compiler before vcc,
+got a dozen things wrong, from designated initializers and brace elision to bit-field widths, and
+code here was written the long way round for each. vcc gets them right, after two fixes of its own
+(`sizeof expr` in an array bound, and `?:` in a constant expression), and that code is natural C
+again. `../../doc/C_Compiler_Issues.md` has the table, the programs and the vcc commits; each
+issue is a regression test in vcc.
+
+Two things vcc still does not do: variable-length arrays, which it refuses with a message, and
+flexible array members, which stop `vlower` with an internal error. Nothing here uses either.
 
 What vcc keeps strict is deliberate: no implicit `int`, no K&R parameter lists, no GNU case
 ranges, and a declaration that shadows an outer one is an error.

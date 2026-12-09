@@ -47,8 +47,8 @@ struct dinode {
 // `INOPB 8' against a 15-word struct was doing.  A build failure is a better way to
 // find that out than a corrupted filesystem.
 //
-// _Static_assert, not the `extern int x[1 - 2*(cond)]' idiom: b6cc accepts a
-// NEGATIVE array size without a word, so that trick is decorative here.  Checked.
+// _Static_assert, not the `extern int x[1 - 2*(cond)]' idiom: it names what failed.  (The
+// idiom was decorative under c-compiler, which took a negative array size without a word.)
 _Static_assert(sizeof(struct dinode) == 16 * NBPW, "struct dinode must be 16 words");
 _Static_assert(sizeof(struct dinode) * INOPB == BSIZE, "INOPB dinodes must tile a block");
 

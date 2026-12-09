@@ -41,9 +41,9 @@ int maxmem; // actual max memory per process
 int *const ustkbase = &u.u_stack[0];
 
 // The geometry that rule depends on: one saved page, one overflow page, ending
-// exactly at the top of the unmapped reach.  A negative array size buys nothing
-// here (b6cc accepts one), but _Static_assert has teeth.  It cannot live in
-// <sys/param.h>, which kernel/uarea.S #includes as assembly.
+// exactly at the top of the unmapped reach.  _Static_assert, which names what failed,
+// rather than a negative array size.  It cannot live in <sys/param.h>, which
+// kernel/uarea.S #includes as assembly.
 _Static_assert(UBASE + 2 * USIZE == 0100000,
                "the u-area must be one saved page plus one overflow page, ending at 0100000");
 
