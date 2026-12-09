@@ -50,7 +50,8 @@ either driver at a tool that is not on its search path.
 
 Four things `b6parse`/`b6lower` do not do as C11 says, each checked again on 2026-12-08 with the
 small program shown. Two stop the compile with a message; two are silent, which is why they are
-listed in `../../CLAUDE.md` too. None is fixed here, the passes being external.
+listed in `../../CLAUDE.md` too. None is fixed here, the passes being external; the reports to
+file upstream are drafted in `../../doc/C_Compiler_Issues.md`.
 
 - **Designated initializers are ignored, silently.** The initializer is taken positionally:
   `int a[4] = { [2] = 7, [0] = 5 };` gives `7 5 0 0`, not `5 0 7 0`, and
