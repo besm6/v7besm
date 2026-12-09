@@ -2107,6 +2107,12 @@ void setObjHalf(int64_t idx, int64_t insn)
         word = (word & halfWord) | (insn << 24);
 }
 
+// The half a label last began at; the format-1 opcodes that leave omega
+// logical.
+static int64_t padPos;
+static const int64_t logicalOps = Bits(01, 03, 010, 011) | Bits(012, 015, 020, 021) |
+                                  Bits(022, 023, 026, 030) | Bits(036, 041, 042, 043);
+
 void form1Insn(int64_t arg)
 {
     Word Insn, opcode;
@@ -2145,16 +2151,18 @@ void form1Insn(int64_t arg)
 // and the store was not a stack push, there is no need to do the read.
 // Not when a UTC or WTC moved the store elsewhere, and not from address 0,
 // where the store went wherever C pointed.  A marked load feeds a branch:
-// dropped, it leaves the omega the ATX kept, which is a load's only if a load
-// made it -- after an additive op it is a sign test, not "is it zero".
+// dropped, it leaves the omega the ATX kept, which is a load's only if the
+// instruction before set it logical -- after an additive op it is a sign
+// test, not "is it zero" -- and no label at the ATX lets another one in.
 // prevOpcode > 1, not != -1: at 1 the last thing emitted was a call, and
 // prevInsn still holds what preceded it, so it says nothing about memory now.
         int64_t before = beforePrev.ii & 03700000;
         if ((prevInsn.ii != 074000000) /* not 15,ATX, */ &&
             (prevInsn.ii & (Bits(28)|BitRange(30,35))) == Bits() /* but still ATX */ &&
             (beforePrev.ii == KUTC or (before != KUTC and before != KWTC)) &&
-            (not noElide or (beforePrev.ii & 02770000) == KXTA or
-             (beforePrev.ii & 02770000) == KXTS))
+            (not noElide or (padPos != objHalfIdx - 1 and
+             (beforePrev.ii & 02000000) == 0 and
+             has(logicalOps, beforePrev.ii >> 12 & 077))))
             return; /* skip the XTA */
     }
     prevOpcode = opcode.ii;
@@ -2193,9 +2201,9 @@ void disableNorm()
 }
 
 // The last chain formJump extended, and where its jump went: fixup moves
-// that jump.  The half a label last began at.
+// that jump.
 static int64_t *jumpVar;
-static int64_t jumpPos, padPos;
+static int64_t jumpPos;
 
 void formJump(int64_t & arg)
 {

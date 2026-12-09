@@ -308,6 +308,12 @@ int i;
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 //              form1Insn                 %
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* The half a label last began at; the format-1 opcodes that leave omega
+   logical. */
+static int padPos;
+static int logicalOps = Bits(01, 03, 010, 011) | Bits(012, 015, 020, 021) |
+                        Bits(022, 023, 026, 030) | Bits(036, 041, 042, 043);
+//
 extern void form1Insn(int arg) {
 int insn, opcode;
 int half1, half2;
@@ -341,14 +347,16 @@ static int prevInsn, beforePrev;
 // and the store was not a stack push, there is no need to do the read.
 // Not when a UTC or WTC moved the store elsewhere, and not from address 0,
 // where the store went wherever C pointed.  A marked load feeds a branch:
-// dropped, it leaves the omega the ATX kept, which is a load's only if a load
-// made it -- after an additive op it is a sign test, not "is it zero".
+// dropped, it leaves the omega the ATX kept, which is a load's only if the
+// instruction before set it logical -- after an additive op it is a sign
+// test, not "is it zero" -- and no label at the ATX lets another one in.
         half1  =  beforePrev & 03700000;
         if (prevInsn != KATX+SP &&
             (prevInsn & 02770000) == KATX /* but still ATX */ &&
             (beforePrev == KUTC || half1 != KUTC && half1 != KWTC) &&
-            (!noElide || (beforePrev & 02770000) == KXTA ||
-             (beforePrev & 02770000) == KXTS))
+            (!noElide || padPos != objHalfIdx - 1 &&
+             (beforePrev & 02000000) == 0 &&
+             has(logicalOps, beforePrev >> 12 & 077)))
             return; /* skip the XTA */
     }
     prevOpcode  =  opcode;
@@ -388,9 +396,9 @@ const int disNormTemplate = KNTR+7;
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 /* The last chain formJump extended, and where its jump went: fixup moves
-   that jump.  The half a label last began at. */
+   that jump. */
 static int *jumpVar;
-static int jumpPos, padPos;
+static int jumpPos;
 //
 extern void formJump(register int *arg) {
 int pos;
