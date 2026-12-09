@@ -501,6 +501,17 @@ static int stringize(const char *a0, const char *a1, char *out)
 }
 
 //
+// Narrow [*a0,*a1) past its leading and trailing white space.
+//
+static void trim_blanks(const char **a0, const char **a1)
+{
+    while (*a0 < *a1 && (cpp.char_class[(unsigned char)**a0] == BLANK || **a0 == '\n'))
+        ++*a0;
+    while (*a1 > *a0 && (cpp.char_class[(unsigned char)(*a1)[-1]] == BLANK || (*a1)[-1] == '\n'))
+        --*a1;
+}
+
+//
 // Copy the raw argument text [a0,a1) to out[cap] NUL-terminated, unexpanded --
 // what expand_text falls back to on each of its three give-up paths.
 //
@@ -575,6 +586,7 @@ char *expand_text(const char *a0, const char *a1, char *out, int cap)
     // top is saved/restored, so any region left open when the isolated scan stops
     // at its "\n#" sentinel is discarded instead of leaking.
     int s_ptaint = cpp.paint_top;
+    char *s_aend = cpp.arg_end;
 
     char *mbuf  = NULL;
     size_t mlen = 0;
@@ -600,6 +612,7 @@ char *expand_text(const char *a0, const char *a1, char *out, int cap)
     cpp.recur_depth           = 0;
     cpp.recur_bound           = start;
     cpp.recur_bound_adj       = 0;
+    cpp.arg_end               = start + n;
     SET_FAST_SCAN();
     ++cpp.arg_depth;
     scan_token(start);
@@ -626,6 +639,7 @@ char *expand_text(const char *a0, const char *a1, char *out, int cap)
     cpp.free_top               = s_ftop;
     cpp.line_no[cpp.inc_level] = s_line;
     cpp.paint_top              = s_ptaint;
+    cpp.arg_end                = s_aend;
 
     // Copy the captured expansion (minus any trailing newline) into out.
     while (mlen > 0 && mbuf[mlen - 1] == '\n')
@@ -783,9 +797,11 @@ char *expand_macro(char *p, struct symtab *sp)
         SET_SLOW_SCAN();
         ++cpp.false_level; // no expansion during search for actuals
         cpp.paren_level = -1;
+        // Skip \n too, but not an argument prescan's sentinel: a name at the end
+        // of an argument is not called there, and the '(' may follow the call.
         do
             p = skip_blanks(p);
-        while (*cpp.tok_ptr == '\n'); // skip \n too
+        while (*cpp.tok_ptr == '\n' && cpp.tok_ptr != cpp.arg_end);
         if (*cpp.tok_ptr != '(') {
             // Function-like macro name not followed by '(': not an invocation.
             // Restore scan state and emit the name verbatim.  The name bytes
@@ -913,6 +929,7 @@ char *expand_macro(char *p, struct symtab *sp)
             const char *a0 = a1;
             while (a0[-1] != '\0') // walk back to the start of this actual's text
                 --a0;
+            trim_blanks(&a0, &a1); // §6.10.3: an argument has no edge white space
             while (a1 > a0) { // push it back-to-front, adjacent to its neighbor
                 if (AT_BUF_START(p)) {
                     cpp.out_ptr = cpp.tok_ptr = p;
@@ -925,6 +942,7 @@ char *expand_macro(char *p, struct symtab *sp)
             const char *a0 = a1;
             while (a0[-1] != '\0') // walk back to the start of this actual's text
                 --a0;
+            trim_blanks(&a0, &a1);
             if (a1 > a0) { // non-empty: push the actual, then re-emit the comma
                 while (a1 > a0) {
                     if (AT_BUF_START(p)) {

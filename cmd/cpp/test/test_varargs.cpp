@@ -62,3 +62,22 @@ TEST_F(Varargs, CommaElisionNonEmpty) {
     EXPECT_TOKENS("#define P(fmt, ...) printf(fmt, ## __VA_ARGS__)\nP(\"x\",1,2)\n",
                   "printf(\"x\",1,2)");
 }
+
+// A function-like name at the end of an argument is not called there; it is
+// called once substituted, by the '(' after the outer call (§6.10.3.1), and the
+// text after that call is still output.
+TEST_F(Varargs, NameChosenFromArgumentsThenCalled) {
+    EXPECT_TOKENS(
+        "#define F(a) [a]\n"
+        "#define S(f) f\n"
+        "S(F)(2) end\n",
+        "[2] end");
+    EXPECT_TOKENS(
+        "#define B1(a) (a)\n"
+        "#define B2(a, b) (a | b)\n"
+        "#define N(a, b, f, ...) f\n"
+        "#define B(...) N(__VA_ARGS__, B2, B1, 0)(__VA_ARGS__)\n"
+        "B(x, y) | B(z);\n"
+        "next\n",
+        "(x | y) | (z); next");
+}

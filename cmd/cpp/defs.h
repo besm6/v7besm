@@ -155,6 +155,7 @@ struct cppstate {
     int paren_level;     // '(' depth while scanning a function-macro's actual arguments
     int call_line;       // source line where that macro call began
     int arg_depth;       // expand_text nesting: a macro call inside a macro argument (MAXARGDEPTH)
+    char *arg_end;       // expand_text: its "\n#" sentinel, which the search for a '(' must not pass
     int recur_depth;     // expansions since the nesting level last dropped (recursion guard)
     int recur_bound_adj; // correction to recur_bound after the buffer shifts
     char *call_file;     // source file where the macro call began

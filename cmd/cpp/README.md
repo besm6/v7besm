@@ -87,6 +87,12 @@ this tree to compile a file with a directive in that position, and it failed at 
   empty).
 - The **`#` stringize** and **`##` token-paste** operators, with their C11 constraints
   (`#` must precede a parameter; `##` may not begin or end a replacement list).
+- An argument is **pre-expanded on a buffer of its own**, ended by a `\n#` sentinel that stops
+  the scan; a function-like name at the argument's end is left for the rescan, which calls it
+  with a `(` from after the outer call (`S(F)(2)`), so the search for that `(` must not skip the
+  sentinel's newline. Until 2026-12-08 it did, and the rest of the file vanished into the
+  argument, with status 0. A `##` operand is the raw argument without its edge white space
+  (§6.10.3), which the argument-counting idiom's `, 4, 3, 2, 1` depends on.
 - **Rescanning with recursion prevention** — the "blue paint" rule of §6.10.3.4, so a macro
   is never re-expanded within its own expansion. (`-R` overrides this.)
 - A wrong argument count to a function-like macro is an **error**. An identical redefinition

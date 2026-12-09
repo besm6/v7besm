@@ -40,3 +40,18 @@ TEST_F(Paste, AtStartDiagnosed) {
 TEST_F(Paste, AtEndDiagnosed) {
     EXPECT_PP_DIAGNOSES("#define C(a) a##\nC(1)\n");
 }
+
+// §6.10.3: an argument's leading and trailing white space is not part of it,
+// so a '##' operand pastes without it.
+TEST_F(Paste, OperandLosesEdgeWhiteSpace) {
+    EXPECT_TOKENS("#define C(a, b) a##b\nC( x , 4 )\n", "x4");
+}
+
+// The argument-counting idiom: the count arrives after a ", " and is pasted.
+TEST_F(Paste, CountedNameAfterSpacedComma) {
+    EXPECT_TOKENS(
+        "#define N(a, b, c, n, ...) B##n\n"
+        "#define B(...) N(__VA_ARGS__, 3, 2, 1, 0)\n"
+        "B(x, y) B(x)\n",
+        "B2 B1");
+}
