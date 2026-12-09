@@ -859,7 +859,11 @@ text where described above.
 Constant comparisons still fold when an operand is `unsigned`, ordering the two words as 48-bit
 unsigned numbers (the native compiler compares their 24-bit halves, having no unsigned compare of
 its own), so `_Static_assert(0x10000000000 > 1, ...)` holds as it did when that literal was an
-`int`.
+`int`. An unsigned `+ - * / %` or unary `-` of constants folds as it would run, modulo 2^48: the
+native compiler casts its operands to `unsigned`, which makes its own fold call the `b$u` helpers,
+and the host masks a 64-bit result. Before, both folded it as `int`, the host modulo 2^41 and the
+native compiler by the machine's integer add, which renormalizes past 2^40, so
+`(1U << 40) - 1` came out `017777777777777` from one and `067777777777777` from the other.
 
 ## Routines and the library
 

@@ -34,6 +34,9 @@ void main(int argc, char **argv) {
     printf("%d %d %d %d %d %d\n", u > 1, u < 1, u >= v, u <= v, s < 1, v > s);
     if (u > v) printf("above"); else printf("below");
     if (u <= 1 || v >= u) printf(" wrong\n"); else printf(" right\n");
+    // Unsigned constants fold as they would run, modulo 2^48.
+    printf("%o %o %o %o\n", (1U << 40) - 1, 0U - 1, 07777777777777777U + 1,
+           -1U);
     // Arms of different arithmetic types meet in the usual conversion: an int
     // and a real are a real, an enum and an int an int.
     x = c ? 1 : 2.5;

@@ -136,7 +136,7 @@ const int ZERO =      040000000,
           false  =  0U,
           true  =  1U,
           E48 = 1 << 47,
-          MASK40 = 017777777777777, /* an unsigned short's bits, 2^40 - 1 */
+          MASK40 = (1U << 40) - 1,  /* an unsigned short's bits */
 /* The most formals one routine may have.  Like layState.pairs and declOps this
    is a fixed scratch bound, not a heap chain: the names are only needed
    between reading the list and making the formals just after the scope mark.

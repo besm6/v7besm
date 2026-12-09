@@ -3259,6 +3259,24 @@ ExprPtr mkExprFold(Operator op, TPtr resTyp, ExprPtr e1, ExprPtr e2)
              e2->lit.ii == 0)) {
         Word &lhs = e1->lit;            /* fold in place into e1's value */
         const Word &rhs = e2->lit;
+        // An unsigned operation folds as it runs, modulo 2^48, as the b$u
+        // helpers compute it.
+        if (resTyp == UnsignedType and
+            (op == IMULOP or op == IDIVOP or op == IMODOP or
+             op == INTPLUS or op == INTMINUS)) {
+            uint64_t a = lhs.ii & MASK48, b = rhs.ii & MASK48, r = 0;
+            switch (op) {
+            case IMULOP:   r = a * b; break;
+            case IDIVOP:   r = a / b; break;
+            case IMODOP:   r = a % b; break;
+            case INTPLUS:  r = a + b; break;
+            case INTMINUS: r = a - b; break;
+            default:       break;
+            }
+            lhs.ii = r & MASK48;
+            e1->vt.typ = resTyp;
+            return e1;
+        }
         switch (op) {
         case MUL:        lhs.r = lhs.r * rhs.r; break;
         case RDIVOP:     lhs.r = lhs.r / rhs.r; break;
@@ -3305,7 +3323,12 @@ ExprPtr mkUnaryFold(Operator op, TPtr resTyp, ExprPtr e)
         case TOINT:    arg = i64ToRawInt(int64_t(arg.r)); break;
         case NOTOP:    arg.b = not arg.b; break;
         case RNEGOP:   arg.r = -arg.r; break;
-        case INEGOP:   arg = foldRawInt1(op, arg); break;
+        case INEGOP:
+            if (resTyp == UnsignedType)          // b$uneg, modulo 2^48
+                arg.ii = (0 - (uint64_t)(arg.ii & MASK48)) & MASK48;
+            else
+                arg = foldRawInt1(op, arg);
+            break;
         case BITNEGOP: arg.ii = BitRange(0, 47) & ~arg.ii; break;
         default:       break;
         }

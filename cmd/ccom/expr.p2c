@@ -480,6 +480,17 @@ extern eptr mkExprFold(operator op, tptr resTyp, eptr e1, eptr e2) {
            (e2->num1 == 0))) {
         v.i = e1->num1;
         r.i = e2->num1;
+        /* An unsigned operation folds as it runs, modulo 2^48: the casts
+           make these the b$u helpers. */
+        if (resTyp == uintType) {
+            switch (op) {
+            case IMULOP:   v.i = (unsigned)v.i * (unsigned)r.i; goto folded;
+            case IDIVOP:   v.i = (unsigned)v.i / (unsigned)r.i; goto folded;
+            case IMODOP:   v.i = (unsigned)v.i % (unsigned)r.i; goto folded;
+            case INTPLUS:  v.i = (unsigned)v.i + (unsigned)r.i; goto folded;
+            case INTMINUS: v.i = (unsigned)v.i - (unsigned)r.i; goto folded;
+            }
+        }
         switch (op) {
         case MUL:      v.r = v.r * r.r; break;
         case RDIVOP:   v.r = v.r / r.r; break;
@@ -500,6 +511,7 @@ extern eptr mkExprFold(operator op, tptr resTyp, eptr e1, eptr e2) {
         default:
             return mkExpr(op, resTyp, e1, e2);   /* not a foldable op */
         }
+folded:
         e1->num1 = v.i;    /* e1 is already GETENUM; reuse it in place */
         e1->typ = resTyp;
         return e1;
@@ -520,7 +532,12 @@ extern eptr mkUnaryFold(operator op, tptr resTyp, register eptr e) {
         case TOINT:    v.i = v.r; break;
         case NOTOP:    v.i = !v.i; break;
         case RNEGOP:   v.r = -v.r; break;
-        case INEGOP:   v.i = -v.i; break;
+        case INEGOP:
+            if (resTyp == uintType)
+                v.i = -(unsigned)v.i;           /* b$uneg, modulo 2^48 */
+            else
+                v.i = -v.i;
+            break;
         case BITNEGOP: v.i = ~v.i; break;
         } /* switch */
         e->num1 = v.i;
