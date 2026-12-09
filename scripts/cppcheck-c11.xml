@@ -1,0 +1,8 @@
+<?xml version="1.0"?>
+<!-- cppcheck ignores C11 _Noreturn (it honours the GNU attribute), so after a
+     fatal() it reports shifts by a negative value and the like.  `noreturn' is
+     <stdnoreturn.h>'s spelling, a system header cppcheck does not read. -->
+<def version="2">
+  <define name="_Noreturn" value="__attribute__((noreturn))"/>
+  <define name="noreturn" value="__attribute__((noreturn))"/>
+</def>

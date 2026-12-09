@@ -44,6 +44,7 @@ if(NOT (Cppcheck MATCHES "NOTFOUND"))
         "--error-exitcode=1" # Fail on any issues
         "--inline-suppr" # Enable inline control like // cppcheck-suppress "id"
         "--quiet" # No progress report messages
+        "--library=${CMAKE_SOURCE_DIR}/scripts/cppcheck-c11.xml" # _Noreturn as GCC's noreturn
     )
 endif()
 
