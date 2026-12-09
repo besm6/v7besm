@@ -144,7 +144,8 @@ int yylex(void)
     if (zznextc == 0)
         return nextlin();
 
-    while (isspace((unsigned char)*zznextc))
+    // isascii() first: _ctype_ has 129 entries, and a UTF-8 byte would index past it.
+    while (isascii((unsigned char)*zznextc) && isspace((unsigned char)*zznextc))
         ++zznextc;
 
     if (*zznextc == '\0')
@@ -278,7 +279,7 @@ endloop:
     if ((c = text[0]) == '\t')
         return retsh(text);
 
-    if (isalpha((unsigned char)c) || isdigit((unsigned char)c) || c == ' ' || c == '.')
+    if ((isascii((unsigned char)c) && isalnum((unsigned char)c)) || c == ' ' || c == '.')
         for (p = text + 1; *p != '\0';)
             if (*p == ':')
                 break;
