@@ -178,8 +178,9 @@ v7's makefile built awk out of three things that are not in the source tree:
   `proctab.c`'s rows already carry one per token and v7's third column was exactly that string.
 * **`proctab.c`** was the output of compiling `proc.c` into a host program and running it.
   It is hand-written now and filled by a loop at startup. It cannot be a sparse static
-  initializer: **`b6lower` ignores designated initializers** and fills positionally, silently,
-  so `[TOK - FIRSTTOKEN] = fn` would put every handler in the wrong slot.
+  initializer: **c-compiler's `b6lower`, the compiler of the time, ignored designated
+  initializers** and filled positionally, silently, so `[TOK - FIRSTTOKEN] = fn` would have put
+  every handler in the wrong slot. vcc honours them; the loop stays.
 
 The dispatch itself was the port's biggest unknown, and a spike retired it before any of the
 work: `obj` is two words, so every one of the twenty-odd handlers returns through a hidden

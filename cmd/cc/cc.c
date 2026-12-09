@@ -4,12 +4,12 @@
 // A host tool that turns C source into BESM-6 a.out objects/executables by
 // driving the toolchain pipeline, one sub-tool per stage:
 //
-//     b6cpp   preprocess    .c  -> .i
-//     b6parse parse         .i  -> .ast
-//     b6lower lower + opt   .ast-> .tac
-//     b6codegen code gen    .tac-> .s    (Madlen assembly)
-//     b6as    assemble      .s  -> .o
-//     b6ld    link          .o  -> a.out
+//     b6cpp     preprocess    .c  -> .i
+//     vparse    parse         .i  -> .ast
+//     vlower    lower + opt   .ast-> .tac   (-t besm6)
+//     vgenbesm6 code gen      .tac-> .s
+//     b6as      assemble      .s  -> .o
+//     b6ld      link          .o  -> a.out
 //
 // and P2C through a compiler of one pass, which the machine has too:
 //
@@ -24,7 +24,7 @@
 // Selection of the last stage to run is controlled by -E (stop after cpp),
 // -S (stop after codegen, emit assembly) and -c (stop after as, emit object).
 // With none of those, the objects are linked into an executable.  -Sbemsh and
-// -Smadlen behave like -S but also select the b6codegen assembly dialect.
+// -Smadlen behave like -S but also select the vgenbesm6 assembly dialect.
 //
 // This is a modern rewrite of the original Unix v7 cc(1) driver: the pipeline
 // and tool names are new, and the argument handling, temp-file management and
@@ -33,9 +33,8 @@
 // THESE SOURCES ARE BUILT TWICE, as b6cc for the build machine and as the BESM-6's
 // own /usr/bin/cc (task C9e, cmd/README.md).  The only difference between the two is
 // the profile below -- where the sub-tools, the headers and the libraries live --
-// and the one thing the machine cannot do, which is compile C: b6parse, b6lower
-// and b6codegen belong to the external c-compiler repository and are not on the
-// image.  README.md, "Building for the BESM-6", is the account.
+// and the one thing the machine cannot do, which is compile C: vparse, vlower
+// and vgenbesm6 belong to the external vcc compiler and are not on the image.  README.md, "Building for the BESM-6", is the account.
 //
 #include <errno.h>
 #include <stdarg.h>
@@ -69,6 +68,11 @@
 #else
 #   define TOOL(n) "b6" n // ~/.local/bin/b6cpp
 #endif
+
+// The three passes of vcc, host only; their overrides are vcc's own driver's.
+#define PARSE "vparse"
+#define LOWER "vlower"
+#define CODEGEN "vgenbesm6"
 
 static char *progname = "cc"; // diagnostic prefix: basename of argv[0]
 
@@ -115,7 +119,7 @@ static bool opt_v;         // -v: echo each sub-command before running it
 static bool opt_nostdlib;  // -nostdlib: skip the library dirs, crt0.o and both -l's
 static bool opt_nostdinc;  // -nostdinc: skip the standard system include dir
 static char *outfile;      // -o NAME: explicit output name
-static char *codegen_dialect;  // -Sbemsh/-Smadlen: dialect flag for b6codegen, or NULL
+static char *codegen_dialect;  // -Sbemsh/-Smadlen: dialect flag for vgenbesm6, or NULL
 
 static struct vec sources;   // input .c/.s files to compile
 static struct vec objects;   // .o (and produced) files to link
@@ -323,20 +327,51 @@ static char *find_tool(const char *envvar, const char *name)
 }
 
 //
-// The three lookups below need no adjusting, and have needed none through two
-// changes of who owns what.  On the host the prefixes are fixed by convention --
-// ~/.local first, then /usr/local, share/besm6 under either -- and every producer
-// installs there: the top-level CMake puts include/ in the first, lib/libc puts
-// libc.a and crt0.o in the second, and the external c-compiler puts
-// libruntime.a beside them.  On the machine there is one of each and no search at
-// all.  A missing file here means a step of the bootstrap has not been run (see
-// the README), never that the search order is wrong.
+// The lookups below search two installations.  On the host the prefixes are fixed
+// by convention -- ~/.local first, then /usr/local -- and share/besm6 under either
+// is this repo's: the top-level CMake puts include/ there, lib/libc libc.a and
+// crt0.o.  share/vcc/besm6 is the external vcc compiler's: the ten freestanding
+// headers and libruntime.a.  On the machine both are /usr/include and /lib, and
+// there is no search at all.  A missing file here means a step of the bootstrap
+// has not been run (see the README), never that the search order is wrong.
 //
+
+#ifndef besm6
+//
+// Return <prefix>/<rel> for the first prefix, ~/.local then /usr/local, where it
+// exists; heap-allocated and NOT owned (the caller frees it), or NULL.
+//
+static char *find_share(const char *rel)
+{
+    const char *home     = getenv("HOME");
+    const char *dirs[2]  = { NULL, "/usr/local" };
+    char localdir[1024];
+    if (home && *home) {
+        snprintf(localdir, sizeof(localdir), "%s/.local", home);
+        dirs[0] = localdir;
+    }
+    for (int i = 0; i < 2; i++) {
+        if (!dirs[i])
+            continue;
+        size_t n   = strlen(dirs[i]) + strlen(rel) + 2;
+        char *path = malloc(n);
+        if (!path) {
+            error("out of memory");
+            exit(1);
+        }
+        snprintf(path, n, "%s/%s", dirs[i], rel);
+        if (access(path, X_OK) == 0)
+            return path;
+        free(path);
+    }
+    return NULL;
+}
+#endif
 
 //
 // Return the default besm6 include directory: /usr/include on the machine, and
-// <prefix>/share/besm6/include on the host, where <prefix> is ~/.local if it
-// exists, else /usr/local.  Heap-allocated, or NULL if it cannot be determined.
+// <prefix>/share/besm6/include on the host.  Heap-allocated, or NULL if it cannot
+// be determined.
 //
 static char *besm6_include_dir(void)
 {
@@ -347,22 +382,21 @@ static char *besm6_include_dir(void)
     free(path);
     return NULL;
 #else
-    const char *home = getenv("HOME");
-    if (home && *home) {
-        size_t n = strlen(home) + sizeof("/.local/share/besm6/include");
-        char *path = malloc(n);
-        if (path) {
-            snprintf(path, n, "%s/.local/share/besm6/include", home);
-            if (access(path, X_OK) == 0)
-                return path;
-            free(path);
-        }
-    }
-    char *fallback = strdup("/usr/local/share/besm6/include");
-    if (fallback && access(fallback, X_OK) == 0)
-        return fallback;
-    free(fallback);
+    return find_share("share/besm6/include");
+#endif
+}
+
+//
+// Return vcc's freestanding header directory, <prefix>/share/vcc/besm6/include;
+// searched after besm6_include_dir().  NULL on the machine, where /usr/include
+// holds both halves.
+//
+static char *vcc_include_dir(void)
+{
+#ifdef besm6
     return NULL;
+#else
+    return find_share("share/vcc/besm6/include");
 #endif
 }
 
@@ -398,8 +432,9 @@ static char *find_crt0(void)
 // Append the standard BESM-6 library search directories to `av` as glued -L
 // flags: the one /lib on the machine, and on the host both prefixes checked
 // independently -- unlike besm6_include_dir(), <HOME>/.local/share/besm6/lib and
-// /usr/local/share/besm6/lib are each added if they exist.  Suppressed by
-// -nostdlib (the caller decides).
+// /usr/local/share/besm6/lib are each added if they exist -- then vcc's
+// share/vcc/besm6/lib, for libruntime.a.  Suppressed by -nostdlib (the caller
+// decides).
 //
 static void add_default_libdirs(struct vec *av)
 {
@@ -415,6 +450,11 @@ static void add_default_libdirs(struct vec *av)
     }
     if (access("/usr/local/share/besm6/lib", X_OK) == 0)
         vec_push(av, own(strdup("-L/usr/local/share/besm6/lib")));
+    char *rt = find_share("share/vcc/besm6/lib");
+    if (rt) {
+        vec_push(av, concat("-L", rt));
+        free(rt);
+    }
 #endif
 }
 
@@ -480,8 +520,8 @@ static int run(const char *tool, char *const argv[])
 }
 
 //
-// Run the preprocessor: b6cpp [cppflags] -I<besm6-include> in out.
-// Line markers are kept: b6parse and ccom understand them and map diagnostics
+// Run the preprocessor: b6cpp [cppflags] -I<besm6-include> -I<vcc-include> in out.
+// Line markers are kept: vparse and ccom understand them and map diagnostics
 // back to the original source.  Returns 0 on success.
 //
 static int run_cpp(const char *in, const char *out)
@@ -491,8 +531,10 @@ static int run_cpp(const char *in, const char *out)
         error("cannot find %s", TOOL("cpp"));
         return 1;
     }
-    // The standard system include dir is added automatically unless -nostdinc.
+    // The standard system include dirs are added automatically unless -nostdinc:
+    // ours first, so the hosted headers are this repo's, then vcc's freestanding ten.
     char *incdir = opt_nostdinc ? NULL : besm6_include_dir();
+    char *vccinc = opt_nostdinc ? NULL : vcc_include_dir();
 
     struct vec av = { 0 };
     vec_push(&av, tool);
@@ -501,6 +543,8 @@ static int run_cpp(const char *in, const char *out)
     // b6cpp wants the search directory glued to the flag: -Ipath, not -I path.
     if (incdir)
         vec_push(&av, concat("-I", incdir));
+    if (vccinc)
+        vec_push(&av, concat("-I", vccinc));
     vec_push(&av, (char *)in);
     vec_push(&av, (char *)out);
     vec_push(&av, NULL);
@@ -509,43 +553,27 @@ static int run_cpp(const char *in, const char *out)
     vec_free(&av);
     free(tool);
     free(incdir);
+    free(vccinc);
     return rc;
 }
 
 //
-// Run a simple one-in/one-out compiler pass: <tool> in out.  `envvar` and
-// `name` name the sub-tool for find_tool().  Returns 0 on success.
+// Run a compiler pass: <tool> [flag ...] in out, the flags taken from `flags`, a
+// NULL-terminated list or NULL.  `envvar` and `name` name the sub-tool for
+// find_tool().  Returns 0 on success.
 //
-static int run_pass(const char *envvar, const char *name, const char *in, const char *out)
+static int run_pass(const char *envvar, const char *name, char *const flags[], const char *in,
+                    const char *out)
 {
     char *tool = find_tool(envvar, name);
     if (!tool) {
         error("cannot find %s", name);
         return 1;
     }
-    char *av[] = { tool, (char *)in, (char *)out, NULL };
-    int rc = run(tool, av);
-    free(tool);
-    return rc;
-}
-
-//
-// Run the code generator: b6codegen [--bemsh|--madlen] in out.  Unlike the
-// other passes it may carry a dialect flag, selected by -Sbemsh/-Smadlen; for a
-// plain -S the flag is omitted so b6codegen uses its own default.  Returns 0 on
-// success.
-//
-static int run_codegen(const char *in, const char *out)
-{
-    char *tool = find_tool("B6CODEGEN", TOOL("codegen"));
-    if (!tool) {
-        error("cannot find %s", TOOL("codegen"));
-        return 1;
-    }
     struct vec av = { 0 };
     vec_push(&av, tool);
-    if (codegen_dialect)
-        vec_push(&av, codegen_dialect);
+    for (char *const *f = flags; f && *f; f++)
+        vec_push(&av, *f);
     vec_push(&av, (char *)in);
     vec_push(&av, (char *)out);
     vec_push(&av, NULL);
@@ -643,16 +671,16 @@ static int compile_one(const char *src)
         // ccom2 generates (cmd/ccom/README.md, "Two passes").  B6CCOM names a
         // one-pass compiler to run instead, as b6ccom is on the host.
         if (getenv("B6CCOM")) {
-            if (run_pass("B6CCOM", "ccom", ifile, sfile) != 0)
+            if (run_pass("B6CCOM", "ccom", NULL, ifile, sfile) != 0)
                 return 1;
         } else {
             const char *irfile = make_temp("ir");
-            if (run_pass("B6CCOM1", "ccom1", ifile, irfile) != 0 ||
-                run_pass("B6CCOM2", "ccom2", irfile, sfile) != 0)
+            if (run_pass("B6CCOM1", "ccom1", NULL, ifile, irfile) != 0 ||
+                run_pass("B6CCOM2", "ccom2", NULL, irfile, sfile) != 0)
                 return 1;
         }
 #else
-        if (run_pass("B6CCOM", TOOL("ccom"), ifile, sfile) != 0)
+        if (run_pass("B6CCOM", TOOL("ccom"), NULL, ifile, sfile) != 0)
             return 1;
 #endif
         if (opt_S)
@@ -672,9 +700,9 @@ static int compile_one(const char *src)
 
 #ifdef besm6
     // AND THIS IS AS FAR AS THE MACHINE GOES.  The compiler proper is three
-    // programs of the external c-compiler repository, which this one cannot build
-    // for the target, so /usr/bin/parse and its two fellows are not here and never
-    // will be looked for.  Say that outright -- before the preprocessor runs, so
+    // programs of the external vcc compiler, which this one cannot build for the
+    // target, so vparse and its two fellows are not here and never will be looked
+    // for.  Say that outright -- before the preprocessor runs, so
     // that a source which cannot be compiled is not first half-processed, and
     // instead of letting the search report a missing file as though installing one
     // were the answer.  README.md, "It cannot compile C", has the whole of it.
@@ -704,18 +732,21 @@ static int compile_one(const char *src)
 #else
     // Parse and lower: .i -> .ast -> .tac
     const char *astfile = make_temp("ast");
-    if (run_pass("B6PARSE", TOOL("parse"), ifile, astfile) != 0)
+    if (run_pass("VCC_PARSE", PARSE, NULL, ifile, astfile) != 0)
         return 1;
-    const char *tacfile = make_temp("tac");
-    if (run_pass("B6LOWER", TOOL("lower"), astfile, tacfile) != 0)
+    const char *tacfile      = make_temp("tac");
+    char *const lowerflags[] = { "-t", "besm6", NULL };
+    if (run_pass("VCC_LOWER", LOWER, lowerflags, astfile, tacfile) != 0)
         return 1;
 
     // Code generation: .tac -> .s (or .madlen/.bemsh for the -Smadlen/-Sbemsh
-    // dialects, so the derived name reflects the assembly dialect emitted).
+    // dialects, so the derived name reflects the assembly dialect emitted).  A plain
+    // -S passes no dialect flag, and vgenbesm6 writes b6as's own.
     const char *asmsuf = codegen_dialect ? codegen_dialect + 2 : "s";
     const char *asmfile =
         opt_S ? own(outfile ? strdup(outfile) : replace_suffix(src, asmsuf)) : make_temp("s");
-    if (run_codegen(tacfile, asmfile) != 0)
+    char *const genflags[] = { codegen_dialect, NULL };
+    if (run_pass("VCC_GEN", CODEGEN, genflags, tacfile, asmfile) != 0)
         return 1;
     if (opt_S)
         return 0;

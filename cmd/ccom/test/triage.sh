@@ -22,7 +22,7 @@ for t; do
     if ! timeout 10 "$b/ccom/b6ccom" "$o.in" "$o.s" >"$o.cc" 2>&1; then r=compile
     elif ! "$b/as/b6as" "$o.s" -o "$o.o" >"$o.err" 2>&1; then r=assemble
     elif ! "$b/ld/b6ld" "$lib/crt0.o" "$o.o" "$out/support.o" -o "$o.out" "$b/ccom/lib/libccom.a" \
-        -L"$lib" -L"$HOME/.local/share/besm6/lib" -lc -lruntime >"$o.err" 2>&1; then r=link
+        -L"$lib" -L"$HOME/.local/share/vcc/besm6/lib" -lc -lruntime >"$o.err" 2>&1; then r=link
     else
         in=/dev/null; [ -e "$f.input" ] && in=$f.input
         (cd "$out" && timeout 20 "$b/sim/b6sim" -l 50000000 "$o.out" <$in >"$o.got" 2>"$o.err"); rc=$?

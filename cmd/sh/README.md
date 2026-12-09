@@ -17,7 +17,7 @@ make run        # runs its size check and its ten b6sim tests, with the rest
 ```
 
 Two conditions gate it, both shared with `kernel/` and `lib/`: the external
-[c-compiler](https://github.com/besm6/c-compiler/) must be installed, and libc must build, since
+[vcc](https://github.com/sergev/vcc/) compiler must be installed, and libc must build, since
 the link is `crt0.o *.o -lc -lruntime` in that order. [`CMakeLists.txt`](CMakeLists.txt) is one
 `b6_prog()` call plus `-I.`, which matters: `defs.h` includes `"ctype.h"`, and that must resolve
 to the shell's own character tables rather than the C11 `<ctype.h>` in the system tree.
@@ -35,7 +35,7 @@ character, below. Two separate kinds of change were needed to get there.
 
 ### C11
 
-`b6parse` is strict C11: no implicit `int`, no K&R parameter lists, no untyped `register i;`. So
+`vparse` is strict C11: no implicit `int`, no K&R parameter lists, no untyped `register i;`. So
 every function has a prototype and an explicit return type, and the file-local ones are `static`.
 
 **The ALGOL-68 macro dialect is gone.** `mac.h` defined `IF`/`THEN`/`ELSE`/`FI`,

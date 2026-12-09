@@ -4,7 +4,7 @@ These routines are emitted automatically by the compiler. They implement the C c
 convention and the operators that have no direct BESM-6 instruction equivalents. They are
 distinct from the *user-callable standard library* (`printf`, `malloc`, `strlen`, …);
 for that, see
-[Standard_Include_Files.md](https://github.com/besm6/c-compiler/blob/main/docs/Standard_Include_Files.md).
+[the header notes](https://github.com/sergev/vcc/blob/main/libc/besm6/include/README.md).
 
 For a detailed description of the calling convention, see
 [Besm6_Calling_Conventions.md](Besm6_Calling_Conventions.md).
@@ -12,11 +12,11 @@ For the integer storage model, see
 [Besm6_Data_Representation.md](Besm6_Data_Representation.md).
 
 > **Where the sources live.** The runtime is part of the external
-> [c-compiler](https://github.com/besm6/c-compiler/) repository, under
-> [`libc/besm6/unix/`](https://github.com/besm6/c-compiler/tree/main/libc/besm6/unix) — the `.s`
+> [vcc](https://github.com/sergev/vcc/) compiler, under
+> [`libc/besm6/unix/`](https://github.com/sergev/vcc/tree/main/libc/besm6/unix) — the `.s`
 > files linked from each section below, written in the syntax `b6as` assembles (see
 > [Assembler_Manual.md](Assembler_Manual.md)). Helper names use `$`: the C-visible symbol for the
-> multiply helper is `b$mul`.
+> multiply helper is `b$mul`. vcc installs the archive as `share/vcc/besm6/lib/libruntime.a`.
 >
 > The same directory also holds the system-call leaves and start-up code (`crt0.s`, `read.s`,
 > `write.s`, `exit.s`). Those are *libc*, not compiler-support routines, and are not described
@@ -117,7 +117,7 @@ discussed with the ABI routines.
 
 ---
 
-## `b$save` — [b_save.s](https://github.com/besm6/c-compiler/blob/main/libc/besm6/unix/b_save.s)
+## `b$save` — [b_save.s](https://github.com/sergev/vcc/blob/main/libc/besm6/unix/b_save.s)
 
 Called on entry to every C function that has **one or more parameters**.
 
@@ -151,7 +151,7 @@ The compiler emits:
 
 ---
 
-## `b$save0` — [b_save0.s](https://github.com/besm6/c-compiler/blob/main/libc/besm6/unix/b_save0.s)
+## `b$save0` — [b_save0.s](https://github.com/sergev/vcc/blob/main/libc/besm6/unix/b_save0.s)
 
 Called on entry to every C function with **no parameters**.
 
@@ -176,7 +176,7 @@ so `b$ret` can use the same unwind calculation regardless of parameter count.
 
 ---
 
-## `b$ret` — [b_ret.s](https://github.com/besm6/c-compiler/blob/main/libc/besm6/unix/b_ret.s)
+## `b$ret` — [b_ret.s](https://github.com/sergev/vcc/blob/main/libc/besm6/unix/b_ret.s)
 
 Called at every exit point of a C function. The return value must be in A before
 jumping to `b$ret`.
@@ -217,7 +217,7 @@ quotient exponent is corrected with `a+x #0'64`, and the exponent field is strip
 `aax #037'7777'7777'7777` — a 42-bit mask (14 octal digits) that zeroes bits 48–42 and
 leaves the 41-bit signed result (sign bit 41 + 40-bit magnitude) in A.
 
-### `b$mul` — [b_mul.s](https://github.com/besm6/c-compiler/blob/main/libc/besm6/unix/b_mul.s)
+### `b$mul` — [b_mul.s](https://github.com/sergev/vcc/blob/main/libc/besm6/unix/b_mul.s)
 
 Computes `a * b` (signed, low 41-bit result).
 
@@ -241,7 +241,7 @@ the full 48-bit range uses `b$umul` (see *Unsigned Integer Arithmetic* below).
 suppress bits with `ntr 3`; the closing `aax` mask is a logical op, so the exit lands on
 **`NTR 3` / ω = logical** (`R = 7`) — the implicit-restore idiom.
 
-### `b$div` — [b_div.s](https://github.com/besm6/c-compiler/blob/main/libc/besm6/unix/b_div.s)
+### `b$div` — [b_div.s](https://github.com/sergev/vcc/blob/main/libc/besm6/unix/b_div.s)
 
 Computes `a / b` (signed, truncated toward zero — C11 §6.5.5).
 
@@ -265,7 +265,7 @@ instruction, after the sign-reapply `avx` — is itself a logical op, so it both
 the logical ω the caller expects (otherwise the additive ω left by `avx` would invert the
 next `uza`/`u1a`, e.g. printf's decimal-digit loop) is supplied by that mask.
 
-### `b$mod` — [b_mod.s](https://github.com/besm6/c-compiler/blob/main/libc/besm6/unix/b_mod.s)
+### `b$mod` — [b_mod.s](https://github.com/sergev/vcc/blob/main/libc/besm6/unix/b_mod.s)
 
 Computes `a % b` (signed remainder; result takes the sign of the **dividend** — C11
 §6.5.5).
@@ -308,7 +308,7 @@ additive unit misreads as an exponent — so unsigned add/subtract need software
 
 Separate helpers are therefore required for the full 48-bit unsigned range.
 
-### `b$uadd` — [b_uadd.s](https://github.com/besm6/c-compiler/blob/main/libc/besm6/unix/b_uadd.s) — `a + b` (unsigned)
+### `b$uadd` — [b_uadd.s](https://github.com/sergev/vcc/blob/main/libc/besm6/unix/b_uadd.s) — `a + b` (unsigned)
 
 Receives two 48-bit unsigned values (`a` at `mem[r15−1]`, `b` in A). Returns the 48-bit
 modular sum in A. Adds the two operands in 24-bit half-words with explicit carry propagation
@@ -321,7 +321,7 @@ core sum is `arx`, which leaves *multiplicative* ω; each return path therefore 
 no-op `aox` (OR `mem[0] = 0`) to land on **`NTR 3` / ω = logical** (`R = 7`). (The two
 single-`*large` paths already close with the bit-48-restore `aex`, a logical op.)
 
-### `b$usub` — [b_usub.s](https://github.com/besm6/c-compiler/blob/main/libc/besm6/unix/b_usub.s) — `a − b` (unsigned)
+### `b$usub` — [b_usub.s](https://github.com/sergev/vcc/blob/main/libc/besm6/unix/b_usub.s) — `a − b` (unsigned)
 
 Returns the 48-bit modular difference `a − b` in A. Negates `b` (complement plus one) and
 adds it to `a`, handling the bit-48 carry explicitly so the exponent-field bits participate
@@ -331,7 +331,7 @@ as plain value bits. Underflow wraps modulo 2⁴⁸.
 entry-ω-agnostic). The `b == 0` path closes with `stx` (logical); the general path tail-jumps
 into `b$uadd` and inherits its restored exit. Either way: **`NTR 3` / ω = logical** (`R = 7`).
 
-### `b$uneg` — [b_uneg.s](https://github.com/besm6/c-compiler/blob/main/libc/besm6/unix/b_uneg.s) — `−b` (unsigned)
+### `b$uneg` — [b_uneg.s](https://github.com/sergev/vcc/blob/main/libc/besm6/unix/b_uneg.s) — `−b` (unsigned)
 
 Unary negation over the full 48-bit unsigned range: returns `2⁴⁸ − b` (and `0` for `b = 0`).
 Operand in A, result in A; nothing on the stack.
@@ -351,7 +351,7 @@ bit-for-bit unchanged. The leading one makes the zero test work whatever ω the 
 sets, so the exit is **`NTR 3` / ω = logical** (`R = 7`). The early-return path exits in the
 logical ω of the leading `aox`.
 
-### `b$umul` — [b_umul.s](https://github.com/besm6/c-compiler/blob/main/libc/besm6/unix/b_umul.s) — `a * b` (unsigned)
+### `b$umul` — [b_umul.s](https://github.com/sergev/vcc/blob/main/libc/besm6/unix/b_umul.s) — `a * b` (unsigned)
 
 Returns the low 48 bits of the unsigned product `a * b` in A. Adapted from the two-path
 `u_mul_u` routine of a sibling 64-bit/52-bit machine. The `A*X` instruction natively forms
@@ -378,7 +378,7 @@ operands, then repack the low 48 bits from the A:Y pair) is inlined at each of t
 multiply sites. The two cross-product addends are each `< 2⁸`, so their sum never carries
 past bit 48 and a plain `ARX` add suffices.
 
-### `b$udiv` — [b_udiv.s](https://github.com/besm6/c-compiler/blob/main/libc/besm6/unix/b_udiv.s) — `a / b` (unsigned)
+### `b$udiv` — [b_udiv.s](https://github.com/sergev/vcc/blob/main/libc/besm6/unix/b_udiv.s) — `a / b` (unsigned)
 
 Receives two 48-bit unsigned values (`a` at `mem[r15−1]`, `b` in A). Returns the
 unsigned quotient in A, truncated toward zero. Division by zero returns 0
@@ -396,7 +396,7 @@ range:
 - **`b ≥ 2³²`** → a divisor-shift/subtract restoring loop (≤ 16 iterations) over the full
   48-bit residue, using `b$uge`/`b$usub` so the residue stays in the unsigned range.
 
-### `b$umod` — [b_umod.s](https://github.com/besm6/c-compiler/blob/main/libc/besm6/unix/b_umod.s) — `a % b` (unsigned)
+### `b$umod` — [b_umod.s](https://github.com/sergev/vcc/blob/main/libc/besm6/unix/b_umod.s) — `a % b` (unsigned)
 
 Returns the unsigned remainder over the full 48-bit range from the identity
 `r = a − (a÷b)·b`, composing the proven full-width helpers `b$udiv`, `b$umul`, and `b$usub`
@@ -418,7 +418,7 @@ is in A; the result is left in A. In both routines `sti 14` does double duty —
 count into r14 *and* pops `a` off the stack into A — after which the indexed `asn` shifts `a`
 by the count now held in r14.
 
-### `b$rsh` — [b_rsh.s](https://github.com/besm6/c-compiler/blob/main/libc/besm6/unix/b_rsh.s) — `a >> b`
+### `b$rsh` — [b_rsh.s](https://github.com/sergev/vcc/blob/main/libc/besm6/unix/b_rsh.s) — `a >> b`
 
 ```
     sti 14      // r14 = b, pop a from the stack into A
@@ -426,7 +426,7 @@ by the count now held in r14.
  13 uj
 ```
 
-### `b$lsh` — [b_lsh.s](https://github.com/besm6/c-compiler/blob/main/libc/besm6/unix/b_lsh.s) — `a << b`
+### `b$lsh` — [b_lsh.s](https://github.com/sergev/vcc/blob/main/libc/besm6/unix/b_lsh.s) — `a << b`
 
 A left shift is a *negative* count, so the helper complements `b` first:
 
@@ -480,13 +480,13 @@ r15=017), computing A = b XOR a.
 
 | Routine | Source | C op | Key instruction | ω mode | Branch taken when |
 |---------|--------|------|-----------------|--------|-------------------|
-| `b$not` | [b_not.s](https://github.com/besm6/c-compiler/blob/main/libc/besm6/unix/b_not.s) | `!b` | `aex` → A = b XOR 0 = b | Logical | `uza`: A = 0 (b = 0) |
-| `b$eq` | [b_eq.s](https://github.com/besm6/c-compiler/blob/main/libc/besm6/unix/b_eq.s) | `a == b` | `15 aex` → A = b XOR a | Logical | `uza`: A = 0 (a = b) |
-| `b$ne` | [b_ne.s](https://github.com/besm6/c-compiler/blob/main/libc/besm6/unix/b_ne.s) | `a != b` | `15 aex` → A = b XOR a | Logical | `u1a`: A ≠ 0 (a ≠ b) |
-| `b$lt` | [b_lt.s](https://github.com/besm6/c-compiler/blob/main/libc/besm6/unix/b_lt.s) | `a < b` | `15 x-a` → A = a − b | Additive | `u1a`: A < 0 (a < b) |
-| `b$le` | [b_le.s](https://github.com/besm6/c-compiler/blob/main/libc/besm6/unix/b_le.s) | `a <= b` | `15 a-x` → A = b − a | Additive | `uza`: A ≥ 0 (b ≥ a) |
-| `b$gt` | [b_gt.s](https://github.com/besm6/c-compiler/blob/main/libc/besm6/unix/b_gt.s) | `a > b` | `15 a-x` → A = b − a | Additive | `u1a`: A < 0 (b < a) |
-| `b$ge` | [b_ge.s](https://github.com/besm6/c-compiler/blob/main/libc/besm6/unix/b_ge.s) | `a >= b` | `15 x-a` → A = a − b | Additive | `uza`: A ≥ 0 (a ≥ b) |
+| `b$not` | [b_not.s](https://github.com/sergev/vcc/blob/main/libc/besm6/unix/b_not.s) | `!b` | `aex` → A = b XOR 0 = b | Logical | `uza`: A = 0 (b = 0) |
+| `b$eq` | [b_eq.s](https://github.com/sergev/vcc/blob/main/libc/besm6/unix/b_eq.s) | `a == b` | `15 aex` → A = b XOR a | Logical | `uza`: A = 0 (a = b) |
+| `b$ne` | [b_ne.s](https://github.com/sergev/vcc/blob/main/libc/besm6/unix/b_ne.s) | `a != b` | `15 aex` → A = b XOR a | Logical | `u1a`: A ≠ 0 (a ≠ b) |
+| `b$lt` | [b_lt.s](https://github.com/sergev/vcc/blob/main/libc/besm6/unix/b_lt.s) | `a < b` | `15 x-a` → A = a − b | Additive | `u1a`: A < 0 (a < b) |
+| `b$le` | [b_le.s](https://github.com/sergev/vcc/blob/main/libc/besm6/unix/b_le.s) | `a <= b` | `15 a-x` → A = b − a | Additive | `uza`: A ≥ 0 (b ≥ a) |
+| `b$gt` | [b_gt.s](https://github.com/sergev/vcc/blob/main/libc/besm6/unix/b_gt.s) | `a > b` | `15 a-x` → A = b − a | Additive | `u1a`: A < 0 (b < a) |
+| `b$ge` | [b_ge.s](https://github.com/sergev/vcc/blob/main/libc/besm6/unix/b_ge.s) | `a >= b` | `15 x-a` → A = a − b | Additive | `uza`: A ≥ 0 (a ≥ b) |
 
 **Why pairs share an instruction:** `b$lt`/`b$ge` both compute `a − b` and test opposite
 ω conditions (`U1A` vs `UZA`). `b$le`/`b$gt` both compute `b − a` and test opposite
@@ -515,19 +515,19 @@ Each receives the two 48-bit unsigned operands in the standard helper convention
 label: the answer *is* the extracted bit, and the two "≤ / ≥" helpers get theirs by
 inverting the strict test with `aex #01`.
 
-### `b$ult` — [b_ult.s](https://github.com/besm6/c-compiler/blob/main/libc/besm6/unix/b_ult.s) — `a < b` (unsigned)
+### `b$ult` — [b_ult.s](https://github.com/sergev/vcc/blob/main/libc/besm6/unix/b_ult.s) — `a < b` (unsigned)
 
 Packs `a ⊕ b` under `b` and extracts bit 48 — the borrow of `a − b`, i.e. `a < b`.
 
-### `b$ule` — [b_ule.s](https://github.com/besm6/c-compiler/blob/main/libc/besm6/unix/b_ule.s) — `a <= b` (unsigned)
+### `b$ule` — [b_ule.s](https://github.com/sergev/vcc/blob/main/libc/besm6/unix/b_ule.s) — `a <= b` (unsigned)
 
 Packs `a ⊕ b` under `a` and extracts bit 48 (= `a > b`), then inverts it with `aex #01`.
 
-### `b$ugt` — [b_ugt.s](https://github.com/besm6/c-compiler/blob/main/libc/besm6/unix/b_ugt.s) — `a > b` (unsigned)
+### `b$ugt` — [b_ugt.s](https://github.com/sergev/vcc/blob/main/libc/besm6/unix/b_ugt.s) — `a > b` (unsigned)
 
 Packs `a ⊕ b` under `a` and extracts bit 48 — the borrow of `b − a`, i.e. `a > b`.
 
-### `b$uge` — [b_uge.s](https://github.com/besm6/c-compiler/blob/main/libc/besm6/unix/b_uge.s) — `a >= b` (unsigned)
+### `b$uge` — [b_uge.s](https://github.com/sergev/vcc/blob/main/libc/besm6/unix/b_uge.s) — `a >= b` (unsigned)
 
 Packs `a ⊕ b` under `b` and extracts bit 48 (= `a < b`), then inverts it with `aex #01`.
 
@@ -549,10 +549,10 @@ so — unlike `b$div`/`b$mul` — no INT-format bridge is needed.
 
 | Routine | Source | Operation | Subtraction | Group | True condition |
 |---------|--------|-----------|-------------|-------|----------------|
-| `b$flt` | [b_flt.s](https://github.com/besm6/c-compiler/blob/main/libc/besm6/unix/b_flt.s) | `a < b` | `15 x-a` → A = a − b | Additive | `u1a`: A < 0 (a < b) |
-| `b$fle` | [b_fle.s](https://github.com/besm6/c-compiler/blob/main/libc/besm6/unix/b_fle.s) | `a <= b` | `15 a-x` → A = b − a | Additive | `uza`: A ≥ 0 (b ≥ a) |
-| `b$fgt` | [b_fgt.s](https://github.com/besm6/c-compiler/blob/main/libc/besm6/unix/b_fgt.s) | `a > b` | `15 a-x` → A = b − a | Additive | `u1a`: A < 0 (b < a) |
-| `b$fge` | [b_fge.s](https://github.com/besm6/c-compiler/blob/main/libc/besm6/unix/b_fge.s) | `a >= b` | `15 x-a` → A = a − b | Additive | `uza`: A ≥ 0 (a ≥ b) |
+| `b$flt` | [b_flt.s](https://github.com/sergev/vcc/blob/main/libc/besm6/unix/b_flt.s) | `a < b` | `15 x-a` → A = a − b | Additive | `u1a`: A < 0 (a < b) |
+| `b$fle` | [b_fle.s](https://github.com/sergev/vcc/blob/main/libc/besm6/unix/b_fle.s) | `a <= b` | `15 a-x` → A = b − a | Additive | `uza`: A ≥ 0 (b ≥ a) |
+| `b$fgt` | [b_fgt.s](https://github.com/sergev/vcc/blob/main/libc/besm6/unix/b_fgt.s) | `a > b` | `15 a-x` → A = b − a | Additive | `u1a`: A < 0 (b < a) |
+| `b$fge` | [b_fge.s](https://github.com/sergev/vcc/blob/main/libc/besm6/unix/b_fge.s) | `a >= b` | `15 x-a` → A = a − b | Additive | `uza`: A ≥ 0 (a ≥ b) |
 
 Floating-point `==` and `!=` are pure bit equality (`AEX` + `UZA`/`U1A`), which is
 type-independent, so they reuse `b$eq` and `b$ne` rather than dedicated FP helpers.
@@ -574,7 +574,7 @@ INT exponent, dropping the fraction. For a **non-negative** value this truncates
 zero; for a negative two's-complement mantissa it rounds toward −∞ (floors), so the signed
 helper brackets it with an absolute value.
 
-### `b$dtoi` — [b_dtoi.s](https://github.com/besm6/c-compiler/blob/main/libc/besm6/unix/b_dtoi.s) — `double` → signed `int`
+### `b$dtoi` — [b_dtoi.s](https://github.com/sergev/vcc/blob/main/libc/besm6/unix/b_dtoi.s) — `double` → signed `int`
 
 Receives the 48-bit native FP value in A (no operand on the stack); returns the
 truncated 41-bit signed integer in A.
@@ -593,7 +593,7 @@ not fit the 41-bit signed range and overflow (implementation-defined, C11 §6.3.
 the closing exponent-mask `aax` is logical, so the exit is **`NTR 3` / ω = logical**
 (`R = 7`) — the implicit-restore idiom (same as `b$div`).
 
-### `b$dtou` — [b_dtou.s](https://github.com/besm6/c-compiler/blob/main/libc/besm6/unix/b_dtou.s) — `double` → unsigned `int`
+### `b$dtou` — [b_dtou.s](https://github.com/sergev/vcc/blob/main/libc/besm6/unix/b_dtou.s) — `double` → unsigned `int`
 
 Receives the FP value in A; returns the full 48-bit unsigned result in A. The signed
 realign+mask only recovers 41 bits, so for the whole unsigned range `b$dtou` mirrors
@@ -606,7 +606,7 @@ is undefined, as in C.
 (realign) per half; the final recombine `aox` is logical, so the exit is
 **`NTR 3` / ω = logical** (`R = 7`).
 
-### `b$utod` — [b_utod.s](https://github.com/besm6/c-compiler/blob/main/libc/besm6/unix/b_utod.s) — unsigned `int` → `double`
+### `b$utod` — [b_utod.s](https://github.com/sergev/vcc/blob/main/libc/besm6/unix/b_utod.s) — unsigned `int` → `double`
 
 Receives the 48-bit unsigned value in A; returns the native FP value in A. The inline
 signed trick cannot be used because a 48-bit unsigned carries data in the exponent field
@@ -651,7 +651,7 @@ from the MSB is `5 - offset_enc`, and advancing the pointer one byte *decrements
 >
 > The read-only `.data` tables (`ttab`, `mask`, `shift`) stay static: sharing them is safe.
 
-### `b$stb` — [b_stb.s](https://github.com/besm6/c-compiler/blob/main/libc/besm6/unix/b_stb.s) — store one byte
+### `b$stb` — [b_stb.s](https://github.com/sergev/vcc/blob/main/libc/besm6/unix/b_stb.s) — store one byte
 
 Read-modify-write of a single byte through a fat pointer. Lightweight convention: the fat
 pointer `a` is on the stack top (popped by the helper) and the byte value `b` is in A. The
@@ -659,7 +659,7 @@ helper masks the byte, clears the target byte of the containing word via an offs
 mask table, ORs the new byte into place via an offset-indexed shift table, writes the word
 back, and returns the stored byte in A.
 
-### `b$pinc` / `b$pdec` — [b_pinc.s](https://github.com/besm6/c-compiler/blob/main/libc/besm6/unix/b_pinc.s) / [b_pdec.s](https://github.com/besm6/c-compiler/blob/main/libc/besm6/unix/b_pdec.s) — `char*`++ / `char*`--
+### `b$pinc` / `b$pdec` — [b_pinc.s](https://github.com/sergev/vcc/blob/main/libc/besm6/unix/b_pinc.s) / [b_pdec.s](https://github.com/sergev/vcc/blob/main/libc/besm6/unix/b_pdec.s) — `char*`++ / `char*`--
 
 Increment/decrement a fat pointer by one byte. Operand in A, result in A (no stack). The
 common case adjusts `offset_enc` by ∓1 with a single end-around add; the wrap case rebuilds
@@ -670,7 +670,7 @@ address.
 ends with a logical `aox`, so the exit is **`NTR 3` / ω = logical** (`R = 7`). (The interior
 `arx` end-around adds leave multiplicative ω transiently, but a logical op always follows.)
 
-### `b$padd` — [b_padd.s](https://github.com/besm6/c-compiler/blob/main/libc/besm6/unix/b_padd.s) — fat pointer + signed byte count
+### `b$padd` — [b_padd.s](https://github.com/sergev/vcc/blob/main/libc/besm6/unix/b_padd.s) — fat pointer + signed byte count
 
 Adds a signed byte delta to a fat-or-bare base, returning a normalized fat pointer.
 Convention: base `a` on the stack top (popped), signed delta in A, result in A. A bare base
@@ -687,7 +687,7 @@ helper restores **explicitly** with `ntr 7` for the `m − 6q` and `word'` integ
 The closing `aox` (OR the marker word) is logical, so the exit is **`NTR 3` / ω = logical**
 (`R = 7`).
 
-### `b$pdiff` — [b_pdiff.s](https://github.com/besm6/c-compiler/blob/main/libc/besm6/unix/b_pdiff.s) — fat pointer − fat pointer
+### `b$pdiff` — [b_pdiff.s](https://github.com/sergev/vcc/blob/main/libc/besm6/unix/b_pdiff.s) — fat pointer − fat pointer
 
 Computes the `ptrdiff_t` byte distance between two `char*`/`void*` fat pointers: `p - q`.
 Convention: minuend `a` (= `p`) on the stack top (popped), subtrahend `b` (= `q`) in A,

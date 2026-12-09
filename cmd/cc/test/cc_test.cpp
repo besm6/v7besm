@@ -5,7 +5,7 @@
 // b6cc with -S, and checks that the generated Madlen assembly contains the
 // expected landmarks.  The preprocessor and assembler are pinned to the freshly
 // built b6cpp/b6as via the B6CPP/B6AS overrides; the three compiler passes
-// (b6parse/b6lower/b6codegen) are resolved by the driver from ~/.local/bin or
+// (vcc's vparse/vlower/vgenbesm6) are resolved by the driver from ~/.local/bin or
 // /usr/local/bin.  When those passes are not installed, the C test skips rather
 // than fails.  The .S (preprocessed assembly) path uses only b6cpp and b6as, so
 // its tests run without the external passes.
@@ -56,15 +56,18 @@ std::string ReadFile(const std::string &path)
 }
 
 // Locate a file in the standard BESM-6 library directories, the way the driver
-// does: ~/.local/share/besm6/lib then /usr/local/share/besm6/lib.  Returns an
+// does: share/besm6/lib, then vcc's share/vcc/besm6/lib, under ~/.local then
+// /usr/local.  Returns an
 // empty string if not found.  Used to tell an uninstalled library (skip) from a
 // broken link (fail).
 std::string FindLibFile(const std::string &name)
 {
     std::vector<std::string> dirs;
-    if (const char *home = getenv("HOME"))
-        dirs.push_back(std::string(home) + "/.local/share/besm6/lib");
-    dirs.push_back("/usr/local/share/besm6/lib");
+    for (const char *sub : { "/share/besm6/lib", "/share/vcc/besm6/lib" }) {
+        if (const char *home = getenv("HOME"))
+            dirs.push_back(std::string(home) + "/.local" + sub);
+        dirs.push_back(std::string("/usr/local") + sub);
+    }
 
     for (const auto &dir : dirs) {
         std::string path = dir + "/" + name;
@@ -146,9 +149,9 @@ protected:
 
 TEST_F(CcDriver, CompileToAssembly)
 {
-    // The three compiler passes come from the sibling c-compiler install; skip
+    // The three compiler passes come from the external vcc install; skip
     // cleanly if they are not present on this machine.
-    for (const char *tool : { "b6parse", "b6lower", "b6codegen" }) {
+    for (const char *tool : { "vparse", "vlower", "vgenbesm6" }) {
         if (FindTool(tool).empty())
             GTEST_SKIP() << tool << " not installed; skipping end-to-end test";
     }
@@ -173,7 +176,7 @@ TEST_F(CcDriver, CompileToAssembly)
 // which differs from the default Unix (b6as) assembly emitted by plain -S.
 TEST_F(CcDriver, CompileToAssemblyMadlen)
 {
-    for (const char *tool : { "b6parse", "b6lower", "b6codegen" }) {
+    for (const char *tool : { "vparse", "vlower", "vgenbesm6" }) {
         if (FindTool(tool).empty())
             GTEST_SKIP() << tool << " not installed; skipping end-to-end test";
     }
@@ -201,7 +204,7 @@ TEST_F(CcDriver, CompileToAssemblyMadlen)
 // autocode) dialect, so its output differs from the default Unix -S assembly.
 TEST_F(CcDriver, CompileToAssemblyBemsh)
 {
-    for (const char *tool : { "b6parse", "b6lower", "b6codegen" }) {
+    for (const char *tool : { "vparse", "vlower", "vgenbesm6" }) {
         if (FindTool(tool).empty())
             GTEST_SKIP() << tool << " not installed; skipping end-to-end test";
     }
@@ -229,7 +232,7 @@ TEST_F(CcDriver, CompileToAssemblyBemsh)
 // extension: t.c -> t.bemsh for -Sbemsh, t.madlen for -Smadlen.
 TEST_F(CcDriver, DialectDerivesExtension)
 {
-    for (const char *tool : { "b6parse", "b6lower", "b6codegen" }) {
+    for (const char *tool : { "vparse", "vlower", "vgenbesm6" }) {
         if (FindTool(tool).empty())
             GTEST_SKIP() << tool << " not installed; skipping end-to-end test";
     }
@@ -280,7 +283,7 @@ TEST_F(CcDriver, PreprocessDotS)
 }
 
 // The full .S path: cpp -> as -> object.  Uses only the in-tree b6cpp and b6as,
-// so it does not depend on the external c-compiler passes.
+// so it does not depend on the external vcc passes.
 TEST_F(CcDriver, AssembleDotS)
 {
     WriteSource("x.S",
@@ -300,7 +303,7 @@ TEST_F(CcDriver, AssembleDotS)
 // The whole pipeline, ending in b6ld: the one path the other tests never take,
 // which is how the driver stayed green through a spell when it could not link at
 // all.  It needs the installed library -- crt0.o and libc.a from `make -C lib
-// install', libruntime.a from the c-compiler -- so it skips when that is absent.
+// install', libruntime.a from vcc -- so it skips when that is absent.
 //
 // Besides the link succeeding, this asserts the ORDER of the two implicit
 // archives.  b6ld scans an archive once where it stands on the line, and libc
@@ -309,13 +312,13 @@ TEST_F(CcDriver, AssembleDotS)
 // meaningful even where the installed libc is stale enough to fail the link.
 TEST_F(CcDriver, LinkExecutable)
 {
-    for (const char *tool : { "b6parse", "b6lower", "b6codegen" }) {
+    for (const char *tool : { "vparse", "vlower", "vgenbesm6" }) {
         if (FindTool(tool).empty())
             GTEST_SKIP() << tool << " not installed; skipping end-to-end test";
     }
     for (const char *lib : { "crt0.o", "libc.a", "libruntime.a" }) {
         if (FindLibFile(lib).empty())
-            GTEST_SKIP() << lib << " not installed in share/besm6/lib; skipping link test";
+            GTEST_SKIP() << lib << " not installed; skipping link test";
     }
 
     WriteSource("t.c", "int main(void)\n{\n    return 0;\n}\n");

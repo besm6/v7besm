@@ -342,11 +342,12 @@ What the existing tests cost to get right:
   has to be a separate field, and a mask on `(int)ptr` is almost always wrong.** The spelling that
   fixes the pointer half is **`(caddr_t)(int *)w`**, which the compiler *converts* (ORing the marker
   in) where `(caddr_t)w` merely copies; `usermem.S`'s header carries the rest.
-* **A stale toolchain silently reintroduces two fixed bugs**, both in the external c-compiler: the
-  `b$` pointer helpers once kept working values in static `.bss`, so a clock tick landing inside one
+* **Two compiler bugs the kernel once met**, both in c-compiler, the external compiler before vcc:
+  the `b$` pointer helpers kept working values in static `.bss`, so a clock tick landing inside one
   ran a handler whose helper overwrote them; and a shift by a *constant* was folded against a 32-bit
-  width, so `1u << 36` gave `020`. `kernel/`'s link does not depend on `libruntime.a`, so after
-  reinstalling it you must `rm build/kernel/unix` to force a relink. No test reliably bites either.
+  width, so `1u << 36` gave `020`. No test reliably bites either, so a helper that keeps state in
+  memory is a regression to look for in any new runtime. `unix` and the kernel tests depend on
+  `libruntime.a`, so reinstalling vcc relinks them.
 * **`DIRSIZ` moves `u_upt`.** `struct user` holds `u_dbuf[DIRSIZ]` and a `struct direct` ahead of
   the shadow page table, whose word offset [uarea.S](../kernel/uarea.S), [seg.S](../kernel/seg.S) and `test/mmutest.c`
   hardcode as `UPT` (b6as has no `offsetof()`). mmutest's check 13 exists for exactly this, which

@@ -29,8 +29,8 @@ static char *days[] = {
     "sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday",
 };
 
-// v7 held these in one array of { char *mname; int mlen; }.  b6lower cannot initialize a
-// char * inside a struct initializer (../README.md), so they are two arrays.
+// v7 held these in one array of { char *mname; int mlen; }.  c-compiler's b6lower refused
+// that brace-elided initializer (README.md), so they are two arrays.
 #define NMONTHS 12
 
 static char *months[NMONTHS] = {

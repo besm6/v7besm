@@ -1,6 +1,6 @@
 # BESM-6 Compiler Intrinsics
 
-The twelve intrinsics of [`<besm6.h>`](https://github.com/besm6/c-compiler/blob/main/libc/besm6/include/besm6.h) give C direct access to the
+The twelve intrinsics of [`<besm6.h>`](https://github.com/sergev/vcc/blob/main/libc/besm6/include/besm6.h) give C direct access to the
 machine operations it cannot otherwise express: the two supervisor instructions that reach every
 peripheral, the three that read and write the mode word PSW, the bit-manipulation instructions
 that have no C equivalent, the halt, and the extracode trap. Each one compiles into **a single
@@ -647,7 +647,7 @@ hard errors:
 | `__besm6_maskpsw(0100000)` | `__besm6_maskpsw: mask 100000 does not fit the 15-bit address field` |
 
 All three immediate arguments are evaluated, range-checked and folded to a literal in the **front
-end** ([semantic/expressions.c](https://github.com/besm6/c-compiler/blob/main/semantic/expressions.c),
+end** ([semantic/expressions.c](https://github.com/sergev/vcc/blob/main/semantic/expressions.c),
 `fold_immediate_arg0`), so they reach the back end as constants whatever the optimizer does. That is
 where the language's recursive constant-expression evaluator lives, which is why nesting depth does
 not matter (§2.3). Instruction selection re-tests each one, but only as a backstop.
@@ -665,7 +665,7 @@ address field is 15 bits — so `__besm6_ext(010000, 0)` is correct, just one in
 prototypes, so `typecheck_expr`'s `EXPR_CALL` case already checks their arity and coerces their
 arguments; they reach the back end as a plain `TAC_INSTRUCTION_FUN_CALL` whose `fun_name` begins
 with `__besm6_`. Only instruction selection knows better: `codegen_intrinsic`
-([backend/besm6/intrinsics.c](https://github.com/besm6/c-compiler/blob/main/backend/besm6/intrinsics.c)) intercepts the call at the top of
+([backend/besm6/intrinsics.c](https://github.com/sergev/vcc/blob/main/backend/besm6/intrinsics.c)) intercepts the call at the top of
 `instr.c`'s FUN_CALL case and emits machine instructions inline instead of a `,call,`.
 
 `tac/`, `optimize/`, `ast/` and `translator/` are untouched by the whole feature, and
@@ -703,7 +703,7 @@ operand — all in one instruction — and the `wtc` that follows runs in **stac
 adjacent and balanced, both leave ω logical, and nothing but A and the stack is touched.
 
 That costs exactly what an index register would have cost, and it folds where an index register
-could not. The peephole's rule #32 ([Peephole_Rewrites.md](https://github.com/besm6/c-compiler/blob/main/docs/Peephole_Rewrites.md) §5.10)
+could not. The peephole's rule #32 ([Peephole_Rewrites.md](https://github.com/sergev/vcc/blob/main/backend/besm6/Peephole_Rewrites.md) §5.10)
 rewrites the two shapes device code actually writes:
 
 ```
@@ -756,15 +756,15 @@ likewise untouched: it gates on `reg == REG_AUTO`, and these carry `reg == 0`, s
 never be mistaken for a reference to frame slot 17. The only backend change outside
 `intrinsics.c` is the Madlen emitter's raw-octal spelling of the register-0 `vtm` (§3.3).
 
-**Three new instruction kinds** carry this in the backend IR ([besm6.asdl](https://github.com/besm6/c-compiler/blob/main/backend/besm6/besm6.asdl),
-[besm.h](https://github.com/besm6/c-compiler/blob/main/backend/besm6/besm.h)): `BESM_IO_EXT`, `BESM_IO_MOD` and `BESM_IO_EXTRACODE`. The
+**Three new instruction kinds** carry this in the backend IR ([besm6.asdl](https://github.com/sergev/vcc/blob/main/backend/besm6/besm6.asdl),
+[besm.h](https://github.com/sergev/vcc/blob/main/backend/besm6/besm.h)): `BESM_IO_EXT`, `BESM_IO_MOD` and `BESM_IO_EXTRACODE`. The
 privileged `mod` could not reuse the `BESM_MOD_*` prefix — that is already the C-register address
 modification group, `BESM_MOD_UTC`/`BESM_MOD_WTC`, an entirely different instruction. The extracode
 is `BESM_SHAPE_SPECIAL` with its opcode in the `opcode` field, because its mnemonic *is* its opcode
 and every dialect writes that differently.
 
 **Two peephole obligations** come with those kinds, and both are the sort that miscompiles silently
-if missed (see [Peephole_Rewrites.md](https://github.com/besm6/c-compiler/blob/main/docs/Peephole_Rewrites.md) §5.11):
+if missed (see [Peephole_Rewrites.md](https://github.com/sergev/vcc/blob/main/backend/besm6/Peephole_Rewrites.md) §5.11):
 
 - `BESM_IO_EXT`/`BESM_IO_MOD`/`BESM_IO_EXTRACODE` are **basic-block boundaries**. `ext`/`mod`
   rewrite the AU mode register R (a read address switches it to logical), which is the very
@@ -791,10 +791,10 @@ assembler the kernel is actually built with — names every one of them.
 
 ## 9. How they are tested
 
-- **Typing, arity, and the folded opcode** — [semantic/test/intrinsics_tests.cpp](https://github.com/besm6/c-compiler/blob/main/semantic/test/intrinsics_tests.cpp).
+- **Typing, arity, and the folded opcode** — [semantic/test/intrinsics_tests.cpp](https://github.com/sergev/vcc/blob/main/semantic/test/intrinsics_tests.cpp).
   That the word type is `unsigned`, that `__besm6_stop` is *not* `_Noreturn`, and the negatives: a
   non-constant extracode opcode, an out-of-range one, a wrong argument count.
-- **Instruction selection** — [backend/besm6/test/intrinsics_tests.cpp](https://github.com/besm6/c-compiler/blob/main/backend/besm6/test/intrinsics_tests.cpp),
+- **Instruction selection** — [backend/besm6/test/intrinsics_tests.cpp](https://github.com/sergev/vcc/blob/main/backend/besm6/test/intrinsics_tests.cpp),
   golden assembly for all three dialects. These also pin that no `,call,` and no `,subp,` survives
   for an intrinsic — the alias hazard above is invisible at link time, so it has to be caught here.
   Two of them pin the ω contract specifically: a branch on an `arx` result (the correcting `aox`
@@ -853,7 +853,7 @@ assembler the kernel is actually built with — names every one of them.
 - [Besm6_Runtime_Library.md](Besm6_Runtime_Library.md) — the `NTR 3` / logical-ω contract that
   compiled code holds.
 - [Besm6_Calling_Conventions.md](Besm6_Calling_Conventions.md) — the C ABI these plug into.
-- [Peephole_Rewrites.md](https://github.com/besm6/c-compiler/blob/main/docs/Peephole_Rewrites.md) — the block-boundary and memory-operand obligations
+- [Peephole_Rewrites.md](https://github.com/sergev/vcc/blob/main/backend/besm6/Peephole_Rewrites.md) — the block-boundary and memory-operand obligations
   a new instruction kind carries.
 - [Kernel_Assembly_Routines.md](Kernel_Assembly_Routines.md) — what stays in assembly regardless.
 

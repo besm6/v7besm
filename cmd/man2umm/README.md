@@ -9,7 +9,7 @@ pages already sitting in [`../awk/`](../awk/), [`../make/`](../make/) and the re
 roff page that has to become a `.umm`. §"The procedure" below is how.
 
 It is a **host** tool and only a host tool — no `rootfs/` subdirectory, nothing runs it on the
-BESM-6, and nothing could: `b6cc` drives `b6parse`, which is strict C11, and there is no C++
+BESM-6, and nothing could: `b6cc` drives `vparse`, which is strict C11, and there is no C++
 cross-compiler for this machine. [`../sim/`](../sim/) and [`../fsutil/`](../fsutil/) are C++ for the
 same reason this is.
 

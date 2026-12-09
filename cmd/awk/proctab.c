@@ -1,7 +1,7 @@
 // The dispatch table execute() indexes by token, filled at startup.  v7 generated this
 // file by building and running proc.c; README.md says why that is gone.
 //
-// It cannot be a sparse static initializer: b6lower ignores designated initializers.
+// Not a sparse static initializer: c-compiler's b6lower ignored designated initializers.
 #include "awk.h"
 #include "y.tab.h"
 

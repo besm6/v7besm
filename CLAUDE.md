@@ -17,9 +17,10 @@ A port of **Unix v7 to the BESM-6**, a Soviet 48-bit-word mainframe.
 **The narrative lives in the per-directory READMEs, and that is where to look before touching
 anything**: `kernel/README.md` and `doc/Besm6_Kernel_Reference.md` (memory model, hardware
 rules), `cmd/README.md` (the twelve-point porting recipe and the table of what was refused), and
-most `cmd/<prog>/`. Two things are external: the C cross-compiler
-<https://github.com/besm6/c-compiler/>, supplying `libruntime.a`'s `b$*` helpers and the ten
-freestanding headers, and SIMH <https://github.com/besm6/simh/tree/master/BESM6/>.
+most `cmd/<prog>/`. Two things are external: the C cross-compiler vcc
+<https://github.com/sergev/vcc/> (`/home/vak/Project/Claude/vcc`), supplying the three passes,
+`libruntime.a`'s `b$*` helpers and the ten freestanding headers, all installed under
+`<prefix>/share/vcc/besm6`, and SIMH <https://github.com/besm6/simh/tree/master/BESM6/>.
 
 ## Building
 
@@ -64,7 +65,7 @@ cannot guard, and both bind in practice: **no struct may exceed 4,096 words** (a
 stack**, where a long function costs 1.5–2 words per source line before any array.
 `cmd/README.md` §6 is the account.
 
-**The root image has 867 free blocks of 2000**, the `/usr` pack 1,115 and the test pack 1,686.
+**The root image has 932 free blocks of 2000**, the `/usr` pack 1,126 and the test pack 1,694.
 **Take the number from a build** — `b6fsutil` prints it on every image — rather than from this
 sentence, which has drifted before. Which disk you are spending depends on the `DEST`: a
 `usr/…` path costs the `/usr` pack, everything else the root. Budget more than the program: a directory it needs is a
@@ -78,7 +79,7 @@ can cross 3072 bytes and cost a block that looked free. `cmd/README.md` §7 is t
 second native build needs that subdirectory, `cmd/<x>` being added above the `B6RUNTIME_LIB`
 guard where `b6_prog()` does not yet exist. Size profiles are keyed on the `besm6` macro `b6cpp`
 predefines (`cmd/cpp/defs.h`, `cmd/as/as.h`, `cmd/ld/intern.h`, `cmd/yacc/dextern.h`,
-`cmd/lex/ldefs.h`). **Native `cc` cannot compile C** — `b6parse`, `b6lower`, `b6codegen` cannot
+`cmd/lex/ldefs.h`). **Native `cc` cannot compile C** — `vparse`, `vlower`, `vgenbesm6` cannot
 be built for the target — and says so. `yacc` and `lex` each stage a data file too,
 `/usr/lib/yaccpar` and `/usr/lib/lex/ncform`, and neither will run without its own; `ccom`'s
 `/usr/lib/ccom.err` holds its error texts (`B6CCOMERR` under `b6sim`). Where a
@@ -102,11 +103,7 @@ do **not** — a half-word leaves the cursor unaligned. Two consequences: **a st
 must be a whole number of words** or the path dies after the first refill, and **every
 relational lowers to an out-of-line call** (`b$ge`, `b$lt`, …), even `x >= 0` in an `if`.
 
-Traps: **`b6lower` ignores designated initializers**, initializing positionally and silently;
-an **unsuffixed octal or hex constant too big for an `int` stays a negative `int`**, silently
-(`0x10000000000 > 1` is 0; add `U`); **enumerators vanish when the `enum` specifier also declares
-a name** (`typedef enum { A } t;` — declare the `enum` alone, then name it); an **array of structs
-needs its inner braces** (`cmd/cc/README.md`, "What the external passes get wrong"); there is **no
+Traps: there is **no
 `int64_t`** (an `int` is 41 bits, an `unsigned` exactly 48, so only what holds a whole word
 becomes `uword_t`); a **`double` is one word** (5.42e-20 … 9.22e+18, twelve digits) and a
 **floating overflow is a machine FAULT** that `kernel/trap.c` turns into `SIGFPE`, so a range
@@ -160,8 +157,8 @@ pack** existed and are now `/test/*` on `test3077.disk`. Nothing mounts it autom
 `md7` the test pack. All eight have raw twins (`/dev/rmd0`…`/dev/rmd7`); `rmd4`–`rmd6` are the
 unassigned ones, and are what a manual page should name when it wants scratch.
 
-**Porting v7 userland**: read `cmd/README.md`, the twelve-point recipe. `b6parse` is **strict
-C11** — no implicit `int`, no K&R parameter lists — but what bites is that v7 assumes `int` and
+**Porting v7 userland**: read `cmd/README.md`, the twelve-point recipe. `vparse` is **strict
+C11** — no implicit `int`, no K&R parameter lists, no shadowing — but what bites is that v7 assumes `int` and
 `char *` are the same thing: a flag packed into bit 0 of a pointer, a mask rounding to a word
 assuming `BYTESPERWORD`, pointer casts that *floor* rather than round. Also: `long` is one
 word; `BSIZE` is 3072 bytes but tools report 1024-byte blocks; `DIRSIZ` 18. **`opendir(3)` is how
@@ -258,8 +255,9 @@ peripherals and `002 «рег»` (`mod`) for CPU registers. Devices answer throu
 const/text/data/bss sizes), serialized by `cmd/libaout` with a **6-byte word**. `b6as` uses
 AT&T syntax with Madlen mnemonics, `b6disasm` the same (`-b` for Cyrillic BEMSH).
 
-**`b6cc` is a driver**, not a compiler: `b6cpp` → `b6parse` → `b6lower` → `b6codegen` → `b6as`
-→ `b6ld`, the middle three external; `-O`/`-g` are no-ops. **`b6sim`** interprets one a.out and
+**`b6cc` is a driver**, not a compiler: `b6cpp` → `vparse` → `vlower -t besm6` → `vgenbesm6` →
+`b6as` → `b6ld`, the middle three vcc's (overrides `VCC_PARSE`, `VCC_LOWER`, `VCC_GEN`);
+`-O`/`-g` are no-ops. **`b6sim`** interprets one a.out and
 traps `$77 N` to run v7 syscall `N` on the host (numbers from `kernel/sysent.c`; args below
 `r15`, last in the accumulator, result in the accumulator, errno in `r14`), and **serves the
 target's `etc/`, not the build machine's**, from `cmd/sim/etcfiles.cpp`.

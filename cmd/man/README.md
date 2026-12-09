@@ -114,9 +114,8 @@ table
 static MANDIR list1[] = { "cat1", "1st", "cat8", "8th", … };
 ```
 
-is a **brace-elided initializer of an array of structs**, which `b6lower` refuses ("Cannot
-initialize aggregate type with scalar value"; `../cc/README.md`, "What the external passes get
-wrong"). It was put down then to the string literal for the `char *` member, which with the inner
+is a **brace-elided initializer of an array of structs**, which c-compiler's `b6lower` refused
+("Cannot initialize aggregate type with scalar value"; vcc, the compiler now, accepts it). It was put down then to the string literal for the `char *` member, which with the inner
 braces initializes fine. It would have gone anyway — the `cat?` directories do not exist here — but it
 is worth recording that the flat array above was not a matter of taste.
 

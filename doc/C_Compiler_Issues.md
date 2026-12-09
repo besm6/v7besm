@@ -1,11 +1,13 @@
-# Issues for the external C compiler
+# Issues of the former external C compiler
 
-Drafts of bug reports for [besm6/c-compiler](https://github.com/besm6/c-compiler/), the source
-of `b6parse`, `b6lower` and `b6codegen`. Neither has been filed yet. Both reproduce on
-2026-12-09 with c-compiler `248351a`, the passes installed in `~/.local/bin` that day. The
-messages come from `b6lower`; whether either begins in `b6parse` is not established, so no
-pass is named. `cmd/cc/README.md`, "What the external passes get wrong", is the short account
-for this tree.
+Two bug reports drafted for [besm6/c-compiler](https://github.com/besm6/c-compiler/), the source
+of `b6parse`, `b6lower` and `b6codegen`, which this tree compiled with until 2026-12-09. Neither
+was filed, and neither applies any more: the tree now compiles with
+[vcc](https://github.com/sergev/vcc/), which gets both right — checked on 2026-12-09 with the
+programs below, compiled by `b6cc` through `vparse`, `vlower` and `vgenbesm6` and run under
+`b6sim`. Both reproduced that same day with c-compiler `248351a`. They stay as a record: code
+written around them (`cmd/cc/README.md`, "What the external passes get wrong") need not be
+rewritten, and the programs are the regression probes if the compiler changes again.
 
 ---
 

@@ -17,7 +17,7 @@ for f in "$here/ops.s" "$root/cmd/ccom/lib/packed.s" "$root/cmd/ccom/lib/ptr.s" 
     $B6AS "$f" -o "$(basename "$f" .s).o" || exit 1
 done
 $B6LD "$lib/crt0.o" main.o ops.o packed.o ptr.o width.o -o cp \
-    -L"$lib" -L"$HOME/.local/share/besm6/lib" -lc -lruntime || exit 1
+    -L"$lib" -L"$HOME/.local/share/vcc/besm6/lib" -lc -lruntime || exit 1
 "$b/sim/b6sim" cp || exit 1
 "$b/nm/b6nm" cp >nm
 for k in 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16; do

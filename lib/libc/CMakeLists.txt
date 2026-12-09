@@ -111,7 +111,7 @@ add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/libc.a
 
 add_custom_target(libc ALL DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/libc.a ${CRT0_O})
 
-# Install beside the c-compiler's libruntime.a in share/besm6/lib, where b6cc's find_crt0()
+# Install into share/besm6/lib, where b6cc's find_crt0()
 # names crt0.o outright and add_default_libdirs() puts a -L for the implicit -lc.  install()
 # preserves the source timestamps, which matters: b6ld calls a randomized archive out of date
 # when its mtime is newer than the date in __.SYMDEF (cmd/ld/library.c), and this keeps

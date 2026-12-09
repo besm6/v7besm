@@ -21,7 +21,7 @@ make run                # runs its size check (ctest label `rootfs') with the re
 ```
 
 Two conditions gate it, both shared with `kernel/` and `lib/`: the external
-[c-compiler](https://github.com/besm6/c-compiler/) must be installed (the top-level
+[vcc](https://github.com/sergev/vcc/) compiler must be installed (the top-level
 `CMakeLists.txt` guards on its `libruntime.a`), and libc must build, since the link is
 `crt0.o init.o -lc -lruntime` in exactly that order — the archive-scan contract in
 [`../../lib/README.md`](../../lib/README.md).

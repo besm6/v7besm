@@ -7,7 +7,7 @@
 # The old three-step bootstrap (`make && make install', then `make -C lib', then
 # `make -C lib install') is gone: compiling with the in-tree tools means lib no longer needs
 # the toolchain installed first, so it builds under the top-level `make' and installs under
-# `make install', beside the c-compiler's libruntime.a in share/besm6/lib.
+# `make install', into share/besm6/lib (vcc's libruntime.a is in share/vcc/besm6/lib).
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     cmake_minimum_required(VERSION 3.10)
     project(lib NONE)

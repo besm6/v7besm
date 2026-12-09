@@ -92,7 +92,7 @@ precedent is to delete a dead arm rather than carry it. The `#ifdef vax` arm wen
 it is how one knows nobody ever compiled it: it reads `"AS=as".` — a full stop where the comma
 should be.
 
-`/usr/bin/cc` on this image **cannot compile C** — `b6parse`, `b6lower` and `b6codegen` are host
+`/usr/bin/cc` on this image **cannot compile C** — `vparse`, `vlower` and `vgenbesm6` are host
 programs — so the `.c.o` rule fires and `cc` says so. That is a property of the image and not of
 `make`, and it is why the transcript below runs the implicit rule under `-n`.
 

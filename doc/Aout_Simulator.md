@@ -561,6 +561,6 @@ needs a full operating system:
 - [Assembler_Manual.md](Assembler_Manual.md) and [Linker_Manual.md](Linker_Manual.md) — the
   `b6as`/`b6ld` tools and the `a.out` format that `b6sim` loads
   ([`cross/besm6/b.out.h`](../cross/besm6/b.out.h)).
-- [besm6/c-compiler](https://github.com/besm6/c-compiler/) — the external C cross-compiler.
+- [vcc](https://github.com/sergev/vcc/) — the external C cross-compiler.
 - [besm6/simh](https://github.com/besm6/simh/tree/master/BESM6/) — the full-machine BESM-6
   emulator.

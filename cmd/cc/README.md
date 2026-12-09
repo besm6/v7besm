@@ -14,9 +14,9 @@ the machine cannot do.
 
 ```text
 b6cpp      preprocess    .c   -> .i
-b6parse    parse         .i   -> .ast
-b6lower    lower + opt   .ast -> .tac
-b6codegen  code gen      .tac -> .s
+vparse     parse         .i   -> .ast
+vlower     lower + opt   .ast -> .tac      (vlower -t besm6)
+vgenbesm6  code gen      .tac -> .s
 b6as       assemble      .s   -> .o
 b6ld       link          .o   -> a.out
 ```
@@ -37,40 +37,27 @@ in their place, which is how a run under `b6sim` can use the host's.
 `ccom` reads `cpp`'s line markers, so a message gives the line of the source, and of a header
 under that header's name.
 
-`b6parse`, `b6lower`, and `b6codegen` are the three passes of the external
-[c-compiler](https://github.com/besm6/c-compiler/); the rest are tools from this repo. Each
+`vparse`, `vlower`, and `vgenbesm6` are the three passes of the external
+[vcc](https://github.com/sergev/vcc/) compiler, its BESM-6 target; the rest are tools from this
+repo. Each
 sub-tool is resolved from `~/.local/bin` then `/usr/local/bin` — from `/usr/bin` alone on the
 machine itself, where the names carry no `b6` prefix — and can be overridden with a per-tool
-environment variable (`B6CPP`, `B6PARSE`, `B6LOWER`, `B6CODEGEN`, `B6CCOM`,
+environment variable (`B6CPP`, `VCC_PARSE`, `VCC_LOWER`, `VCC_GEN`, `B6CCOM`,
 `B6AS`, `B6LD`). **The
 overrides work in both builds and are not keyed on anything**: they are how a test points
 either driver at a tool that is not on its search path.
 
 ## What the external passes get wrong
 
-Four things `b6parse`/`b6lower` do not do as C11 says, each checked again on 2026-12-08 with the
-small program shown. Two stop the compile with a message; two are silent, which is why they are
-listed in `../../CLAUDE.md` too. None is fixed here, the passes being external; the reports to
-file upstream are drafted in `../../doc/C_Compiler_Issues.md`.
+Nothing that this tree has met. c-compiler, the external compiler before vcc, had four
+departures from C11, which are why some code here is written the long way round: designated
+initializers taken positionally, an unsuffixed octal or hex constant too big for an `int` left a
+negative `int`, enumerators lost when the `enum` specifier also declared a name, and brace
+elision refused in an array of structs. vcc does all four as C11 says, checked on 2026-12-09 with
+one program covering them; `../../doc/C_Compiler_Issues.md` keeps the probes.
 
-- **Designated initializers are ignored, silently.** The initializer is taken positionally:
-  `int a[4] = { [2] = 7, [0] = 5 };` gives `7 5 0 0`, not `5 0 7 0`, and
-  `struct { int x, y, z; } v = { .z = 3, .x = 1 };` sets `x` to 3 and `y` to 1. Write the
-  initializer in order.
-- **An unsuffixed octal or hex constant too big for an `int` stays an `int`, silently.** C makes
-  it `unsigned int` (§6.4.4.1p5); here it wraps into the 41-bit `int`, so `0x10000000000 > 1` is
-  0, `0x10000000000 < 0` is 1, and `_Static_assert(0x10000000000 > 1, "")` fails with
-  "_Static_assert failed". An unsigned product shows it too: `0x1FFFFFFFFFD * f` is the signed
-  product. Add `U`. `ccom` follows C here (`../ccom/README.md`, "Expression types").
-- **Enumerators are lost when the `enum` specifier also declares a name.**
-  `typedef enum { RED, GREEN } colour;`, `enum hue { RED, GREEN } v;` and, in a function,
-  `enum { RED, GREEN } x;` all leave `RED` and `GREEN` undefined: the first use stops with
-  "Fatal error: Symbol 'GREEN' not found". A specifier on its own works, `enum hue { RED, GREEN };`,
-  and a later `typedef enum hue colour;` or `enum hue v;` can name it.
-- **Brace elision in an array of structs is refused.** `struct { int a, b; } t[2] = { 1, 2, 3, 4 };`
-  stops with "Fatal error: Cannot initialize aggregate type with scalar value"; with the inner braces,
-  `{ { 1, 2 }, { 3, 4 } }`, it compiles, a string literal for a `char *` member included. This
-  is what `../at/README.md` met in v7's month table.
+What vcc keeps strict is deliberate: no implicit `int`, no K&R parameter lists, no GNU case
+ranges, and a declaration that shadows an outer one is an error.
 
 `b6cpp` had two bugs, both fixed in this tree on 2026-12-08 (`../cpp/README.md`, "Macros"): a `##`
 operand kept an argument's edge white space, and a function-like name ending a macro argument,
@@ -115,13 +102,14 @@ generation, emit assembly), and `-c` (stop after assembling, emit an object). Wi
 the objects are linked into an executable.
 
 `-Sbemsh` and `-Smadlen` stop after code generation just like `-S`, but additionally pass
-`--bemsh`/`--madlen` to `b6codegen` to select the emitted assembler dialect. Plain `-S` passes no
-dialect flag, so `b6codegen` uses its own default. When no `-o` name is given, the derived output
+`--bemsh`/`--madlen` to `vgenbesm6` to select the emitted assembler dialect. Plain `-S` passes no
+dialect flag, so `vgenbesm6` writes `b6as`'s own. When no `-o` name is given, the derived output
 file uses a dialect-matching extension: `.bemsh` for `-Sbemsh`, `.madlen` for `-Smadlen`, and `.s`
 for plain `-S`.
 
-When preprocessing, `b6cc` automatically adds the standard BESM-6 system include directory
-(`<prefix>/share/besm6/include`; `/usr/include` on the machine). `-nostdinc` suppresses that;
+When preprocessing, `b6cc` automatically adds the standard BESM-6 system include directories:
+`<prefix>/share/besm6/include`, this repo's, then `<prefix>/share/vcc/besm6/include`, vcc's
+freestanding headers; `/usr/include` alone on the machine. `-nostdinc` suppresses that;
 any user `-I` directories are still passed through.
 
 ## Linking
@@ -131,12 +119,13 @@ When linking (no `-E`/`-S`/`-c`), `b6cc` invokes `b6ld` with `-e _start` and:
 - prepends the **startup object** `crt0.o`, located under `<prefix>/share/besm6/lib` —
   `~/.local/share/besm6/lib` is tried first, then `/usr/local/share/besm6/lib`, and `/lib`
   alone on the machine. A missing `crt0.o` is a fatal error;
-- adds the standard library search directories (`-L…`) for those same prefixes;
+- adds the standard library search directories (`-L…`) for those same prefixes, then vcc's
+  `<prefix>/share/vcc/besm6/lib`;
 - closes the line with **two** implicit archives, `-lc` then `-lruntime`.
 
 `libc.a` and `crt0.o` are this repository's own, built by [`lib/libc`](../../lib/) and installed
-into `share/besm6/lib` by `make install`. `libruntime.a` beside them is the external
-[c-compiler](https://github.com/besm6/c-compiler/)'s, and holds the `b$*` compiler-support
+into `share/besm6/lib` by `make install`. `libruntime.a`, in `share/vcc/besm6/lib`, is the external
+[vcc](https://github.com/sergev/vcc/)'s, and holds the `b$*` compiler-support
 helpers (`b$save`, `b$ret`, `b$mul`, …) that every compiled function calls — it is the one piece
 of the link that cannot come from here.
 
@@ -158,7 +147,7 @@ neither `-l`), so a missing `crt0.o` is not an error in that mode.
 ## Reserved options
 
 `-O` and `-g` are accepted for compatibility but are currently no-ops: no optimizer mapping onto
-`b6lower` and no debug-info format have been defined for the BESM-6 toolchain yet.
+`vlower` and no debug-info format have been defined for the BESM-6 toolchain yet.
 
 ## Build & test
 
@@ -185,8 +174,8 @@ nothing else; and it is the **first that does not link `cmd/libaout`** — a dri
 | ---------------------- | ----------------------------------------------- | -------------- | --- |
 | sub-tool directories   | `$HOME/.local/bin`, `/usr/local/bin`            | `/usr/bin`     | there is no `$HOME` prefix on the image and no second toolchain to search past |
 | sub-tool names         | `b6cpp`, `b6as`, `b6ld`, …                      | `cpp`, `as`, `ld`, … | the `b6` prefix exists to tell these apart from the *host's* own `cpp`/`as`/`ld`; on the machine there are no others |
-| system include dir     | `<prefix>/share/besm6/include`                  | `/usr/include` | where v7 kept it, and where the image now carries it |
-| library dir and `crt0.o` | `<prefix>/share/besm6/lib`                    | `/lib`         | likewise |
+| system include dirs    | `<prefix>/share/besm6/include`, `<prefix>/share/vcc/besm6/include` | `/usr/include` | where v7 kept it, and where the image now carries it |
+| library dirs and `crt0.o` | `<prefix>/share/besm6/lib`, `<prefix>/share/vcc/besm6/lib` | `/lib`  | likewise |
 
 That is the entire table. **No size profile** — `cc` keeps no big table of anything, and the
 ceilings that dominated `cpp`, `as` and `ld` never came near it. The environment overrides are
@@ -237,9 +226,9 @@ character-identical in both builds, which no `#ifdef` here could have done.
 
 ### It cannot compile C
 
-**`cc foo.c` does not work on the machine, and that is not a defect of this port.** `b6parse`,
-`b6lower` and `b6codegen` are three programs of the external
-[c-compiler](https://github.com/besm6/c-compiler/) repository, which defines the language this
+**`cc foo.c` does not work on the machine, and that is not a defect of this port.** `vparse`,
+`vlower` and `vgenbesm6` are three programs of the external
+[vcc](https://github.com/sergev/vcc/) compiler, which defines the language this
 tree is written in; nothing here can add a `b6_prog()` to them, and no task proposes bringing
 them over. So the native driver says so, before the preprocessor runs rather than after:
 
@@ -327,7 +316,7 @@ links today, and adding one is a line in `B6_STAGE_LIB` and a stanza in the mani
 half is this repo's [include/](../../include/) and is staged from the *source* tree, so an edit
 is on the image without an install; the freestanding ten — `<stddef.h>`, `<stdarg.h>`,
 `<besm6.h>` and their fellows — are the external compiler's, which defines them, and are copied
-from where it installed them. The image cannot carry one half without the other: no `<stddef.h>`
+from where vcc installed them, `share/vcc/besm6/include`. The image cannot carry one half without the other: no `<stddef.h>`
 means no `<stdio.h>` either.
 
 The three cost **201 of the 793 blocks the image had free**, and 592 are left.

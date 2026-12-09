@@ -54,7 +54,7 @@ static const char *const ENV_WHITELIST[] = {
     "LANG",  "LC_ALL", "TERM",      "SHELL",     "PATH",  "HOME",
     "USER",  "LOGNAME", "TMPDIR",   "EDITOR",    "PAGER", "MANPATH",
     "MAKEFLAGS", "LINES",   "COLUMNS",
-    "B6CPP", "B6PARSE", "B6LOWER",  "B6CODEGEN", "B6AS",  "B6LD",
+    "B6CPP", "VCC_PARSE", "VCC_LOWER", "VCC_GEN", "B6AS", "B6LD",
     "B6CCOM",  "B6CCOM1", "B6CCOM2",
     "B6YACCPAR", "B6LEXFORM", "B6CCOMERR",
 };

@@ -55,7 +55,7 @@ macro(b6_test prog)
         COMMAND ${B6LD} ${_paths} -o ${prog} -L${B6LIBDIR} -lruntime
         COMMAND sh -c "${B6DISASM} -c ${prog} > ${prog}.dis"
         COMMAND sh -c "${B6NM} -n ${prog} > ${prog}.nm"
-        DEPENDS ${_paths}
+        DEPENDS ${_paths} ${B6LIBRUNTIME}
         WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
         COMMENT "b6ld ${prog}" VERBATIM)
     add_custom_target(${prog}_img DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/${prog})

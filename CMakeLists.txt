@@ -110,8 +110,9 @@ add_subdirectory(cmd/lex)
 # no -I of its own is found.  There is exactly one such tree, and this repo owns
 # the hosted half of it: the v7 headers, sys/ included, plus the few C11 ones
 # libc.a backs.  The freestanding half -- <stddef.h>, <stdarg.h>, <besm6.h> and
-# the rest of those ten -- is installed into the same directory by the external
-# c-compiler, which is what defines them; we do not ship copies.
+# the rest of those ten -- is the external vcc compiler's, which defines them and
+# installs them into its own share/vcc/besm6/include; b6cc searches that directory
+# second, and we do not ship copies.
 #
 # Installed from here rather than from lib/, which owns only the compiled libc.a/libm.a/crt0.o.
 # lib/ builds against this tree in the source directory (-I../include), so it needs no install
@@ -127,8 +128,8 @@ install(DIRECTORY include/ DESTINATION share/besm6/include
 # scripts/BesmCross.cmake).  Unlike the cmd/ tools above, none is
 # compiled by this project's host compiler -- all cross-compile with the b6* toolchain built
 # above (they use those in-tree targets directly, so a rebuilt tool relinks them with no
-# reinstall).  All still depend on the EXTERNAL c-compiler being installed, though -- b6cc's
-# b6parse/b6lower/b6codegen passes, its <besm6.h>, and libruntime.a all come from ~/.local (or
+# reinstall).  All still depend on the EXTERNAL vcc compiler being installed, though -- b6cc's
+# vparse/vlower/vgenbesm6 passes, its <besm6.h>, and libruntime.a all come from ~/.local (or
 # /usr/local) and are not built here.  Guard on that runtime so a fresh tree without the
 # external compiler still configures and builds the cmd/ tools; libruntime.a co-ships with the
 # passes and headers, so its presence is a good single signal.
@@ -138,7 +139,7 @@ install(DIRECTORY include/ DESTINATION share/besm6/include
 # it rather than each resolving the tools itself.
 #
 find_file(B6RUNTIME_LIB libruntime.a
-    PATHS $ENV{HOME}/.local/share/besm6/lib /usr/local/share/besm6/lib)
+    PATHS $ENV{HOME}/.local/share/vcc/besm6/lib /usr/local/share/vcc/besm6/lib)
 if(B6RUNTIME_LIB)
     message(STATUS "Found external runtime ${B6RUNTIME_LIB} -- building kernel/, lib/ and the rootfs")
     include(scripts/BesmCross.cmake)

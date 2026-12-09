@@ -25,8 +25,8 @@
 # main() character-identical in both builds.  lib/libc/gen/{strdup,mkstemp,atexit}.c
 # and ../README.md have the decisions.
 #
-# THE ONE THING THIS PROGRAM CANNOT DO IS COMPILE C.  b6parse, b6lower and
-# b6codegen are the external c-compiler repository's, which this one cannot add a
+# THE ONE THING THIS PROGRAM CANNOT DO IS COMPILE C.  vparse, vlower and
+# vgenbesm6 are the external vcc compiler's, which this one cannot add a
 # b6_prog() to, so `cc foo.c' on the machine stops after the preprocessor and says
 # so.  -E, -c on a .s or a .S, and a link all work.  ../README.md, "It cannot
 # compile C".

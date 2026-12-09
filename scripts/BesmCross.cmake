@@ -19,7 +19,7 @@ set(B6_SCRIPTS_DIR ${CMAKE_CURRENT_LIST_DIR})
 #  - Integrated in the top-level project, the tools are CMake targets already being built in
 #    build/, so use THOSE -- editing cmd/as, cmd/ld, ... and rebuilding then relinks with the
 #    fresh tool, no `make install' in between.  b6cc is a driver, though: it shells out to
-#    b6cpp/b6as/b6ld (ours) and b6parse/b6lower/b6codegen (the EXTERNAL c-compiler, not built
+#    b6cpp/b6as/b6ld (ours) and vparse/vlower/vgenbesm6 (the EXTERNAL vcc compiler, not built
 #    here).  B6CC_ENV points the three we build at the build tree via b6cc's per-tool env
 #    overrides; the external passes have no override and resolve from the install, as they must.
 #  - Standalone (`cmake -S kernel'/`-S lib'), no such targets exist, so fall back to the
@@ -77,11 +77,11 @@ find_program(BESM6 besm6)
 
 # libruntime.a (the b$* helpers) and besm6.h come from the EXTERNAL compiler's install, never
 # the build tree -- so locate the runtime directly rather than deriving it from b6cc (whose
-# build-tree path has no share/besm6/lib beside it).  Required: neither the kernel nor libc can
+# build-tree path has no share/vcc/besm6/lib beside it).  Required: neither the kernel nor libc can
 # link without it.  This is also the top-level guard's signal that the external compiler is
 # installed.
 find_file(B6LIBRUNTIME libruntime.a
-    PATHS $ENV{HOME}/.local/share/besm6/lib /usr/local/share/besm6/lib REQUIRED)
+    PATHS $ENV{HOME}/.local/share/vcc/besm6/lib /usr/local/share/vcc/besm6/lib REQUIRED)
 get_filename_component(B6LIBDIR ${B6LIBRUNTIME} DIRECTORY)
 
 # Where b6_prog() stages the native user programs, and where their libc comes from.  The

@@ -17,8 +17,9 @@ nothing.
 **Two owners share that installed directory.** The *freestanding* set — `stddef.h`,
 `stdarg.h`, `limits.h`, `float.h`, `stdbool.h`, `stdint.h`, `iso646.h`, `stdalign.h`,
 `stdnoreturn.h`, and `besm6.h` — belongs to the external
-[c-compiler](https://github.com/besm6/c-compiler/), which installs those ten from
-`libc/besm6/include/` and nothing else. They describe the *compiler*: its data model, its
+[vcc](https://github.com/sergev/vcc/) compiler, which installs those ten from its
+`libc/besm6/include/` into `<prefix>/share/vcc/besm6/include`, a directory `b6cc` searches
+after this one. They describe the *compiler*: its data model, its
 `<stdarg.h>` ABI, and the `__besm6_*` intrinsics it lowers to single instructions
 ([`../doc/Intrinsics.md`](../doc/Intrinsics.md)). This directory once carried copies of them
 and no longer does — a copy could only drift out of step with the back end that defines it.

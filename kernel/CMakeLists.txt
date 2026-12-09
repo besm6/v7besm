@@ -81,7 +81,7 @@ add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/unix
     COMMAND sh -c "${B6NM} -n unix > unix.nm"
     COMMAND sh -c "${B6DISASM} unix > unix.dis"
     COMMAND ${B6SIZE} -w unix
-    DEPENDS ${BESM6_O} ${CMAKE_CURRENT_BINARY_DIR}/libunix.a
+    DEPENDS ${BESM6_O} ${CMAKE_CURRENT_BINARY_DIR}/libunix.a ${B6LIBRUNTIME}
     WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
     COMMENT "b6ld unix" VERBATIM)
 

@@ -2,8 +2,8 @@
 # End-to-end unit tests for the b6cc driver: runs `b6cc -S` on a tiny C file and
 # checks the generated assembler output, the .S (preprocessed assembly) path
 # through b6cpp and b6as, and a real link down to an executable.  Paths to the
-# built b6cc, b6cpp, b6as and b6ld are injected at compile time; the c-compiler
-# passes (b6parse/b6lower/b6codegen) are found by the driver under ~/.local/bin |
+# built b6cc, b6cpp, b6as and b6ld are injected at compile time; vcc's
+# passes (vparse/vlower/vgenbesm6) are found by the driver under ~/.local/bin |
 # /usr/local/bin, and tests that need them are skipped gracefully when they are
 # not installed.  The link test additionally needs an installed libc.a/crt0.o
 # (from `make install'), and skips without it.

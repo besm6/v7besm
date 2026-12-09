@@ -62,7 +62,7 @@ today (that is how the kernel and the libraries are built).
 ## Try it
 
 You need [CMake](https://cmake.org/), a C++ compiler, the
-[BESM-6 C cross-compiler](https://github.com/besm6/c-compiler/) and the
+C cross-compiler [vcc](https://github.com/sergev/vcc/) installed (its BESM-6 target), and the
 [SIMH simulator](https://github.com/besm6/simh/tree/master/BESM6/) on your path as `besm6`.
 
 ```sh
@@ -112,7 +112,7 @@ cases across the cross-tools, the libraries, the staged programs and the booted 
 
 A **C compiler on the machine**, and only that. `cpp`, `as`, `ld`, `yacc`, `lex` and the binutils
 are host tools and `/usr/bin` programs both, but `/usr/bin/cc` cannot compile C and says so: the
-three passes between them — `b6parse`, `b6lower`, `b6codegen` — come from an external compiler
+three passes between them — `vparse`, `vlower`, `vgenbesm6` — come from an external compiler
 that cannot be built for this target.
 
 Everything else is either here or deliberately refused: the typesetting suite, the tape
@@ -169,7 +169,7 @@ this machine; most `cmd/<program>/` directories have a `README.md` of their own.
 
 ## Related projects
 
-- [besm6/c-compiler](https://github.com/besm6/c-compiler/) — the C cross-compiler.
+- [vcc](https://github.com/sergev/vcc/) — the C cross-compiler.
 - [besm6/simh](https://github.com/besm6/simh/tree/master/BESM6/) — the hardware simulator.
 - [Braam](https://braamix.github.io) — the operating system in a browser tab that
   [braam/](braam/) puts this Unix inside, and its BESM-6 simulator port.

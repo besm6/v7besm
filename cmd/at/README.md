@@ -98,8 +98,8 @@ with **no environment at all** and nothing would have said so. `b6nm` over the f
 shows one `environ`, and it is `crt0`'s.
 
 **The month table lost its struct.** v7 kept `{ char *mname; int mlen; }` in one array, its
-initializer brace-elided, which `b6lower` refuses ("Cannot initialize aggregate type with scalar
-value"; `../cc/README.md`, "What the external passes get wrong"). It was taken then for the
+initializer brace-elided, which c-compiler's `b6lower` refused ("Cannot initialize aggregate type
+with scalar value"; vcc, the compiler now, accepts it). It was taken then for the
 `char *` member, which with the inner braces initializes fine. Two parallel arrays, and the loops
 index rather than walk.
 

@@ -4,7 +4,7 @@
 # top-level `make' agree on a single set of artifacts.
 #
 # The kernel cross-compiles with the IN-TREE b6* tool targets, so no `make install' of this
-# repo is needed first.  What the top-level configure does need is the EXTERNAL c-compiler:
+# repo is needed first.  What the top-level configure does need is the EXTERNAL vcc compiler:
 # it wires kernel/ in only when that compiler's libruntime.a is installed, and before then
 # these targets report a missing CMake target.
 # kernel/ can also still be built in isolation: `cmake -S kernel -B <dir> && cmake --build <dir>'.

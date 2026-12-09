@@ -54,7 +54,7 @@ Twelve things that are true of **every** port.
 
 ### 1. The C11 pass, which is mechanical
 
-`b6parse` is strict C11: no implicit `int`, no K&R parameter lists, no untyped `register i;`, no
+`vparse` is strict C11: no implicit `int`, no K&R parameter lists, no untyped `register i;`, no
 `char *malloc();` re-declarations. Prototypes and explicit return types everywhere, `static` on
 file-scope objects. [init/README.md](init/README.md) is the small worked example,
 [sh/README.md](sh/README.md) the large one.

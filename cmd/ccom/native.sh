@@ -16,6 +16,6 @@ for u in lex out types expr gen parse stmt cgstmt decl work irw main1 irr; do
 done
 cd "$dir" || exit 1
 "$b/ld/b6ld" "$bld/lib/libc/crt0.o" main1.o work.o decl.o stmt.o parse.o expr.o types.o lex.o irw.o "$@" -o ccom1 \
-    "$b/ccom/lib/libccom.a" -L"$bld/lib/libc" -L"${B6LIBDIR:-$HOME/.local/share/besm6/lib}" -lc -lruntime
+    "$b/ccom/lib/libccom.a" -L"$bld/lib/libc" -L"${B6LIBDIR:-$HOME/.local/share/vcc/besm6/lib}" -lc -lruntime
 "$b/ld/b6ld" "$bld/lib/libc/crt0.o" irr.o cgstmt.o gen.o types.o out.o "$@" -o ccom2 \
-    "$b/ccom/lib/libccom.a" -L"$bld/lib/libc" -L"${B6LIBDIR:-$HOME/.local/share/besm6/lib}" -lc -lruntime
+    "$b/ccom/lib/libccom.a" -L"$bld/lib/libc" -L"${B6LIBDIR:-$HOME/.local/share/vcc/besm6/lib}" -lc -lruntime

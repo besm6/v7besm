@@ -101,7 +101,8 @@ libc (`errno`, `frexp`, `ldexp`, `modf`), libcurses calls into libtermcap (`tget
 `tgoto`, `tputs`) and libc, libtermcap calls into libc (`getenv`, `open`, `read`,
 `write`, the string routines), libc calls the `b$*` helpers, and none of them calls back.
 `libruntime.a` comes from the external
-[c-compiler](https://github.com/besm6/c-compiler/) and supplies **nothing but** those helpers.
+[vcc](https://github.com/sergev/vcc/) compiler, in `share/vcc/besm6/lib`, and supplies **nothing
+but** those helpers.
 
 One hazard is silent: a routine missing from `libc.a` can be satisfied from `libruntime.a`
 instead of failing to link. Relink without it and read the errors — every undefined name must
