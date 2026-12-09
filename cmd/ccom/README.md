@@ -819,6 +819,22 @@ was the m-mode multiply, low 40 bits, and an inline reciprocal division, exact b
 `test/run/154_usual_conversions.p2c` prints what a `b6cc` build of it prints, but for the big
 literals, which `b6cc` types `int`.
 
+`unsigned short` is 40 bits (2026-12-09), for the product the old `unsigned` had: an `int` holds
+every value, so it promotes to `int` as C has it, and an `int` product whose operands are both
+known to lie in 0 .. 2^40-1 -- an `unsigned short`, a `char`, a `bool`, a constant in range, or
+such a product (`inUs40` in `types.p2c`) -- is `a*x; yta 64`, the low 40 bits of the product
+without `c$mi`'s sign. So `(unsigned short)words * 6` is three instructions and no call
+(`test/run/49_unsigned_short.p2c`). Nothing is reduced at run time: a value stored in one is the
+program's promise to stay below 2^40, as an `int`'s is not to overflow, and `us + 1` at 2^40-1 is
+just that overflow, since `USHRT_MAX` is `INT_MAX` here. A constant converted to one is reduced,
+at compile time (`toUs40`), so `unsigned short a = -1` is 2^40-1. `b6cc` has it the whole word,
+its `<limits.h>` saying `USHRT_MAX` is 2^48-1, and multiplies it by `b$mul`; a value it stores can
+have bits above 40, which the cheap multiply would read as an exponent. In the IR it is built-in
+type 8, 7 being the code for a record that follows. Two things came with it: a run of specifiers
+with `unsigned` anywhere in it is unsigned, where `unsigned long` and `unsigned short` had been
+`int`; and a cast or `sizeof` takes a run of type keywords, `(unsigned int)x` and `(long long)x`
+having been errors.
+
 The units keep to `int` where it is enough, so that none of this reaches them but a power of two:
 `typeSize` returns `int`, `__besm6_anx`'s `unsigned` is cast, and `10U *`, `48U` and the like lost
 the `U` that once bought the cheaper multiply.

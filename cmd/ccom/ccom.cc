@@ -1174,11 +1174,13 @@ TPtr voidType, voidPtr;
 int64_t opPrec[64];
 TPtr BooleanType;
 TPtr IntegerType;
-// This machine has one integer but not one multiply: 'unsigned' is a type of
-// its own only so that a product of unsigned operands takes the multiply the
-// m- mode takes.  Everything else treats the two alike -- typeCheck holds any
-// two non-enum scalars compatible -- which is what isIntTyp is for.
+// 'unsigned' is the whole word, its arithmetic b6cc's helpers; 'unsigned
+// short' is 40 bits, which an int holds, so it promotes to int and a product
+// of two takes the multiply without C/MI's sign.  typeCheck holds any two
+// non-enum scalars compatible, and isIntTyp takes all three integers.
 TPtr UnsignedType;
+TPtr UshortType;
+static const int64_t MASK40 = (1L << 40) - 1;   // an unsigned short's bits
 TPtr RealType;
 TPtr CharType;
 TPtr charPtrType, flatMemType;
@@ -1812,6 +1814,32 @@ ExprPtr mkIntLit(int64_t val)
     return n;
 } /* mkIntLit */
 
+// A value known to lie in 0 .. 2^40-1, an unsigned short's range: what an
+// unsigned short, a char or a bool holds, a constant in it, and the product
+// of two such, which keeps its low 40 bits.
+bool inUs40(ExprPtr e)
+{
+    if (e->op == GETENUM)
+        return e->vt.typ.p.pk == kindScalar and
+               ((e->num1 & MASK48) >> 40) == 0;
+    if (e->op == IMULOP)
+        return inUs40(e->expr1) and inUs40(e->expr2);
+    return e->vt.typ == UshortType or e->vt.typ == CharType or
+           e->vt.typ == BooleanType;
+} /* inUs40 */
+
+ExprPtr mkExprFold(Operator op, TPtr resTyp, ExprPtr e1, ExprPtr e2);
+
+// A constant converted to an unsigned short keeps its low 40 bits, as C
+// reduces it, at no cost; anything else is the program's promise to stay
+// below 2^40, and goes unreduced.
+ExprPtr toUs40(TPtr dest, ExprPtr e)
+{
+    if (dest != UshortType or e->op != GETENUM or inUs40(e))
+        return e;
+    return mkExprFold(SETAND, UshortType, e, mkIntLit(MASK40));
+} /* toUs40 */
+
 /* The byte a char pointer points at.  flatMemVar stands for memory; the
    `index' is a fat pointer, the word address below and the byte's shift in the
    exponent. */
@@ -2014,7 +2042,7 @@ ExprPtr bldIncDec(ExprPtr lval, bool isInc, bool isPost)
     }
     step = eltStep(lval->vt.typ);
     if (step == 0) {
-        t = IntegerType;
+        t = lval->vt.typ == UnsignedType ? UnsignedType : IntegerType;
         step = 1;
     } else
         t = lval->vt.typ;
@@ -3303,7 +3331,7 @@ void errAndSkip(int64_t errNo, int64_t toset)
 // "an int" takes either.
 bool isIntTyp(TPtr t)
 {
-    return t == IntegerType or t == UnsignedType;
+    return t == IntegerType or t == UnsignedType or t == UshortType;
 } /* isIntTyp */
 
 // C's integer promotion: a char, a bool, an enum or an int:N is an int.
@@ -5728,7 +5756,12 @@ regen:
                     }
                     tryFlip(true, otherIns);
                     insnList->tail->mode = 1;
-                    addToInsnList(macro + mcMULTI);
+                    // Two operands below 2^40 want no sign put back: the low
+                    // 40 bits of the product are Y's, and that is all the
+                    // product an unsigned short keeps.
+                    addToInsnList(inUs40(exprToGen->expr1) and
+                                  inUs40(exprToGen->expr2)
+                                  ? KYTA+64 : macro + mcMULTI);
                     break;
                 case opfSHIFT:
                     if (not arg2Const)
@@ -6684,7 +6717,9 @@ TPtr readTypeName()
 {
     TPtr nameBase = symType;
     bool fwd = false;
-    if (has(Bits(STRUCTSY, UNIONSY, ENUMSY, CONSTSY), SY)) {
+    // A type keyword goes through parseTypeRef too, which takes a run of
+    // them: 'unsigned short', 'long long'.
+    if (has(Bits(STRUCTSY, UNIONSY, ENUMSY, CONSTSY) | Bits(TYPESY), SY)) {
         nameBase = parseTypeRef(skipToSet | Bits(RPAREN, COMMA));
         fwd = isForwardRef;
     } else
@@ -7215,6 +7250,7 @@ notAType:             error(errNotAType);
             inSymbol();
         }
     } else if (SY == IDENT or SY == TYPESY) {
+        bool shortSeen = SY == TYPESY and curIdent == toText("short");
         if (SY == TYPESY) {
             ts.curType = symType;
         } else if (hashTravPtr == NULL and inTypeDef) {
@@ -7234,18 +7270,21 @@ notAType:             error(errNotAType);
             goto notAType;
         inSymbol();
         // A run of type specifiers is one type: 'short', 'long' and 'int'
-        // carry int, and an 'unsigned' anywhere in the run makes it unsigned.
-        // A later specifier that is not an integer wins, making 'unsigned
-        // char' a char.  Only a built-in type keyword is taken -- a typedef
-        // name is raised to TYPESY by markTypeSym, which does not run here.
-        bool unsSeen = ts.curType == UnsignedType;
+        // carry int, and an 'unsigned' anywhere in the run makes it unsigned,
+        // 'unsigned short' the 40-bit one.  A later specifier that is not an
+        // integer wins, making 'unsigned char' a char.  Only a built-in type
+        // keyword is taken -- a typedef name is raised to TYPESY by
+        // markTypeSym, which does not run here.
+        bool unsSeen = ts.curType == UnsignedType or ts.curType == UshortType;
+        shortSeen = shortSeen or ts.curType == UshortType;
         while (isIntTyp(ts.curType) and SY == TYPESY) {
             unsSeen = unsSeen or symType == UnsignedType;
+            shortSeen = shortSeen or curIdent == toText("short");
             ts.curType = symType;
             inSymbol();
         }
-        if (unsSeen and ts.curType == IntegerType)
-            ts.curType = UnsignedType;
+        if (unsSeen and isIntTyp(ts.curType))
+            ts.curType = shortSeen ? UshortType : UnsignedType;
         if (isIntTyp(ts.curType) and SY == COLON) {
             inSymbol();
             if (SY != INTCONST)
@@ -7623,6 +7662,7 @@ void convAssign(TPtr dest, ExprPtr & value, bool charPtrs, int errNo)
         not (charPtrs and isCharPtr(dest) and isCharPtr(value->vt.typ)))
         error(errNo);
     convPtr(dest, value);
+    value = toUs40(dest, value);
 } /* convAssign */
 
 bool areTypesCompatible(ExprPtr & other)
@@ -8219,6 +8259,7 @@ void factor()
                     curExpr = decayArray(curExpr);
                 castArith(eltTyp, curExpr);
                 convPtr(eltTyp, curExpr);
+                curExpr = toUs40(eltTyp, curExpr);
                 if (typeSize(curExpr->vt.typ) != typeSize(eltTyp))
                     error(errNeedOtherTypesOfOperands);
                 // A register pointer's name typed other than as a pointer is
@@ -8538,8 +8579,10 @@ void parsePrc(int64_t minPrec)
                 else
                     error(33); /*errIllegalTypesForAssignment*/
             }
-            if (oper == ASSIGNOP)
+            if (oper == ASSIGNOP) {
                 convPtr(arg1Type, curExpr);
+                curExpr = toUs40(arg1Type, curExpr);
+            }
             if (oper != ASSIGNOP)
                 curExpr = mkExpr(RMWASSIGN, arg1Type,
                                  leftExpr, curExpr);
@@ -8660,7 +8703,7 @@ static void irOpen(int64_t kind)
 }
 
 // The records the code generator knows by identity, which both passes make
-// for themselves: 1 to 6 in a type word.
+// for themselves: 1 to 6 and 8 in a type word, 7 saying a record follows.
 static int64_t irBuiltin(TypesPtr r)
 {
     TypesPtr reps[] = { BooleanType.rep(), IntegerType.rep(),
@@ -8669,6 +8712,8 @@ static int64_t irBuiltin(TypesPtr r)
     for (int i = 0; i < 6; ++i)
         if (r == reps[i])
             return i + 1;
+    if (r == UshortType.rep())
+        return 8;
     return 0;
 }
 
@@ -9986,6 +10031,10 @@ static TPtr irTypeIn()
     int64_t code = w & 077777;
     if (code == 0)
         return t;
+    if (code == 8) {
+        t.setRep(UshortType.rep());
+        return t;
+    }
     if (code < 7) {
         TypesPtr reps[] = { BooleanType.rep(), IntegerType.rep(),
                             UnsignedType.rep(), CharType.rep(), voidPtr.rep(),
@@ -10812,6 +10861,7 @@ static int64_t initItem(IdentRecPtr var, int64_t start)
         addAddrItem(addrSym, 0, addrRest);
         return 1;
     }
+    curExpr = toUs40(dest, curExpr);
     takeConstFromExpr();
     int64_t v = curVal.ii;
     myrollup(scratch);
@@ -11478,6 +11528,7 @@ void parseConstDeclValue(TPtr declared, TPtr &typ, Word &value)
     if (not typeCheck(declared, curExpr->vt.typ) and
         not castArith(declared, curExpr))
         error(33); /* errIllegalTypesForAssignment */
+    curExpr = toUs40(declared, curExpr);
     takeConstFromExpr();
     typ = declared;
     value = curVal;
@@ -11643,6 +11694,7 @@ static void initBuiltins()
     BooleanType = mkScalar(2, 1);
     IntegerType = mkScalar(100000, 48);
     UnsignedType = mkScalar(100000, 48);
+    UshortType = mkScalar(100000, 48);
     CharType = mkScalar(256, 8);
 
     /* kindReal and kindVoid carry no payload: no descriptor record. */

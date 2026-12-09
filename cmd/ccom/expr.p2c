@@ -164,7 +164,7 @@ inptr icand;
 // int and unsigned are one integer in all but the multiply, so a test for
 // "an int" takes either.
 extern int isIntTyp(tptr t) {
-    return t == intType || t == uintType;
+    return t == intType || t == uintType || t == ushortType;
 } /* isIntTyp */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -661,6 +661,16 @@ eptr idx;
 } /* rmwLval */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* A constant converted to an unsigned short keeps its low 40 bits, as C
+   reduces it, at no cost; anything else is the program's promise to stay
+   below 2^40, and goes unreduced. */
+extern eptr toUs40(tptr dest, eptr e) {
+    if (dest != ushortType || e->op != GETENUM || inUs40(e))
+        return e;
+    return mkExprFold(SETAND, ushortType, e, mkIntLit(MASK40));
+} /* toUs40 */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 extern eptr bldIncDec(eptr lval, int isInc, int isPost) {
 eptr one, rmw;
 operator op;
@@ -680,7 +690,7 @@ int step;
     }
     step  =  eltStep(lval->typ);
     if (step == 0) {
-        t  =  intType;
+        t  =  lval->typ == uintType ? uintType : intType;
         step  =  1;
     } else
         t  =  lval->typ;
@@ -804,6 +814,7 @@ extern void convAssign(tptr dest, eptr *value, int charPtrs, int errNo) {
         ! (charPtrs && isCharPtr(dest) && isCharPtr((*value)->typ)))
         error(errNo);
     convPtr(dest, value);
+    *value  =  toUs40(dest, *value);
 } /* convAssign */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%

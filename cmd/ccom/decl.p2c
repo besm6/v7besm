@@ -250,7 +250,9 @@ tptr readTypeName() {
 declarator d;
 tptr nameBase;
 int wasOptional, fwd  =  false;
-    if (has(Bits(STRUCTSY, UNIONSY, ENUMSY, CONSTSY), SY)) {
+    /* A type keyword goes through parseTypeRef too, which takes a run of
+       them: 'unsigned short', 'long long'. */
+    if (has(Bits(STRUCTSY, UNIONSY, ENUMSY, CONSTSY) | Bits(TYPESY), SY)) {
         nameBase  =  parseTypeRef(skipToSet | Bits(RPAREN, COMMA));
         fwd  =  isForwardRef;
     } else {
@@ -773,7 +775,7 @@ int recIsLsb, fieldIsInt, fieldIsNarrow, declWidth, anonymous;
 tptr parseTypeRef(int skipTarget) {
 int typeIsUnion;
 trstate savedTs;
-int bitWidth, span, rangeCnt, curDim, unsSeen;
+int bitWidth, span, rangeCnt, curDim, unsSeen, shortSeen;
 int nextEnum, hasExplicit, enumName, enumBucket, enumLookup;
 tptr tempType;
 int ranges[20];
@@ -898,6 +900,7 @@ notAType:             error(errNotAType);
             inSymbol();
         }
     } else if (has(Bits(IDENT, TYPESY), SY)) {
+        shortSeen  =  SY == TYPESY && curIdent == t'short';
         if (SY == TYPESY) {
             ts.curType  =  symType;
         } else if ((hashTravPtr == NULL) && inTypeDef) {
@@ -917,18 +920,21 @@ notAType:             error(errNotAType);
             goto notAType;
         inSymbol();
         /* A run of type specifiers is one type: 'short', 'long' and 'int'
-           carry int, and an 'unsigned' anywhere in the run makes it unsigned.
-           A later specifier that is not an integer wins, making 'unsigned
-           char' a char.  Only a built-in type keyword is taken -- a typedef
-           name is raised to TYPESY by markTypeSym, which does not run here. */
-        unsSeen  =  ts.curType == uintType;
+           carry int, and an 'unsigned' anywhere in the run makes it unsigned,
+           'unsigned short' the 40-bit one.  A later specifier that is not an
+           integer wins, making 'unsigned char' a char.  Only a built-in type
+           keyword is taken -- a typedef name is raised to TYPESY by
+           markTypeSym, which does not run here. */
+        unsSeen  =  ts.curType == uintType || ts.curType == ushortType;
+        shortSeen  =  shortSeen || ts.curType == ushortType;
         while (isIntTyp(ts.curType) && (SY == TYPESY)) {
             unsSeen  =  unsSeen || symType == uintType;
+            shortSeen  =  shortSeen || curIdent == t'short';
             ts.curType  =  symType;
             inSymbol();
         }
-        if (unsSeen && ts.curType == intType)
-            ts.curType  =  uintType;
+        if (unsSeen && isIntTyp(ts.curType))
+            ts.curType  =  shortSeen ? ushortType : uintType;
         if (isIntTyp(ts.curType) && (SY == COLON)) {
             inSymbol();
             if (SY != INTCONST)

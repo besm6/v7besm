@@ -1886,7 +1886,12 @@ regen:
                     }
                     tryFlip(true, otherIns);
                     insnList->tail->mode  =  1;
-                    addToInsnList(macro + mcMULTI);
+                    /* Two operands below 2^40 want no sign put back: the low
+                       40 bits of the product are Y's, and that is all the
+                       product an unsigned short keeps. */
+                    addToInsnList(inUs40(exprToGen->expr1) &&
+                                  inUs40(exprToGen->expr2)
+                                  ? KYTA + 64 : macro + mcMULTI);
                     break;
                 case opfSHIFT:
                     if (!arg2Const) {

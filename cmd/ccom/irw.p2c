@@ -45,7 +45,7 @@ static void irOpen(int kind) {
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 /* The records the code generator knows by identity, which both passes make
-   for themselves: 1 to 6 in a type word. */
+   for themselves: 1 to 6 and 8 in a type word, 7 saying a record follows. */
 static int irBuiltin(typptr r) {
     if (r == boolType.p.rep) return 1;
     if (r == intType.p.rep) return 2;
@@ -53,6 +53,7 @@ static int irBuiltin(typptr r) {
     if (r == charType.p.rep) return 4;
     if (r == voidPtr.p.rep) return 5;
     if (r == flatMemType.p.rep) return 6;
+    if (r == ushortType.p.rep) return 8;
     return 0;
 } /* irBuiltin */
 //

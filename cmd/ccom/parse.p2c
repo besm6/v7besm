@@ -451,6 +451,7 @@ tptr eltTyp;
                 curExpr = decayArray(curExpr);
             castArith(eltTyp, &curExpr);
             convPtr(eltTyp, &curExpr);
+            curExpr  =  toUs40(eltTyp, curExpr);
             if (typeSize(curExpr->typ) != typeSize(eltTyp))
                 error(errNeedOtherTypesOfOperands);
             /* A register pointer's name typed other than as a pointer is the
@@ -788,8 +789,10 @@ int curPrec;
                 else
                     error(33); /* errIllegalTypesForAssignment */
             }
-            if (oper == ASSIGNOP)
+            if (oper == ASSIGNOP) {
                 convPtr(arg1Type, &curExpr);
+                curExpr  =  toUs40(arg1Type, curExpr);
+            }
             curExpr = mkExpr(oper != ASSIGNOP ? RMWASSIGN : ASSIGNOP,
                              arg1Type, leftExpr, curExpr);
         } else {

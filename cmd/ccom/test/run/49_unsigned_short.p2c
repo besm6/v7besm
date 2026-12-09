@@ -1,0 +1,35 @@
+//
+// 'unsigned short' is 40 bits: an int holds every value, so it promotes to
+// int, and a product of two takes the multiply without C/MI's sign, which
+// keeps the low 40 bits of the product.  Nothing is reduced at run time: a
+// value stored in one is the program's promise to stay below 2^40, the way
+// int arithmetic promises not to overflow.  A constant is reduced, free.
+//
+int printf(char *, ...);
+unsigned short a = -1, b = 3;
+short unsigned int c;
+unsigned short int d;
+int i, n = -3;
+unsigned short twice(unsigned short v) { return v + v; }
+void main(int argc, char **argv) {
+    unsigned short e = 01000000000000007U;
+    // The spellings, the size, and constants reduced to 40 bits.
+    printf("%o %o %o %d %d\n", a, e, (unsigned short)-1, sizeof(c), sizeof(d));
+    // Increments and op-assignments in range.
+    c = 5;  c += 3;  d = c--;  d *= 4;
+    printf("%d %d\n", c, d);
+    // Products of two: past 2^40 they keep its low 40 bits.
+    a = 01000000001;  b = 03000001;
+    printf("%o %o %d\n", a * b, (unsigned short)(a * b * 4), b * 5);
+    a *= b;  a *= 0400;
+    printf("%o\n", a);
+    // Signed operands still take the signed product.
+    b = 3;  i = -7;
+    printf("%d %d %d\n", b * n, b * -5, (int)b * i);
+    // A constant in range counts as one, so a cast of the other operand is
+    // all a product needs, and the cast costs nothing: words to bytes.
+    i = 7;
+    printf("%d\n", (unsigned short)i * 6);
+    // Through a parameter and a result.
+    printf("%o\n", twice(0700000000000));
+}

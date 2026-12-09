@@ -11,6 +11,7 @@ extern tptr ptrBase(tptr t);
 extern int isCharPtr(tptr arg);
 extern int argWords(sigptr it);
 extern eptr mkExpr(operator oper, tptr resTyp, eptr e1, eptr e2);
+extern int inUs40(eptr e);
 extern eptr flatMemAt(eptr idx);
 extern int isFatPtr(tptr t);
 extern int isRegPtr(eptr e);

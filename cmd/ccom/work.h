@@ -22,6 +22,7 @@ extern tptr voidType;
 extern tptr voidPtr;
 extern tptr boolType;
 extern tptr uintType;
+extern tptr ushortType;
 extern tptr realType;
 extern tptr charType;
 extern tptr flatMemType;

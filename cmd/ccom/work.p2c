@@ -39,11 +39,12 @@ irptr hashTravPtr;
 tptr voidType;
 tptr voidPtr;
 tptr boolType;
-// This machine has one integer but not one multiply: 'unsigned' is a type of
-// its own only so that a product of unsigned operands takes the multiply the
-// m- mode takes.  Everything else treats the two alike -- typeCheck holds
-// any two non-enum scalars compatible -- which is what isIntTyp is for.
+// 'unsigned' is the whole word, its arithmetic b6cc's helpers; 'unsigned
+// short' is 40 bits, which an int holds, so it promotes to int and a product
+// of two takes the multiply without C/MI's sign.  typeCheck holds any two
+// non-enum scalars compatible, and isIntTyp takes all three integers.
 tptr uintType;
+tptr ushortType;
 tptr realType;
 tptr charType;
 tptr flatMemType;
@@ -363,6 +364,7 @@ irptr programObj;
     boolType  =  mkScalar(2, 1);
     intType  =  mkScalar(100000, 48);
     uintType  =  mkScalar(100000, 48);
+    ushortType  =  mkScalar(100000, 48);
     charType  =  mkScalar(256, 8);
     /* kindReal and kindVoid carry no payload: no descriptor record. */
     realType.rep = NULL;

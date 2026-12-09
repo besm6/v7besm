@@ -579,6 +579,7 @@ int count, v, scratch, from, end;
         addAddrItem(addrSym, 0, addrRest);
         return 1;
     }
+    curExpr  =  toUs40(dest, curExpr);
     takeConstFromExpr();
     v  =  curVal.i;
     myrollup(scratch);
@@ -1083,6 +1084,7 @@ int wasText;
     if (! typeCheck(declared, curExpr->typ) &&
         ! castArith(declared, &curExpr))
         error(33); /* errIllegalTypesForAssignment */
+    curExpr  =  toUs40(declared, curExpr);
     takeConstFromExpr();
     *typ  =  declared;
     *value  =  curVal.i;

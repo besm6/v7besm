@@ -17,7 +17,8 @@ DOBODY DOCOND FOR FORCOND ENDFOR JUMPOUT LABEL GOTO SWITCH DEFAULT CASE
 ENDSWITCH BLOCK PIN ENDBLOCK RETURN ASMWORD ASMOP ENDASM NAMES LOCALS""".split()
 CLASSES = "TYPEID ENUMID ROUTINEID VARID FIELDID REGID STATICID".split()
 KINDNAMES = "void real scalar ptr array struct routine".split()
-BUILTINS = [None, "bool", "int", "unsigned", "char", "void*", "flatmem"]
+BUILTINS = [None, "bool", "int", "unsigned", "char", "void*", "flatmem", None,
+            "unsigned short"]          # 7 says a record follows
 SIXBIT = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_$"
 # What each record carries: i an integer, w a raw word, t a type, d an
 # identifier, e a tree, a an initializer's item; a repeat is n followed by the
@@ -81,7 +82,7 @@ class Reader:
         w = self.raw()
         code, bits, psize, pk = w & 0o77777, w >> 15 & 0o77, w >> 21 & 0o77777, w >> 44 & 7
         s = "%s:%d:%d" % (KINDNAMES[pk], psize, bits)
-        if 1 <= code <= 6:
+        if 1 <= code <= 8 and code != 7:
             return s + "=" + BUILTINS[code]
         if code != 7:
             return s

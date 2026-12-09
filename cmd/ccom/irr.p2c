@@ -11,7 +11,7 @@
 #include "ir.h"
 /* What the parser knew and the code generator reads: the records carry it,
    or this pass makes it as the parser's set-up does. */
-tptr boolType, intType, uintType, charType, realType, voidType, voidPtr,
+tptr boolType, intType, uintType, ushortType, charType, realType, voidType, voidPtr,
     flatMemType;
 irptr flatMemVar;
 routState curRout;
@@ -149,6 +149,7 @@ typptr r;
     case 4: t.p.rep  =  charType.p.rep; return t;
     case 5: t.p.rep  =  voidPtr.p.rep; return t;
     case 6: t.p.rep  =  flatMemType.p.rep; return t;
+    case 8: t.p.rep  =  ushortType.p.rep; return t;
     }
     r  =  (typptr)irNew(sizeof(types));
     t.p.rep  =  r;
@@ -551,6 +552,7 @@ static void irBuiltins() {
     irScalar(&boolType, 2, 1);
     irScalar(&intType, 100000, 48);
     irScalar(&uintType, 100000, 48);
+    irScalar(&ushortType, 100000, 48);
     irScalar(&charType, 256, 8);
     realType.rep  =  NULL;
     realType.p.psize  =  1;

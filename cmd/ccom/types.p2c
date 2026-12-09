@@ -133,6 +133,18 @@ extern eptr mkExpr(operator oper, tptr resTyp, eptr e1, eptr e2) {
 } /* mkExpr */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* A value known to lie in 0 .. 2^40-1, an unsigned short's range: what an
+   unsigned short, a char or a bool holds, a constant in it, and the product
+   of two such, which keeps its low 40 bits. */
+extern int inUs40(register eptr e) {
+    if (e->op == GETENUM)
+        return e->typ.p.pk == kindScalar && (e->num1 >> 40) == 0;
+    if (e->op == IMULOP)
+        return inUs40(e->expr1) && inUs40(e->expr2);
+    return e->typ == ushortType || e->typ == charType || e->typ == boolType;
+} /* inUs40 */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 /* The byte a char pointer points at.  flatMemVar stands for memory; the
    `index' is a fat pointer, the word address below and the byte's shift in the
    exponent. */
