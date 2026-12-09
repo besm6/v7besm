@@ -38,6 +38,7 @@ extern int allocSymtab(int arg);
 extern int getFCSToffset();
 extern int getValueOrAllocSymtab(int value);
 extern void fixup(int mode, int arg);
+extern void fixHere(int arg);
 extern void outputObjFile();
 extern void genOneOp();
 extern void finalize(irptr *exports, int n);

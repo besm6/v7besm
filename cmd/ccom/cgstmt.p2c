@@ -142,7 +142,7 @@ extern void cgEndIf(register cgframe *f, int hadElse) {
             disableNorm();
         }
     } else
-        fixup(0, f->a);
+        fixHere(f->a);
 } /* cgEndIf */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%

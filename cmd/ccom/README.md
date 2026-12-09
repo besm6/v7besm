@@ -240,12 +240,16 @@ All in `out.p2c`, at the last moment, on instructions already chosen:
   That is `if (c) break;`, `continue`, `goto` and `return`, and the last term of `||`
   (`test/run/175_branch_over_jump.p2c`). A forward `uj` is the head of a chain whose variable
   `formJump` remembers (`jumpVar`), so it is moved there; one that a label began at (`padPos`) is
-  left alone. A `uj` in a right half saves nothing, its half becoming padding before the label.
+  left alone. A `uj` in a right half frees only its half, and only if the label need not begin a
+  word: when the inverted jump is the only one to it, and the caller takes no position there.
+  `fixHere` says so, from `cgEndIf` without an `else` and from the `||` branch; there the code
+  after moves up into the half. It cost 7 words of the passes and saved 43 of the kernel.
 
 `tools/peepstat.py` counts what is left in the compiler's own text, `build/cmd/ccom/rootfs/*.s`.
 On 2026-12-09 the last two rules saved 88 words of the passes (ccom1 16,110 to 16,025, ccom2
 14,494 to 14,491, after their own code) and 93 of the kernel. What it still finds is not worth a
-rule: the 91 jumps over a `uj` in a right half save nothing; the 21 loads feeding a branch after a
+rule: the 66 jumps over a `uj` in a right half that other jumps share the label of save nothing;
+the 21 loads feeding a branch after a
 call or an additive op are needed; the 549 `xta #00` could read address 0 instead, but `b6ld`
 merges equal literals, so that is one word a program; and 432 jumps to a `uj` could be retargeted,
 saving time but no space.

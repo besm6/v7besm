@@ -536,24 +536,36 @@ extern int getValueOrAllocSymtab(int value) {
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 // fixup -- address-fixup helper.  mode 0 starts a chain at moduleOffset,
 // and the other modes patch a pending chain; see the arms below.
+static int mayShare;
+//
 extern void fixup(int mode, int arg) {
 int addr, insn;
-int work, offset;
+int work, offset, share;
     if (mode == 0) {
-        /* A conditional jump over a UJ that begins a word, to here: the
-           condition inverted takes the UJ's target, and the word goes. */
+        share  =  mayShare;
+        mayShare  =  false;
+        /* A conditional jump over a UJ, to here: the condition inverted takes
+           the UJ's target.  A UJ beginning a word takes the word with it; one
+           in a right half frees only its half, which is worth it when nothing
+           else comes here and the label need not begin a word (fixHere). */
         work  =  objHalfIdx - 1;
         insn  =  objBuffer.halves[arg] & 077700000;
-        if (arg == work - 1 && (objHalfIdx & 1) && work != padPos &&
+        offset  =  objBuffer.halves[arg] & 077777U;
+        if (arg == work - 1 && work != padPos &&
             (objBuffer.halves[work] & 077700000) == KUJ &&
-            (insn == KUZA || insn == KU1A)) {
-            offset  =  objBuffer.halves[arg] & 077777U;
+            (insn == KUZA || insn == KU1A) &&
+            (objHalfIdx & 1 || share && offset == 0)) {
             objBuffer.halves[arg]  =  (insn ^ (KUZA ^ KU1A)) |
                                       objBuffer.halves[work] & 077777U;
             if (jumpPos == work)
                 *jumpVar  =  arg;
             objHalfIdx  =  work;
             arg  =  offset;
+            if (work & 1) {
+                --moduleOffset;
+                prevOpcode  =  0;
+                return;
+            }
         }
         padToLeft();
         curVal.i  =  moduleOffset;
@@ -578,6 +590,14 @@ patch:     addr  =  curVal.i & 077777U;
     curVal.i  =  mode;
     goto patch;
 } /* fixup */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* fixup(0, arg) for a label whose position nothing takes: it may begin
+   inside a word. */
+extern void fixHere(int arg) {
+    mayShare  =  true;
+    fixup(0, arg);
+} /* fixHere */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 extern void outputObjFile() {

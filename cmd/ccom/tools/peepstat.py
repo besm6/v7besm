@@ -149,8 +149,13 @@ def main():
                 # place becomes padding before the label.
                 jt = j.target()
                 known = jt is None or jt * 2 < j.half     # a symbol, or backward
+                refs = sum(1 for x in insns if x.op in JUMPS | {'vtm'} and
+                           x.target() == i.target())
+                labelled_too = (i.f, i.target() * 2) in labelled
                 hit('branch over uj, uj ' + ('left' if j.half % 2 == 0 else 'right') +
-                    (', target known' if known else ', target forward'), 1)
+                    (', target known' if known else ', target forward') +
+                    (', label used once' if refs == 1 and not labelled_too and
+                     j.half % 2 else ''), 1)
             # Unreachable: after an unconditional jump, before the next target.
             if i.op == 'uj' and j and j.half == i.half + 1 and not is_target(j) and \
                     not (j.op == 'utc' and not j.arg):

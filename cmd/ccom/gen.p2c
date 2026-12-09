@@ -2385,7 +2385,7 @@ int noInit;
                             formJump(&ownTarget);
                         else
                             form1Insn(KUJ + ownTarget);
-                        fixup(0, jumpTarget);
+                        fixHere(jumpTarget);
                         jumpTarget  =  ownTarget;
                     } else {
                         if (! noTarget) {

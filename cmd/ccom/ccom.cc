@@ -2459,24 +2459,37 @@ int64_t getValueOrAllocSymtab(int64_t value)
             allocSymtab((curVal.ii | 040000000) & halfWord);
 }
 
+static bool mayShare;
+
 void fixup(int64_t mode, int64_t arg)
 {
     int64_t work, offset;
+    bool share;
     if (mode == 0) {
         int64_t addr, insn;
-        // A conditional jump over a UJ that begins a word, to here: the
-        // condition inverted takes the UJ's target, and the word goes.
+        share = mayShare;
+        mayShare = false;
+        // A conditional jump over a UJ, to here: the condition inverted takes
+        // the UJ's target.  A UJ beginning a word takes the word with it; one
+        // in a right half frees only its half, which is worth it when nothing
+        // else comes here and the label need not begin a word (fixHere).
         work = objHalfIdx - 1;
         insn = getObjHalf(arg) & 077700000;
-        if (arg == work - 1 and (objHalfIdx & 1) and work != padPos and
+        offset = getObjHalf(arg) & 077777;
+        if (arg == work - 1 and work != padPos and
             (getObjHalf(work) & 077700000) == KUJ and
-            (insn == KUZA or insn == KU1A)) {
-            offset = getObjHalf(arg) & 077777;
+            (insn == KUZA or insn == KU1A) and
+            ((objHalfIdx & 1) or (share and offset == 0))) {
             setObjHalf(arg, (insn ^ (KUZA ^ KU1A)) | (getObjHalf(work) & 077777));
             if (jumpPos == work)
                 *jumpVar = arg;
             objHalfIdx = work;
             arg = offset;
+            if (work & 1) {
+                --moduleOffset;
+                prevOpcode = 0;
+                return;
+            }
         }
         padToLeft();
         curVal.ii = moduleOffset;
@@ -2605,6 +2618,14 @@ void readToPos80()
         lineBufBase[linePos] = PASINPUT == EOF ? 0 : PASINPUT;
         if (linePos != 81) PASINPUT = getc(pasinput);
     }
+}
+
+// fixup(0, arg) for a label whose position nothing takes: it may begin
+// inside a word.
+void fixHere(int64_t arg)
+{
+    mayShare = true;
+    fixup(0, arg);
 }
 
 void inSymbol();
@@ -6336,7 +6357,7 @@ void formOperator(OpGen op)
                         formJump(ownTarget);
                     else
                         form1Insn(InsnTemp[UJ] + ownTarget);
-                    fixup(0, jumpTarget);
+                    fixHere(jumpTarget);
                     jumpTarget = ownTarget;
                 } else {
                     if (not noTarget) {
@@ -9125,7 +9146,7 @@ void cgEndIf(CgFrame &f, bool hadElse)
             disableNorm();
         }
     } else
-        fixup(0, f.a);
+        fixHere(f.a);
 } /* cgEndIf */
 
 /* A while: a continue knows where it goes, the loop head. */
