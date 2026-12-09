@@ -97,11 +97,10 @@ dangerous one, because `at`'s use of it is `if (environ)`: every job would have 
 with **no environment at all** and nothing would have said so. `b6nm` over the finished binary
 shows one `environ`, and it is `crt0`'s.
 
-**The month table lost its struct.** v7 kept `{ char *mname; int mlen; }` in one array, its
-initializer brace-elided, which c-compiler's `b6lower` refused ("Cannot initialize aggregate type
-with scalar value"; vcc, the compiler now, accepts it). It was taken then for the
-`char *` member, which with the inner braces initializes fine. Two parallel arrays, and the loops
-index rather than walk.
+**The month table is v7's**, `{ char *mname; int mlen; }` in one array with its initializer
+brace-elided. Until 2026-12-09 it was two parallel arrays: c-compiler's `b6lower` refused the
+elision ("Cannot initialize aggregate type with scalar value"), and it was taken then for the
+`char *` member, which with the inner braces initialized fine. vcc accepts it.
 
 **`utime` is a libc function here**, so v7's global of that name is `attime`. It costs nothing
 and it is exactly the collision §1 warns about — `chmod.c` defined `abs()` and `chown.c`

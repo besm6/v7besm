@@ -51,9 +51,9 @@
 // and the .0 suffix they carried (our pages are sources, in man<digit>/ with the subsection
 // letter left on the file), the undocumented -f and -k that exec whatis(1) and apropos(1)
 // (neither program nor a `whatis' database is on this image), and getopt(3), which
-// this libc has not got (../ls/ls.c's parser is the model).  The MANDIR table went with them
-// for a reason of this machine's: a string literal cannot initialise a char * inside a
-// struct initializer at all (../../CLAUDE.md), so the sections are a flat array of char *.
+// this libc has not got (../ls/ls.c's parser is the model).  The MANDIR table went with
+// them, the cat directories it paired with each section being gone, so the sections are a
+// flat array of char *.
 //
 // FOUR UPSTREAM DEFECTS ARE FIXED RATHER THAN CARRIED; README.md has the account.
 //

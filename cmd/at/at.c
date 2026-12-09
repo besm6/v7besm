@@ -29,17 +29,18 @@ static char *days[] = {
     "sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday",
 };
 
-// v7 held these in one array of { char *mname; int mlen; }.  c-compiler's b6lower refused
-// that brace-elided initializer (README.md), so they are two arrays.
 #define NMONTHS 12
 
-static char *months[NMONTHS] = {
-    "january", "february", "march",     "april",   "may",      "june",
-    "july",    "august",   "september", "october", "november", "december",
-};
-
-static int mlen[NMONTHS] = {
-    31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31,
+// v7's table, brace elision and all.
+static struct {
+    char *mname;
+    int mlen;
+} months[NMONTHS] = {
+    // clang-format off
+    "january", 31, "february", 28, "march", 31, "april", 30,
+    "may", 31, "june", 30, "july", 31, "august", 31,
+    "september", 30, "october", 31, "november", 30, "december", 31,
+    // clang-format on
 };
 
 static char fname[100];
@@ -217,7 +218,7 @@ static int makeuday(int argc, char **argv)
         return 1;
     // is the next argument a month name?
     for (i = 0; i < NMONTHS; i++) {
-        if (prefix(argv[2], months[i])) {
+        if (prefix(argv[2], months[i].mname)) {
             if (found < 0)
                 found = i;
             else {
@@ -235,7 +236,7 @@ static int makeuday(int argc, char **argv)
             exit(1);
         }
         while (--found >= 0)
-            uday += mlen[found];
+            uday += months[found].mlen;
         if (dysize(detail->tm_year) == 366 && uday > 59)
             uday += 1;
         return 3;

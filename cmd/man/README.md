@@ -107,7 +107,7 @@ Four of these are live defects on any machine:
 - `add()`'s single `realloc(…, buflen += 1024)` is not a loop, and it recomputed the cursor from
   a length it had already advanced.
 
-And one is this machine's, from the list in [`../../CLAUDE.md`](../../CLAUDE.md): the `MANDIR`
+And one was the compiler's of the time, c-compiler, the one before vcc: the `MANDIR`
 table
 
 ```c
@@ -117,7 +117,7 @@ static MANDIR list1[] = { "cat1", "1st", "cat8", "8th", … };
 is a **brace-elided initializer of an array of structs**, which c-compiler's `b6lower` refused
 ("Cannot initialize aggregate type with scalar value"; vcc, the compiler now, accepts it). It was put down then to the string literal for the `char *` member, which with the inner
 braces initializes fine. It would have gone anyway — the `cat?` directories do not exist here — but it
-is worth recording that the flat array above was not a matter of taste.
+is worth recording that the flat array above was not at first a matter of taste.
 
 `getopt(3)` is not in this libc, so the parser is [`../ls/ls.c`](../ls/ls.c)'s, with one
 difference: a lone `-` is an option here and not a file name.

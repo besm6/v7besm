@@ -35,8 +35,6 @@ struct prefix {
     char *pname;
 };
 
-// Explicit inner braces: b6lower fills an aggregate initializer positionally and says nothing
-// about the elision (../README.md).
 static struct prefix prefix[] = {
     { 1e-18, "atto" }, { 1e-15, "femto" }, { 1e-12, "pico" }, { 1e-9, "nano" },
     { 1e-6, "micro" }, { 1e-3, "milli" },  { 1e-2, "centi" }, { 1e-1, "deci" },
