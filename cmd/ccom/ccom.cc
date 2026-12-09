@@ -9887,7 +9887,8 @@ void cgSetup()
     symTabCnt = 0;
 } /* cgSetup */
 
-/* The module begins: its symbol table, its name first. */
+/* The module begins: its symbol table, whose first four slots are kept and
+   empty, the printer knowing 074001 as .Lpool and 074003 as .Lglob. */
 void cgModule()
 {
     if (irPass == 1) {
@@ -9895,7 +9896,6 @@ void cgModule()
         return;
     }
     symTabPos = 074004;
-    symTab[0] = toText("pascompl");
     asmRtnStart = 040000;
     moduleOffset = 040000;
     objHalfIdx = 2;
@@ -11830,7 +11830,7 @@ void compileFile()
     programObj = besm6_alloc_record<IdentRec>(
         offsetof(IdentRec, szRoutine));
     programObj->pck.cl = ROUTINEID;
-    programObj->id = toText("pascompl");
+    programObj->id = 0;     // file scope: no routine, and no name
     programObj->r1.pos = 0;
     cgModule();
     programObj->setSig(NULL);

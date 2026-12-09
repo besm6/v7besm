@@ -454,7 +454,7 @@ irptr programObj;
     programObj = malloc(offsetof(identrec, szRoutine));
     { register identrec *ir = programObj;
         ir->pck.p.cl  =  ROUTINEID;
-        ir->id  =  t'pascompl';
+        ir->id  =  0;       /* file scope: no routine, and no name */
         ir->r1.pos  =  0;
     }
     cgModule();
