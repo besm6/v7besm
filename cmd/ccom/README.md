@@ -824,10 +824,12 @@ every value, so it promotes to `int` as C has it, and an `int` product whose ope
 known to lie in 0 .. 2^40-1 -- an `unsigned short`, a `char`, a `bool`, a constant in range, or
 such a product (`inUs40` in `types.p2c`) -- is `a*x; yta 64`, the low 40 bits of the product
 without `c$mi`'s sign. So `(unsigned short)words * 6` is three instructions and no call
-(`test/run/49_unsigned_short.p2c`). Nothing is reduced at run time: a value stored in one is the
-program's promise to stay below 2^40, as an `int`'s is not to overflow, and `us + 1` at 2^40-1 is
-just that overflow, since `USHRT_MAX` is `INT_MAX` here. A constant converted to one is reduced,
-at compile time (`toUs40`), so `unsigned short a = -1` is 2^40-1. `b6cc` has it the whole word,
+(`test/run/49_unsigned_short.p2c`). An assignment or a local variable's initializer reduces the
+value to 40 bits (`maskUs40`), an `aax` unless it is in range already; a cast, an argument and a
+result do not, nor `us += x`, staying below 2^40 being the program's promise there, as an `int`'s
+is not to overflow -- `us + 1` at 2^40-1 is just that overflow, since `USHRT_MAX` is `INT_MAX`
+here. A constant converted to one is reduced at compile time (`toUs40`), so
+`unsigned short a = -1` is 2^40-1. `b6cc` has it the whole word,
 its `<limits.h>` saying `USHRT_MAX` is 2^48-1, and multiplies it by `b$mul`; a value it stores can
 have bits above 40, which the cheap multiply would read as an exponent. In the IR it is built-in
 type 8, 7 being the code for a record that follows. Two things came with it: a run of specifiers

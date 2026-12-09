@@ -246,6 +246,7 @@ eptr e;
     if (t.p.pk == kindPtr)
         e  =  decayArray(e);
     convAssign(t, &e, true, 33);
+    e  =  maskUs40(t, e);
     e  =  mkExpr(ASSIGNOP, t, mkExpr(GETVAR, t, (eptr)var, NULL), e);
     curRout.inits  =  mkExpr(NOOP, t, curRout.inits, e);
 } /* localInit */

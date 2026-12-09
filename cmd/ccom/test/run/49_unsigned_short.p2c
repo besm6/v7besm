@@ -1,9 +1,10 @@
 //
 // 'unsigned short' is 40 bits: an int holds every value, so it promotes to
 // int, and a product of two takes the multiply without C/MI's sign, which
-// keeps the low 40 bits of the product.  Nothing is reduced at run time: a
-// value stored in one is the program's promise to stay below 2^40, the way
-// int arithmetic promises not to overflow.  A constant is reduced, free.
+// keeps the low 40 bits of the product.  An assignment or an initializer
+// reduces the value to 40 bits, an AAX unless it is in range already; a cast,
+// an argument and a result do not, staying below 2^40 being the program's
+// promise there.  A constant is reduced, free.
 //
 int printf(char *, ...);
 unsigned short a = -1, b = 3;
@@ -15,6 +16,13 @@ void main(int argc, char **argv) {
     unsigned short e = 01000000000000007U;
     // The spellings, the size, and constants reduced to 40 bits.
     printf("%o %o %o %d %d\n", a, e, (unsigned short)-1, sizeof(c), sizeof(d));
+    // An int assigned, or initializing one, is reduced to 40 bits.
+    i = -2;
+    c = i;
+    {
+        unsigned short f = i - 1;
+        printf("%o %o\n", c, f);
+    }
     // Increments and op-assignments in range.
     c = 5;  c += 3;  d = c--;  d *= 4;
     printf("%d %d\n", c, d);

@@ -1840,6 +1840,16 @@ ExprPtr toUs40(TPtr dest, ExprPtr e)
     return mkExprFold(SETAND, UshortType, e, mkIntLit(MASK40));
 } /* toUs40 */
 
+// A value assigned to an unsigned short, or initializing one, keeps its low
+// 40 bits, which costs an AAX unless it is known to be in range already; a
+// cast leaves the range to the program, as an argument and a result do.
+ExprPtr maskUs40(TPtr dest, ExprPtr e)
+{
+    if (dest != UshortType or inUs40(e))
+        return e;
+    return mkExprFold(SETAND, UshortType, e, mkIntLit(MASK40));
+} /* maskUs40 */
+
 /* The byte a char pointer points at.  flatMemVar stands for memory; the
    `index' is a fat pointer, the word address below and the byte's shift in the
    exponent. */
@@ -8603,8 +8613,10 @@ void parsePrc(int64_t minPrec)
                 else
                     error(33); /*errIllegalTypesForAssignment*/
             }
-            if (oper == ASSIGNOP)
+            if (oper == ASSIGNOP) {
                 convForm(arg1Type, curExpr);
+                curExpr = maskUs40(arg1Type, curExpr);
+            }
             if (oper != ASSIGNOP)
                 curExpr = mkExpr(RMWASSIGN, arg1Type,
                                  leftExpr, curExpr);
@@ -11589,6 +11601,7 @@ static void localInit(IdentRecPtr var)
     if (t.p.pk == kindPtr)
         e = decayArray(e);
     convAssign(t, e, true, 33);
+    e = maskUs40(t, e);
     e = mkExpr(ASSIGNOP, t, mkExpr(GETVAR, t, (ExprPtr)var, NULL), e);
     curRout.inits = mkExpr(NOOP, t, curRout.inits, e);
 } /* localInit */
