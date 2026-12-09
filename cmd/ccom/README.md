@@ -806,10 +806,22 @@ the arms of `?:` take the usual arithmetic conversion, `real` if either operand 
 integer result was `int` but a product with an `unsigned` operand, and `?:` the then-arm's type,
 the arms having to match.
 
-Signedness tells only in a product, the unsigned multiply being the m- mode's, without the
-`C/MI` fixup: `unsigned` -3 times 5 is 2^40 - 15, and now so is `(u + 0) * 5`
-(`test/run/154_usual_conversions.p2c`). Division is exact only below 2^40 for either, so the
-rest of what C's unsigned arithmetic promises is not there to promise.
+An `unsigned` is the whole 48-bit word, and its arithmetic is compiled as `b6cc` compiles it
+(2026-12-08): `+`, `-`, `*`, `/`, `%` and unary `-` call the `libruntime` helpers `b$uadd`,
+`b$usub`, `b$umul`, `b$udiv`, `b$umod` and `b$uneg`, modulo 2^48, except that `*`, `/` and `%` by a
+constant power of two above 1 are a shift or a mask; `<` and `>=` call `b$ult` and `b$uge` (the
+parser has already turned `>` and `<=` round), whose 0 or 1 is a `bool` the branch tests as it
+stands, the helpers leaving the logical omega. Equality, shifts and the logical operators are the
+signed ones. The helpers keep to the light convention (left operand on the stack, right in the
+accumulator, r11-r14 free), so they go through `genHelper` as `b$padd` does, and `unsHelp` picks
+them: an ordering is unsigned if either operand is, arithmetic if its result is. What it replaced
+was the m-mode multiply, low 40 bits, and an inline reciprocal division, exact below 2^40.
+`test/run/154_usual_conversions.p2c` prints what a `b6cc` build of it prints, but for the big
+literals, which `b6cc` types `int`.
+
+The units keep to `int` where it is enough, so that none of this reaches them but a power of two:
+`typeSize` returns `int`, `__besm6_anx`'s `unsigned` is cast, and `10U *`, `48U` and the like lost
+the `U` that once bought the cheaper multiply.
 
 An octal or hex literal with a bit above an int's 41 is `unsigned`, as C makes one too big for an
 `int`; the units' masks are, and compile to the same text. A character constant is an `int`, as in C, so `sizeof('A')` is 6 (`test/run/107_char_literals.p2c`).
@@ -831,7 +843,7 @@ text where described above.
 Constant comparisons still fold when an operand is `unsigned`, ordering the two words as 48-bit
 unsigned numbers (the native compiler compares their 24-bit halves, having no unsigned compare of
 its own), so `_Static_assert(0x10000000000 > 1, ...)` holds as it did when that literal was an
-`int`. At run time an ordering is still signed: an `unsigned` holding -3's word is not above 1.
+`int`.
 
 ## Routines and the library
 

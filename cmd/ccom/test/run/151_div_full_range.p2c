@@ -6,22 +6,20 @@
 //
 // Division truncates toward zero whatever the signs: q = trunc(a/c) and
 // r = a - q*c, so r takes the sign of a and 0 <= |r| < |c|.  A constant
-// divisor has to mean that too.  The compiler divides by a constant its own
-// way, by a reciprocal it works out at compile time, and only a variable
-// divisor reaches the runtime helper.  The two have to agree, and both have
-// to obey the law above.  Three sweeps say so:
+// divisor has to mean that too.  As b6cc does, the compiler divides an
+// unsigned dividend by a constant power of two with a shift or a mask and
+// anything else in a runtime helper, b$div and b$mod or b$udiv and b$umod;
+// a constant divisor and a variable one have to agree, and both have to obey
+// the law above.  The sweeps say so:
 //
 //   MATRIX  the quotient and the remainder a constant divisor gives, at
 //           both ends of the range and on either side of zero.
 //   LADDER  every power of two and every prefix of the range end, with
 //           their neighbours, in both signs.
-//   BAND    a run of consecutive dividends: a reciprocal a shade too large
-//           only shows on the dividends whose quotient falls a shade below
-//           a whole number, which is one residue class in c.
-//   UNSIGN  the same ladder over an unsigned dividend, which is what puts
-//           a constant divisor inline at all: neither the shift nor the
-//           mask there carries a sign, so a signed one takes the helper
-//           and these are the only sweeps above that leave it.
+//   BAND    a run of consecutive dividends, which caught a reciprocal a
+//           shade too large when constant divisors were divided inline.
+//   UNSIGN  the same ladder over an unsigned dividend, where a power of two
+//           is the shift or the mask and anything else b$udiv or b$umod.
 //
 // QBAD and RBAD count where the constant divisor and the helper part ways;
 // LAW counts the remainders that are not remainders at all, which needs

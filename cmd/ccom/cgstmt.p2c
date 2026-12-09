@@ -662,7 +662,7 @@ extern void cgRoutine() {
     pinRegs  =  0U;
     // [curProcNesting+1..6];
     freeRegs  = (all1 >> 1 >> curProcNesting) & (all1 << 42);
-    auxRegs  =  freeRegs & (~(E48 >> (__besm6_anx(freeRegs, 0) - 1)));
+    auxRegs  =  freeRegs & (~(E48 >> ((int)__besm6_anx(freeRegs, 0) - 1)));
     usedRegs  =  BitRange(1, 15) & (~freeRegs);
     if (curProcNesting != 1)
         cgEntry();

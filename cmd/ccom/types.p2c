@@ -52,7 +52,7 @@ extern int typeBits(tptr typtr) {
 } /* typeBits */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-extern unsigned typeSize(tptr typtr) {
+extern int typeSize(tptr typtr) {
     if (isCompactP(typtr))
         return 1;
     return typtr.p.psize;

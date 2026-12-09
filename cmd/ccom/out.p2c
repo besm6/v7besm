@@ -20,23 +20,23 @@ int helperNames[HELPERS] = { 0,
         t'b$mod',
         t'c$mi',
         t'b$div',
-        0,
-/*10*/  0,
-        0,
-        0,
+        t'b$uadd',
+/*10*/  t'b$usub',
+        t'b$umul',
+        t'b$udiv',
         t'c$nw',
         t'c$rr',
         t'c$tr',
-        0,
-        0,
-        0,
+        t'b$umod',
+        t'b$uneg',
+        t'b$ult',
         t'c$lngpar',
 /*20*/  t'c$ldar',
         t'c$00',
         t'c$star',
         t'p$eq',
         t'p$ge',
-        0,
+        t'b$uge',
         0,
         0,
         t'b$lsh',
@@ -641,7 +641,7 @@ int noElide, i, tempInsn, cond;
             /* Control comes back to the next word after a call and after an
                extracode, 050..077. */
             if (tempInsn == 03100000U || /* VJM */
-               (curInsn & 02000000U) == 0 && (curInsn & 0770000U) >= 0500000U)
+               (curInsn & 02000000) == 0 && (curInsn & 0770000) >= 0500000)
              {
                 padToLeft();
                 prevOpcode  =  1;

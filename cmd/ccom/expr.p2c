@@ -130,8 +130,8 @@ inptr icand;
         perwordVal  =  eltBits;
         pcksizeVal  =  48 / eltBits;
         eltBits  =  asize * pcksizeVal;
-        numBits  =  (eltBits % 48U == 0) ? 0 : 1;
-        sizeVal  =  eltBits / 48U + numBits;
+        numBits  =  (eltBits % 48 == 0) ? 0 : 1;
+        sizeVal  =  eltBits / 48 + numBits;
         if (sizeVal == 1)
             bitsVal  =  eltBits;
     } else if (byteSize(elementType) % 6 != 0 && isCharBased(elementType)) {

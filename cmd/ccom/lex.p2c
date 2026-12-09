@@ -489,8 +489,6 @@ int intrin, tail;
         break;
     } /* IDENT */
     case INTCONST: {
-        /* The two accumulators below are unsigned by type, which is what
-           takes the multiply this arm used to bracket with the m- mode. */
         SY  =  INTCONST;
         tokenLen  =  -1;
         do {
@@ -538,7 +536,7 @@ int intrin, tail;
         curToken.i  =  0;
         for (tokenIdx = 0; tokenIdx <= tokenLen; ++tokenIdx) {
             if (0xFFFFFFFFFF/10 >= curToken.i)
-                curToken.i  =  10U * curToken.i +
+                curToken.i  =  10 * curToken.i +
                     numstr[tokenIdx].i;
             else {
                 error(errNumberTooLarge);
@@ -585,7 +583,7 @@ int intrin, tail;
                 error(57); /* errNeedExponentAfterE */
             } else
                 do {
-                    expLiteral  =  10U * expLiteral + CH - '0';
+                    expLiteral  =  10 * expLiteral + CH - '0';
                     nextCH();
                 } while (charSym[CH] == INTCONST);
             expMagnitude  =  expSign ? expMagnitude - expLiteral

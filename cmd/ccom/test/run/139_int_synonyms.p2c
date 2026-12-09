@@ -1,9 +1,9 @@
 //
-// This machine has one integer, so every C spelling of one names it.
-// 'short', 'long' and 'unsigned' are reserved words carrying int, and a run
-// of type specifiers collapses to one type: 'unsigned int', 'long long' and
-// 'unsigned long long int' are all the same int, and assignment between them
-// needs no conversion because there is nothing to convert.
+// This machine has one word, so every C spelling of an integer names int or
+// unsigned.  'short' and 'long' are reserved words carrying int, 'unsigned'
+// one carrying unsigned, and a run of type specifiers collapses to one type:
+// 'long long' is int, 'unsigned int' and 'unsigned long long int' unsigned,
+// and assignment between them copies the word, as b6cc does.
 //
 // A later specifier that is not int wins, which is what makes 'unsigned char'
 // a char.  The declarator after the run is untouched, so a pointer, an array

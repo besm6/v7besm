@@ -1,11 +1,10 @@
 //
 // C's usual arithmetic conversions: an operation with an unsigned operand is
 // unsigned, and so is a unary minus or ~ of one, a ?: with an unsigned arm,
-// and an octal or hex literal too big for an int.  Only a product tells: the
-// unsigned multiply makes -3 * 5 2^40 - 15 where the signed one makes -15, so
-// each result is multiplied by 5.  ~ is
-// unsigned of an unsigned too, but ~3 sets the bits above an int's 41, where
-// neither multiply means anything.
+// and an octal or hex literal too big for an int.  An unsigned product is
+// b$umul's, modulo 2^48, so u holding -3's 41-bit word times 5 is 5*2^41 - 15
+// where the signed product is -15; each result is multiplied by 5 and printed
+// in octal.  b6cc prints the same but for the literals, which it types int.
 //
 int printf(char *, ...);
 // Unsigned constants still order at compile time, as unsigned numbers.
@@ -22,14 +21,19 @@ unsigned u, v;
 int s, c, f;
 void main(int argc, char **argv) {
     s = -3;  u = s;  v = 3;  c = 1;  f = 5;
-    printf("%d %d %d\n", u * 5, s * 5, (s + 0) * 5);
-    printf("%d %d\n", (u + 0) * 5, (u - 0) * 5);
-    printf("%d %d %d\n", (u | 0) * 5, (u ^ 0) * 5, (u & ~0) * 5);
-    printf("%d\n", (-v) * 5);
-    printf("%d %d\n", (c ? u : s) * 5, (c ? s : v) * 5);
+    printf("%o %o %o\n", u * 5, s * 5, (s + 0) * 5);
+    printf("%o %o\n", (u + 0) * 5, (u - 0) * 5);
+    printf("%o %o %o\n", (u | 0) * 5, (u ^ 0) * 5, (u & ~0) * 5);
+    printf("%o\n", (-v) * 5);
+    printf("%o %o\n", (c ? u : s) * 5, (c ? s : v) * 5);
     // An octal or hex literal too big for an int -- this one is -3's word --
     // is unsigned; times a variable, as a product of constants is folded.
-    printf("%d %d\n", 037777777777775 * f, 0x1FFFFFFFFFD * f);
+    printf("%o %o\n", 037777777777775 * f, 0x1FFFFFFFFFD * f);
+    // An ordering with an unsigned operand is unsigned, as a value and as a
+    // branch: -3's word is above 1 and above 3.
+    printf("%d %d %d %d %d %d\n", u > 1, u < 1, u >= v, u <= v, s < 1, v > s);
+    if (u > v) printf("above"); else printf("below");
+    if (u <= 1 || v >= u) printf(" wrong\n"); else printf(" right\n");
     // Arms of different arithmetic types meet in the usual conversion: an int
     // and a real are a real, an enum and an int an int.
     x = c ? 1 : 2.5;

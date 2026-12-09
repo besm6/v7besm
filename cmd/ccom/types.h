@@ -3,7 +3,7 @@
 #define CCOM_TYPES_H
 #include "defs.h"
 extern int typeBits(tptr typtr);
-extern unsigned typeSize(tptr typtr);
+extern int typeSize(tptr typtr);
 extern int byteSize(tptr t);
 extern int isCharBased(tptr t);
 extern int charAligned(eptr e);

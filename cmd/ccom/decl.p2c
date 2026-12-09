@@ -865,7 +865,7 @@ typeSpec:
             ts.curType.p.psize  =  1;
             // Explicit values may be sparse or negative -> a full 48-bit
             // value field (like int); else the packed minimum.
-            ts.curType.p.bits  =  hasExplicit ? 48 : (48 - (__besm6_anx(span - 1, 0) - 1));
+            ts.curType.p.bits  =  hasExplicit ? 48 : (48 - ((int)__besm6_anx(span - 1, 0) - 1));
             ts.curType.p.pk  =  kindScalar;
             ts.curRec  =  ts.curType.rep->enums;
             while (ts.curRec) {

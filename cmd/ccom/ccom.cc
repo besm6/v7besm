@@ -4429,6 +4429,29 @@ static void prepMultiWord(InsnList * otherIns)
     insnList = first;
 } /* prepMultiWord */
 
+// The libruntime helper b6cc calls for an unsigned operation, 0 for one it
+// compiles as it does a signed one: an ordering compares unsigned if either
+// operand is, arithmetic when its result is.
+static int unsHelp(ExprPtr e)
+{
+    if (e->op == LTOP or e->op == GEOP) {
+        if (e->expr1->vt.typ != UnsignedType and
+            e->expr2->vt.typ != UnsignedType)
+            return 0;
+        return e->op == LTOP ? 18 : 25;         // b$ult, b$uge
+    }
+    if (e->vt.typ != UnsignedType)
+        return 0;
+    switch (e->op) {
+    case INTPLUS:  return 9;                    // b$uadd
+    case INTMINUS: return 10;                   // b$usub
+    case IMULOP:   return 11;                   // b$umul
+    case IDIVOP:   return 12;                   // b$udiv
+    case IMODOP:   return 16;                   // b$umod
+    default:       return 0;
+    }
+} /* unsHelp */
+
 static void tryFlip(bool commutes, InsnList * otherIns)
 {
     int64_t how;
@@ -5482,9 +5505,6 @@ void genFullExpr(ExprPtr exprToGen)
     Word arg1Val, arg2Val;
     Operator curOP;
     int64_t work;
-    /* What genRecip answered about the constant divisor: read by genConstDiv,
-       and by opfMOD to tell a power of two from anything else. */
-    int64_t recip;
     /* The instruction each standard function lowers to, read once, below.
        Positional in fn* order: ABS, SIZEOF, OFFSETOF, MALLOC, ABSI, the two
        compile-time ones never reaching it. */
@@ -5607,6 +5627,36 @@ regen:
             arg2Val = otherIns->payload;
         } else
             arg2Const = false;
+        nextInsn = unsHelp(exprToGen);
+        if (nextInsn) {
+            // Unsigned, as b6cc compiles it: a power of two above 1 is a
+            // shift or a mask, anything else the helper.
+            insnMode = 0;
+            if (curOP == IMULOP and arg1Const and
+                card(arg1Val.ii & MASK48) == 1 and
+                (arg1Val.ii & MASK48) != 1) {
+                insnList = otherIns;
+                arg2Const = true;
+                arg2Val = arg1Val;
+            }
+            int64_t c = arg2Val.ii & MASK48;
+            if (arg2Const and (curOP == IMULOP or curOP == IDIVOP or
+                               curOP == IMODOP) and card(c) == 1 and c != 1) {
+                prepLoad();
+                int64_t k = 47 - minel(c);
+                if (curOP == IMODOP) {
+                    curVal.ii = c - 1;
+                    addToInsnList(KAAX+getFCSToffset());
+                } else
+                    addToInsnList(curOP == IDIVOP ? ASN64+k : ASN64-k);
+            } else {
+                genHelper(otherIns);
+                insnList->regsused = insnList->regsused & ~ Bits(16);
+                insnMode = 1;
+            }
+            insnList->typ = exprToGen->vt.typ;
+            goto setMode;
+        }
         if (has((Bits(NEOP) | Bits(EQOP) | Bits(LTOP) | Bits(GEOP) |
              Bits(GTOP) | Bits(LEOP)), curOP)) {
             genComparison(curOP, otherIns);
@@ -5663,131 +5713,9 @@ regen:
                     genBoolAnd(exprToGen, otherIns);
                     negateCond();
                     return;
-                /* Division by a constant, inline.  The reciprocal is a real
-                   in [0.5,1) and KMUL keeps the high half of the product,
-                   which is a shift by 40; ASN takes the rest of it.  No sign
-                   arises anywhere, because only an unsigned operand and a
-                   divisor above zero are admitted here -- either operand
-                   unsigned asks for this, the way either asks IMULOP for the
-                   unsigned multiply, and everything else takes C/DI or C/MD.
-
-                   The signed sequences cost five instructions against these
-                   two, which is too much to spend inline; a signed divide
-                   goes to C/DI instead.  They are written out here because
-                   they are what truncation costs if it is ever wanted, and
-                   they are also where a negative divisor would belong --
-                   there the magnitude would divide and one closing negation
-                   would carry the divisor's sign, which is meaningless while
-                   the dividend is unsigned.  KMUL's high half is an
-                   arithmetic shift and carries the sign, ASN does not, so the
-                   residual shift becomes a second multiply by an exact
-                   negative power of two, and what it leaves is the floor.
-                   Truncation is one step up from that wherever the dividend
-                   is negative, and which step depends on whether the
-                   reciprocal is exact:
-
-                     |c| = 2^k   the reciprocal is exact, so the floor is a
-                                 floor and the dividend is biased by |c|-1
-                                 where it is negative.  The bias also keeps it
-                                 off the range minimum, whose magnitude has
-                                 nowhere to go.
-
-                         ATX SP+1 ; MUL 2^-40 ; AAX |c|-1 ; ADD SP+1 ; MUL 2^-k
-
-                     otherwise   the reciprocal is rounded up, and that
-                                 overshoot drops a negative quotient exactly
-                                 one below its truncation, so the sign is
-                                 added back at the end.  The floor is negative
-                                 exactly where the dividend was, so it is its
-                                 own sign mask and the dividend never has to
-                                 be kept.
-
-                         MUL magic ; MUL 2^-k ; ATX SP+1 ; MUL 2^-40 ; RSUB SP+1
-
-                   The sign mask either shape wants is one more multiply:
-                   2^-40 keeps only the sign bit, giving 0 or -1.  Nothing in
-                   either branches, and the word above the stack top is the
-                   only scratch. */
                 case opfMOD:
                 case opfDIV:
-                    /* recip says which of three things the divisor is: 0 for
-                       one not to be divided by inline, 1 for a power of two,
-                       where the shift alone divides and no reciprocal is
-                       wanted, and otherwise the mantissa of 1.0/c, which is
-                       ceil(2^(40+k)/c) with k the index of c's top bit.  That
-                       mantissa is never below 2^39, so it cannot be taken for
-                       either of the other two.
-
-                       The division rounds either way and the product says
-                       which: below 1.0 the mantissa came back short and is
-                       stepped up to the ceiling.  That is the one place the
-                       two compilers meet by different routes, this dividing
-                       in a host double and work.p2c on the machine.
-
-                       Rounding up is what makes the reciprocal usable and
-                       also what limits it: the mantissa overshoots
-                       2^(40+k)/c by some e, and the quotient it yields is one
-                       too high once a*e reaches 2^(40+k).  A dividend stops
-                       below 2^40, so the sequence holds exactly while
-                       e <= 2^k: the largest product it can then face is
-                       (2^40 - 1) * 2^k, which is 2^k short of reaching.
-                       Nothing reconstructs e -- m*c is 2^(40+k) + e and 40+k
-                       is at least 41, so the low half of that product is e
-                       alone.  The target keeps that half for free, an
-                       unsigned multiply being what it does; a host word has
-                       no room for the whole product, so the width is spelled
-                       out here instead. */
-                    recip = 0;
-                    if (arg2Const and rawIntToI64(arg2Val) > 0 and
-                        (exprToGen->expr1->vt.typ == UnsignedType or
-                         exprToGen->expr2->vt.typ == UnsignedType)) {
-                        int64_t c = rawIntToI64(arg2Val);
-                        if (card(c) == 1)
-                            recip = 1;
-                        else {
-                            curVal.r = mkReal(1) / mkReal(c);
-                            recip = double(curVal.r * mkReal(c)) < 1.0;
-                            curVal.ii = (curVal.ii & BitRange(7, 47)) + recip;
-                            recip = 0;
-                            if ((int64_t)(((__int128)curVal.ii * c)
-                                          & ((1L << 40) - 1))
-                                <= (1L << (47 - minel(c))))
-                                recip = curVal.ii;
-                        }
-                    }
-                    if (recip == 0) {
-                        genHelper(otherIns);
-                        break;
-                    }
-                    prepLoad();
-                    insnMode = 1;
-                    if (curOP == IMODOP) {
-                        if (recip == 1) {
-                            /* what is left over a power of two is a mask
-                               away, and wants no quotient at all */
-                            curVal.ii = arg2Val.ii - 1;
-                            addToInsnList(KAAX+getFCSToffset());
-                            insnMode = 0;
-                            break;
-                        }
-                        /* the dividend is wanted again once the quotient is
-                           in, so it goes on the stack first */
-                        addToInsnList(macro + mcPUSH);
-                    }
-                    if (recip != 1) {
-                        curVal.ii = recip | Bits(0);
-                        addToInsnList(KMUL+getFCSToffset());
-                    }
-                    addToInsnList(ASN64 + 47 - minel(arg2Val.ii));
-                    if (curOP == IMODOP) {
-                        /* what is left is the dividend less the quotient
-                           times the divisor */
-                        insnList->tail->mode = 1;
-                        curVal.ii = arg2Val.ii | Bits(0);
-                        addToInsnList(KMUL+getFCSToffset());
-                        addToInsnList(KYTA+64);
-                        addToInsnList(KRSUB+SP);
-                    }
+                    genHelper(otherIns);
                     break;
                 case opfMULMSK:
                     if (arg1Const) {
@@ -5800,10 +5728,7 @@ regen:
                     }
                     tryFlip(true, otherIns);
                     insnList->tail->mode = 1;
-                    /* The unsigned product takes what the m- mode takes:
-                       the low half of it, with no C/MI fixup. */
-                    addToInsnList(exprToGen->vt.typ == UnsignedType
-                                  ? KYTA+64 : macro + mcMULTI);
+                    addToInsnList(macro + mcMULTI);
                     break;
                 case opfSHIFT:
                     if (not arg2Const)
@@ -6029,6 +5954,11 @@ setMode:
                     goto setMode;
                 } else if (curOP == BITNEGOP) {
                     addToInsnList(KAEX+ALLONES);
+                    insnMode = 1;
+                    goto setMode;
+                } else if (exprToGen->vt.typ == UnsignedType) {
+                    addToInsnList(getHelperProc(17));    // b$uneg
+                    insnList->regsused = insnList->regsused | Bits(13);
                     insnMode = 1;
                     goto setMode;
                 } else {
@@ -13192,23 +13122,23 @@ int64_t helperNames[HELPERS] = { 0L,
         toText("b$mod"),
         toText("c$mi"),
         toText("b$div"),
-        0,
-/*10*/  0,
-        0,
-        0,
+        toText("b$uadd"),
+/*10*/  toText("b$usub"),
+        toText("b$umul"),
+        toText("b$udiv"),
         toText("c$nw"),
         toText("c$rr"),
         toText("c$tr"),
-        0,
-        0,
-        0,
+        toText("b$umod"),
+        toText("b$uneg"),
+        toText("b$ult"),
         toText("c$lngpar"),
 /*20*/  toText("c$ldar"),
         toText("c$00"),
         toText("c$star"),
         toText("p$eq"),
         toText("p$ge"),
-        0,
+        toText("b$uge"),
         0,
         0,
         toText("b$lsh"),
