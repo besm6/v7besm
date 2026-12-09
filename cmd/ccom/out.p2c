@@ -518,7 +518,7 @@ int work, offset;
     if (mode == 0) {
         padToLeft();
         curVal.i  =  moduleOffset;
-L1:     addr  =  curVal.i & 077777U;
+patch:     addr  =  curVal.i & 077777U;
         while (arg) {
             insn  =  objBuffer.halves[arg];
             curVal.i  =  insn & 077777U;
@@ -537,7 +537,7 @@ L1:     addr  =  curVal.i & 077777U;
         return;
     }
     curVal.i  =  mode;
-    goto L1;
+    goto patch;
 } /* fixup */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%

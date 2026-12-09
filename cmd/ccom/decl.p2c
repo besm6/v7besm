@@ -783,17 +783,17 @@ tptr outerOwner;
     lsbOrder  =  false;
     isForwardRef  =  false;
     ts.tag  =  NULL;
-L12247:
+typeSpec:
     if (SY == CONSTSY) {
         /* A qualifier, read and dropped: nothing here is read-only. */
         inSymbol();
-        goto L12247;
+        goto typeSpec;
     }
     if (SY == IDENT)
         markTypeSym();
     if (SY == ENUMSY) {
         if (readTag())
-            goto L12460;
+            goto dims;
         checkSymAndRead(BEGINSY);
         span  =  0;
         nextEnum  =  0;
@@ -889,11 +889,11 @@ L12247:
                         definePtrType(intType);
                     }
                 } else {
-L12366:             error(errNotAType);
+notAType:             error(errNotAType);
                     ts.curType  =  voidPtr;
                 }
             } else {
-                goto L12366;
+                goto notAType;
             }
             inSymbol();
         }
@@ -914,7 +914,7 @@ L12366:             error(errNotAType);
             }
             isForwardRef  =  true;
         } else
-            goto L12366;
+            goto notAType;
         inSymbol();
         /* A run of type specifiers is one type: this machine has one integer,
            so 'unsigned', 'long long', 'short int' and the rest all name it.
@@ -941,7 +941,7 @@ L12366:             error(errNotAType);
                the word, the first at bit 0, instead of from the high end. */
             lsbOrder  =  true;
             inSymbol();
-            goto L12247;
+            goto typeSpec;
         }
         if (has([STRUCTSY, UNIONSY], SY)) {
             // A union is a kindStruct whose members overlap (same base offset,
@@ -949,7 +949,7 @@ L12366:             error(errNotAType);
             // layout mode passed to parseRecordDecl.
             typeIsUnion  =  SY == UNIONSY;
             if (readTag())
-                goto L12460;
+                goto dims;
             ts.curType.rep = malloc(offsetof(types, szStruct));
             { register types *ty = (ts.curType.rep);
                 ty->variants.rep  =  NULL;
@@ -983,7 +983,7 @@ L12366:             error(errNotAType);
         ts.tag->typ.rep->base  =  ts.curType;
         ts.tag->typ  =  ts.curType;
     }
-L12460:
+dims:
     tempType  =  ts.curType;
     rangeCnt  =  0;
     while (SY == LBRACK) {

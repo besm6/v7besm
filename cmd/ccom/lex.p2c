@@ -327,7 +327,7 @@ int tokenIdx, tokenLen, expLiteral, val;
            return tokenIdx;
        }
        if (atEOL) {
-L2175:     error(59); /* errEOLNInStringLiteral */
+unterminated:     error(59); /* errEOLNInStringLiteral */
             return tokenIdx;
         } else if (CH == BACKSLASH) {
             nextCH();
@@ -357,9 +357,9 @@ L2175:     error(59); /* errEOLNInStringLiteral */
             } else if (val = escape(CH))
                 localBuf[tokenIdx]  =  val;
             else
-                goto L2233;
+                goto plainChar;
         } else
-L2233:      if (! textLit)
+plainChar:      if (! textLit)
                 localBuf[tokenIdx]  =  CH;
             else if (textCode(CH) >= 0)
                 localBuf[tokenIdx]  =  textCode(CH);
@@ -368,7 +368,7 @@ L2233:      if (! textLit)
                 localBuf[tokenIdx]  =  0;
             }
     }
-    goto L2175
+    goto unterminated
 }
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -420,7 +420,7 @@ int intrin, tail;
         if (tokenLen == 2 && (curToken.i == t't' || curToken.i == t'T') &&
             (CH == '\'' || CH == '"')) {
             textLit  =  true;
-            goto L2290;
+            goto quoted;
         }
         bucket = bucketOf(curToken.i);
         curIdent  =  curToken.i;
@@ -626,7 +626,7 @@ Lsuffix:
     } /* INTCONST */
     case CHARCONST: {
         textLit  =  false;
-L2290:
+quoted:
         /* The delimiter tells a character constant from a string: single
            quotes give the packed word as an integer wherever it fits one,
            double quotes give a packed character array of the length written.
@@ -752,10 +752,10 @@ extern void inSymbol() { /* inSymbol */
 symbol prevSY;                  /* a struct, union or enum keyword: a tag follows */
         prevSY  =  SY;
         if(setjmp(rescanJb));
-L1473:  while(skipSp());
+rescan:  while(skipSp());
         if (CH == '#' && linePos == 1) {
             lineMark();
-            goto L1473;
+            goto rescan;
         }
         hashTravPtr  =  NULL;
         if (CH > '\177') {

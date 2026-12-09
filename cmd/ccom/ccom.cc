@@ -2397,7 +2397,7 @@ void fixup(int64_t mode, int64_t arg)
         int64_t addr, insn;
         padToLeft();
         curVal.ii = moduleOffset;
-L1:     addr = curVal.ii & 077777;
+patch:     addr = curVal.ii & 077777;
         while (arg) {
             insn = getObjHalf(arg);
             curVal.ii = insn & 077777;
@@ -2416,7 +2416,7 @@ L1:     addr = curVal.ii & 077777;
         return;
     };
     curVal.ii = mode;
-    goto L1;
+    goto patch;
 } /* fixup */
 
 /* The file the last line marker named, and the first file one named, which is
@@ -2611,7 +2611,7 @@ static int64_t doCharConst(unsigned char lim, bool textLit,
             return tokenIdx;
         }
         if (atEOL) {
-L2175:                      error(59); /* errEOLNInStringLiteral */
+unterminated:                      error(59); /* errEOLNInStringLiteral */
             return tokenIdx;
         } else if (CH == BACKSLASH) {
             // '\NNN' octal (1..3 digits) or a named escape
@@ -2654,12 +2654,12 @@ L2175:                      error(59); /* errEOLNInStringLiteral */
                 case 'r': val = 13; break; /* CR  */
                 case 't': val = 9;  break; /* HT  */
                 case 'v': val = 11; break; /* VT  */
-                default:  goto L2233;   // not a known escape
+                default:  goto plainChar;   // not a known escape
                 }
                 localBuf[tokenIdx] = (unsigned char)val;
             }
         } else {
-L2233:                      if (not textLit)
+plainChar:                      if (not textLit)
                 localBuf[tokenIdx] = CH;
             else if (textCode(CH) >= 0)
                 localBuf[tokenIdx] = textCode(CH);
@@ -2669,7 +2669,7 @@ L2233:                      if (not textLit)
             }
         }
     }
-    goto L2175;
+    goto unterminated;
 } /* doCharConst */
 
 /* One token, from the character class inSymbol found; true when what was
@@ -2727,7 +2727,7 @@ static bool lexer(Symbol prevSY)
                                    curToken.ii == textCode('T')) and
                 (CH == '\'' or CH == '"')) {
                 textLit = true;
-                goto L2290;
+                goto quoted;
             }
             bucket = bucketOf(curToken.ii);
             curIdent = curToken.ii;
@@ -2770,7 +2770,7 @@ static bool lexer(Symbol prevSY)
                 }
             } break;
             case lookUse: {
-L2:                 hashTravPtr = symHash[bucket];
+lookup:                 hashTravPtr = symHash[bucket];
                 while (hashTravPtr) {
                     if (hashTravPtr->id != curIdent)
                         hashTravPtr = hashTravPtr->next();
@@ -2784,7 +2784,7 @@ L2:                 hashTravPtr = symHash[bucket];
                 }
             } break;
             case 2:          // unassigned; work.p2c has no arm for it
-                goto L2;
+                goto lookup;
             case lookField:
                 hashTravPtr = fieldHash[bucket];
                 while (hashTravPtr) {
@@ -2940,7 +2940,7 @@ L2:                 hashTravPtr = symHash[bucket];
         } break; /* INTCONST */
         case CHARCONST: {
             textLit = false;
-L2290:
+quoted:
             {
                 /* The delimiter tells a character constant from a string:
                    single quotes give the packed word as an integer wherever
@@ -3092,17 +3092,17 @@ L2290:
 void inSymbol()
 {
     Symbol prevSY = SY;     // a struct, union or enum keyword: a tag follows
-L1473:
+rescan:
     while (skipSp()) ;
     if (CH == '#' and linePos == 1) {
         lineMark();
-        goto L1473;
+        goto rescan;
     }
     hashTravPtr = NULL;
     SY = charSymTabBase[CH];
     charClass = chrClassTabBase[CH];
     if (lexer(prevSY))
-        goto L1473;
+        goto rescan;
     lookupMode = lookup2;
     if (SY == STASSERTSY)
         staticAssert();
@@ -3329,7 +3329,7 @@ void parseLiteral(TPtr & litType, Word & litValue,
                 litValue.ii = -litValue.ii;
             }
         } else {
-L99:        litType.setRep(NULL);
+notConst:        litType.setRep(NULL);
             error(errNoConstant);
         }
     } else
@@ -3337,7 +3337,7 @@ L99:        litType.setRep(NULL);
         case IDENT: {
             if ((hashTravPtr == NULL) or
                 (hashTravPtr->pck.cl != ENUMID))
-                goto L99;
+                goto notConst;
             litType = hashTravPtr->typ;
             litValue.ii = hashTravPtr->value();
         } break;
@@ -3473,7 +3473,7 @@ bool typeCheck(TPtr type1, TPtr type2)
 { /* typeCheck */
     Kind kind1, kind2;
     if (not checkTypes or (type1 == type2)) {
-L1:     return true;
+same:     return true;
     } else {
         kind1 = (Kind)type1.p.pk;
         kind2 = (Kind)type2.p.pk;
@@ -3486,22 +3486,22 @@ L1:     return true;
                  * all other combinations are okay.
                  */
                 if (type1.rep()->enums == NULL or type2.rep()->enums == NULL)
-                    goto L1;
+                    goto same;
                 break;
             case kindPtr:
                 if (type1 == voidPtr or type2 == voidPtr or
                     typeCheck(ptrBase(type1), ptrBase(type2)))
-                    goto L1;
+                    goto same;
                 break;
             case kindArray:
                 if (typeCheck(type1.rep()->base, type2.rep()->base) and
                     (type1.rep()->asize == type2.rep()->asize) and
                     (type1.p.pad == type2.p.pad))
-                    goto L1;
+                    goto same;
                 break;
             case kindRoutine:
                 if (sameRoutineType(type1, type2))
-                    goto L1;
+                    goto same;
                 break;
             default:
                 break;
@@ -3752,7 +3752,7 @@ void genOneOp() {
         if (bufPos >= 0) {
             switch (bufPos) {
             case 21:
-                goto L3556;
+                goto defineLab;
             case 0:
                 addJumpInsn(InsnTemp[UZA]);
                 break;
@@ -3770,7 +3770,7 @@ void genOneOp() {
                   curInsn.ii = curInsn.ii / 4096;
                   addJumpInsn(InsnTemp[UJ]);
                   curInsn.ii = tempInsn.ii;
-L3556:
+defineLab:
                   if (F3413())
                       addInsnToBuf(2*macro+ord(lab));
                   else
@@ -4098,12 +4098,12 @@ void setAddrTo(int64_t reg)
             symSeg = 074001;
         }
         addrOff = curVal.ii;
-        goto L4654;
+        goto symbolic;
     } else if (addrMode == 18) {
-L4650:      addrOff = getOffset();
+based:      addrOff = getOffset();
         if (baseReg == indexreg[1]) {
             symSeg = 074003;
-L4654:
+symbolic:
             symVal.ii = macro * symSeg + addrOff;
             addrOff = allocSymtab(symVal.ii & 0777777777777L);
             addToInsnList(regField + opCode + addrOff);
@@ -4130,10 +4130,10 @@ L4654:
     } else if (addrMode == 15) {
         addToInsnList(InsnTemp[ATI] + reg);
         opCode = InsnTemp[UTM];
-        goto L4650;
+        goto based;
     } else {
         addToInsnList(indexreg[addrMode] + InsnTemp[UTC]);
-        goto L4650;
+        goto based;
     }
     insnList->ilm = ilLVAL;
     insnList->addrmd = reg;
@@ -4240,17 +4240,17 @@ void genDeref()
         addrMode.ii = insnList->addrmd;
         disp.ii = insnList->disp;
         if (addrMode.ii == 18 or addrMode.ii == 16) {
-L5220:          addInsnAndOffset((insnList->payload.ii + InsnTemp[WTC]), disp.ii);
+byWtc:          addInsnAndOffset((insnList->payload.ii + InsnTemp[WTC]), disp.ii);
         } else {
             if (addrMode.ii == 17) {
                 if (disp.ii == 0) {
                     insnList->tail->code = insnList->tail->code +
                         InsnTemp[XTA];
                 } else
-                    goto L5220;
+                    goto byWtc;
             } else if (addrMode.ii == 15) {
                 addToInsnList(macro + mcACC2ADDR);
-                goto L5220;
+                goto byWtc;
             } else {
                 addInsnAndOffset((indexreg[addrMode.ii] + InsnTemp[WTC]),
                                  disp.ii);
@@ -4415,7 +4415,7 @@ static void tryFlip(bool commutes, InsnList * otherIns)
     }
     switch (how) {
     case 0: {
-L100:     prepLoad();
+inOrder:     prepLoad();
       saved = insnList;
       insnList = otherIns;
       curInsnTemplate = nextInsn;
@@ -4425,18 +4425,18 @@ L100:     prepLoad();
     case 1:
         if (nextInsn == InsnTemp[SUB]) {
             nextInsn = InsnTemp[RSUB];
-            goto L22;
+            goto swap;
         } else
-            goto L33;
+            goto viaStack;
         break;
     case 2: {
-L22:        saved = insnList;
+swap:        saved = insnList;
         insnList = otherIns;
         otherIns = saved;
-        goto L100;
+        goto inOrder;
     } break;
     case 3: {
-L33:        prepLoad();
+viaStack:        prepLoad();
         addToInsnList(indexreg[15] + nextInsn);
         rhsList = insnList;
         insnList = otherIns;
@@ -5394,7 +5394,7 @@ static void genComparison(Operator curOP, InsnList * otherIns)
     } else if (cmpIdx == 0) {
         nextInsn = InsnTemp[AEX];
         tryFlip(true, otherIns);
-L7504:
+isCond:
         insnList->ilm = ilCOND;
         insnList->payload.ii = 0;
     } else { /* 7510 */
@@ -5405,12 +5405,12 @@ L7504:
             /* for the omega of a sign test */
             addToInsnList(KSUB);
             insnList->tail->mode = 1;
-            goto L7504;
+            goto isCond;
         }
         switch (work) {
         case 1: { /*7513*/
             mode = 3;
-L7514:
+subtract:
             nextInsn = InsnTemp[SUB];
             tryFlip(false, otherIns);
             insnList->tail->mode = mode;
@@ -5418,18 +5418,18 @@ L7514:
                 addToInsnList(KNTR+023);
                 insnList->tail->mode = 2;
             }
-            goto L7504;
+            goto isCond;
         } break;
         case 3: { /*7536*/
             mode = 1;
-            goto L7514;
+            goto subtract;
         } break;
         case 4: { /*7540*/
             nextInsn = InsnTemp[ARX];
             prepLoad();
             addToInsnList(KAEX+ALLONES);
             tryFlip(true, otherIns);
-            goto L7504;
+            goto isCond;
         } break;
         }; /* case */
     }; /* 7554 */
@@ -5510,7 +5510,7 @@ void genFullExpr(ExprPtr exprToGen)
     if (exprToGen == NULL)
         return;
     exprToGen = cpDsExpr(exprToGen);
-L7567:
+regen:
     if (verbose) {
         if (l) {
             fprintf(stderr, "%ld: %s\n", lineCnt, exprToGen->p().c_str());
@@ -5791,7 +5791,7 @@ L7567:
                 default:
                     break;
                 } /* case 10122 */
-L10122:
+setMode:
                 insnList->tail->mode = insnMode;
         }
     } else { /* 10125 */
@@ -5981,14 +5981,14 @@ L10122:
                     addToInsnList(KAOX+INTEXP);
                     addToInsnList(InsnTemp[AVX]);
                     insnMode = 3;
-                    goto L10122;
+                    goto setMode;
                 } else if (curOP == TOINT) {
                     /* Real to integer truncates toward zero, in C/TR
                        (libc); the helper returns with the machine in
                        integer mode. */
                     insnMode = 2;
                     addToInsnList(getHelperProc(15)); /* "C/TR" */
-                    goto L10122;
+                    goto setMode;
                 } else if (curOP == TONAME) {
                     /* The ordinal indexes the name table, the pool's label
                        start. */
@@ -5998,18 +5998,18 @@ L10122:
                             exprToGen->expr1->vt.typ.rep()->start) & 0777777777777L));
                     addToInsnList(KXTA);
                     insnMode = 1;
-                    goto L10122;
+                    goto setMode;
                 } else if (curOP == BITNEGOP) {
                     addToInsnList(KAEX+ALLONES);
                     insnMode = 1;
-                    goto L10122;
+                    goto setMode;
                 } else {
                     addToInsnList(KAVX+ALLONES);
                     if (curOP == RNEGOP)
                         insnMode = 3;
                     else
                         insnMode = 1;
-                    goto L10122;
+                    goto setMode;
                 }
             }
         } else /* 10376 */
@@ -6046,7 +6046,7 @@ L10122:
                     insnMode = 1;
                 }
                 addToInsnList(funcInsn[work]);
-                goto L10122;
+                goto setMode;
             }
         } else { /* 10621 */
             if (curOP == NOOP) {
@@ -6076,7 +6076,7 @@ L10122:
                 } else {
                     exprToGen->vt.typ.p.pad = 14;
                     exprToGen = exprToGen->expr2;
-                    goto L7567;
+                    goto regen;
                 };
                 return;
             } else {
@@ -6902,7 +6902,7 @@ static void packOneField(IdentRecPtr fld, TPtr fldType, bool recIsLsb)
         fld->fpk.pckfield = true;
         fld->fpk.width = fieldWidth;
         for (pairIdx = 0; pairIdx < ts.lay.count; ++pairIdx) {
-L11523:     curSlot = &ts.lay.pairs[pairIdx];
+trySlot:     curSlot = &ts.lay.pairs[pairIdx];
             if (curSlot->first >= fieldWidth) {
                 fld->fpk.shift = 48 - curSlot->first;
                 fld->pck.offset = curSlot->second;
@@ -6931,7 +6931,7 @@ L11523:     curSlot = &ts.lay.pairs[pairIdx];
         }
         ts.lay.pairs[pairIdx] = std::make_pair(48, ts.lay.size);
         ts.lay.size = ts.lay.size + 1;
-        goto L11523;
+        goto trySlot;
     } else if (fldType == CharType) {
         /* The next byte of the word the chars just before it began, from
            the top down, as b6cc lays them. */
@@ -7139,17 +7139,17 @@ TPtr parseTypeRef(int64_t skipTarget)
     lsbOrder = false;
     isForwardRef = false;
     ts.tag = NULL;
-L12247:
+typeSpec:
     if (SY == CONSTSY) {
         // A qualifier, read and dropped: nothing here is read-only.
         inSymbol();
-        goto L12247;
+        goto typeSpec;
     }
     if (SY == IDENT)
         markTypeSym();
     if (SY == ENUMSY) {
         if (readTag())
-            goto L12460;
+            goto dims;
         checkSymAndRead(BEGINSY);
         span = 0;
         nextEnum = 0;
@@ -7249,11 +7249,11 @@ L12247:
                         definePtrType(IntegerType);
                     }
                 } else {
-L12366:             error(errNotAType);
+notAType:             error(errNotAType);
                     ts.curType = voidPtr;
                 }
             } else
-                goto L12366;
+                goto notAType;
             inSymbol();
         }
     } else if (SY == IDENT or SY == TYPESY) {
@@ -7273,7 +7273,7 @@ L12366:             error(errNotAType);
             }
             isForwardRef = true;
         } else
-            goto L12366;
+            goto notAType;
         inSymbol();
         // A run of type specifiers is one type: this machine has one integer,
         // so 'unsigned', 'long long', 'short int' and the rest all name it.
@@ -7300,7 +7300,7 @@ L12366:             error(errNotAType);
             // the word, the first at bit 0, instead of from the high end.
             lsbOrder = true;
             inSymbol();
-            goto L12247;
+            goto typeSpec;
         }
         if (SY == STRUCTSY or SY == UNIONSY) {
             // A union is a kindStruct whose members overlap (same base offset,
@@ -7308,7 +7308,7 @@ L12366:             error(errNotAType);
             // layout mode passed to parseRecordDecl.
             bool typeIsUnion = (SY == UNIONSY);
             if (readTag())
-                goto L12460;
+                goto dims;
             ts.curType.setRep(
                 besm6_alloc_record<Types>(offsetof(Types, szStruct)));
             ts.curType.rep()->variants.setRep(NULL);
@@ -7342,7 +7342,7 @@ L12366:             error(errNotAType);
         ts.tag->typ.rep()->base = ts.curType;
         ts.tag->typ = ts.curType;
     }
-L12460:
+dims:
     tempType = ts.curType;
     rangeCnt = 0;
     while (SY == LBRACK) {
@@ -7359,7 +7359,6 @@ L12460:
     for (curDim = rangeCnt - 1; curDim >= 0; --curDim) {
         ts.curType = makeArrayType(ranges[curDim], ts.curType);
     }
-/* L13020: */
     if (errors)
         skip(skipToSet | Bits(RPAREN, RBRACK, SEMICOLON));
     TPtr result = ts.curType;
@@ -7509,7 +7508,7 @@ void parsePostfix()
     TPtr opTyp, baseTyp;
     Kind typKind;
     int64_t idxStep;
-L13462:
+nextOp:
     opTyp = curExpr->vt.typ;
     typKind = (Kind)opTyp.p.pk;
     if (SY == ARROW) {
@@ -7534,7 +7533,7 @@ L13462:
                 curExpr = postNode;
             }
             opTyp = baseTyp;
-            goto L55;
+            goto field;
         } else {
             ctxName = "  ->  ";
             error(errWrongVarTypeBefore);
@@ -7544,7 +7543,7 @@ L13462:
         inSymbol();
     } else if (SY == PERIOD) {
         if (typKind == kindStruct) {
-L55:        lookupMode = lookField;
+field:        lookupMode = lookField;
             fieldOwner = opTyp;
             inSymbol();
             if (hashTravPtr == NULL) {
@@ -7595,7 +7594,7 @@ L55:        lookupMode = lookField;
            pointer alone, so 'f(x)' and '(*f)(x)' arrive here alike. */
         parseCallArgs(NULL, curExpr);
     } else return;
-    goto L13462;
+    goto nextOp;
 } /* parsePostfix */
 
 void parseLval()
@@ -8302,18 +8301,18 @@ void factor()
                                 BitRange(loBit.ii, hiBit.ii);
                             curExpr = newExpr;
                         }
-                        goto L14567;
+                        goto nextItem;
                     } else {
                         if (lowExpr->op == GETENUM) {
                             loBit.ii = lowExpr->num1;
                             setBits.ii = setBits.ii | Bits(loBit.ii);
                             curExpr = newExpr;
-                            goto L14567;
+                            goto nextItem;
                         }
                         error(errNoConstant);
                     }
                     curExpr = mkExpr(SETOR, IntegerType, newExpr, lowExpr);
-L14567:             ;
+nextItem:             ;
                 } while (SY == COMMA);
             }
             checkSymAndRead(RBRACK);
@@ -9372,7 +9371,7 @@ void cgEndSwitch(TPtr labelType, bool ok)
 
     sw->goodMode = sw->goodMode and (arithMode == 1);
     if (not ok)
-        goto L16220;
+        goto popSwitch;
     formJump(sw->endOfStmt);
     padToLeft();
     if (sw->clauses) {
@@ -9382,7 +9381,7 @@ void cgEndSwitch(TPtr labelType, bool ok)
         nClauses = 0;
         while (walk) {
             if (expected != walk->value)
-                goto L16140;        /* a gap in the labels: compare them */
+                goto compare;        /* a gap in the labels: compare them */
             maxValue = expected;
             expected = i64ToRawInt(rawIntToI64(expected) + 1);
             ++nClauses;
@@ -9393,7 +9392,7 @@ void cgEndSwitch(TPtr labelType, bool ok)
            Below it, comparing the labels one by one is shorter and needs no
            range check. */
         if (nClauses < caseTabMin)
-            goto L16140;
+            goto compare;
         if (not sw->otherSeen) {
             sw->otherOffset = moduleOffset;
             formJump(sw->endOfStmt);
@@ -9421,8 +9420,8 @@ void cgEndSwitch(TPtr labelType, bool ok)
             sw->clauses = sw->clauses->next;
             decoder = (int64_t)UZA + (int64_t)UJ - decoder;
         }
-        goto L16211;
-L16140:
+        goto switchEnd;
+compare:
         itemSpan = 34000;
         fixup(0, sw->decoder);
         if (labelType.p.pk == kindScalar)
@@ -9459,12 +9458,12 @@ L16140:
         }
         if (sw->otherSeen)
             form1Insn(InsnTemp[UJ] + sw->otherOffset);
-L16211:
+switchEnd:
         fixup(0, sw->endOfStmt);
         if (not sw->goodMode)
             disableNorm();
     }
-L16220:
+popSwitch:
     curCgSw = sw->outer;
     settop(sw->top);
     brContTarget();
@@ -12255,7 +12254,7 @@ void declRun()
         // so 'cell *pick(int)' returns a pointer.  Taken after the declarator
         // for that reason; the redefinition test below compares it against the
         // declaration's return type, which was recorded the same way.
-    L13002:
+    asRoutine:
         typedRetType = d.type;
         done = typedRetType == voidType;
         isPredefined = false;
@@ -12308,7 +12307,7 @@ void declRun()
                     prevVar = sameVar(d.foundRec, d.type, externDecl);
                 /* Declared again extern: the same variable, nothing new. */
                 if (prevVar and externDecl)
-                    goto L13001;
+                    goto nextName;
                 if (externDecl and curProcNesting == 1) {
                     curIdent = d.name;
                     defExtern();
@@ -12345,7 +12344,7 @@ void declRun()
                     curRout.regFormals = curIdRec;
                     if (SY == BECOMES)
                         localInit(curIdRec);
-                    goto L13001;
+                    goto nextName;
                 }
                 jj = typeSize(d.type);
                 /* 'int a[] = { ... }' is sized by its initializer, which has
@@ -12435,7 +12434,7 @@ void declRun()
                             curRout.localSize = curRout.localSize + typeSize(curIdRec->typ);
                     }
                 }
-L13001:         moreDecls = (SY == COMMA);
+nextName:         moreDecls = (SY == COMMA);
                 if (moreDecls) {
                     lookup2 = lookupMode = lookDef;   // the next name is a definition too
                     inSymbol();
@@ -12445,7 +12444,7 @@ L13001:         moreDecls = (SY == COMMA);
                     noExtentOk = false;
                     // A routine among the variables: the routine's path.
                     if (d.ptrOnly and SY == LPAREN)
-                        goto L13002;
+                        goto asRoutine;
                 }
             }
             checkSymAndRead(SEMICOLON);
@@ -12534,7 +12533,7 @@ L13001:         moreDecls = (SY == COMMA);
                 exitScope(symHash);
                 exitScope(fieldHash);
                 myrollup(curRout.scopeBound);
-                goto L23301;
+                goto leaveRoutine;
             }
             // A prototype may be followed by more declarators.
             bool moreProtos;
@@ -12559,9 +12558,9 @@ L13001:         moreDecls = (SY == COMMA);
                 d = parseOneDeclarator(baseTy, forwardRef);
                 lookup2 = lookUse;
                 noExtentOk = false;
-                goto L13002;
+                goto asRoutine;
             }
-L23301:
+leaveRoutine:
             /* Nothing to unhash: a formal is entered in the symbol table
                only by makeFormals, above the scope mark, and exitScope has
                already dropped it.  A declaration without a body never made
@@ -13162,11 +13161,11 @@ int main(int argc, char **argv)
         try {
             compileScope(curInsnTemplate, hashTravPtr);
         } catch (int foo) {
-            if (foo == 9999) goto L9999;
+            if (foo == 9999) goto aborted;
         }
     }
     if (errors) {
-L9999:  printf(" IN %ld LINES %ld ERRORS\n", lineCnt-1, totalErrors);
+aborted:  printf(" IN %ld LINES %ld ERRORS\n", lineCnt-1, totalErrors);
         if (asmOut) {
             fclose(asmOut);
             asmOut = NULL;

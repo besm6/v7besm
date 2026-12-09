@@ -903,7 +903,7 @@ irptr routRec;
         if (hashTravPtr == NULL) {
             error(errNotDefined);
             inSymbol();
-L8888:      skip(skipToSet | statEndSys);
+skipStmt:      skip(skipToSet | statEndSys);
             break;
         }
         idCls  =  hashTravPtr->pck.p.cl;
@@ -943,7 +943,7 @@ L8888:      skip(skipToSet | statEndSys);
         inSymbol();
         if (SY != IDENT) {
             requiredSymErr(IDENT);
-            goto L8888;
+            goto skipStmt;
         }
         labIdx  =  labCheckAndDefine(false, &isNew);
         cgGoto(labIdx, isNew);
@@ -985,7 +985,7 @@ L8888:      skip(skipToSet | statEndSys);
             requiredSymErr(WHILESY);
             ctxName  =  '  DO  ';
             reportStmtType(startLine);
-            goto L8888;
+            goto skipStmt;
         }
         parentExpression();
         /* The same set ifWhileStatement and bldCondOp take: NOTOP only flips
@@ -1040,7 +1040,7 @@ L8888:      skip(skipToSet | statEndSys);
     myrollup((int)boundary);
     if (bailOut) {
         bailOut  =  false;
-        goto L8888;
+        goto skipStmt;
     }
     /* The frame words a statement takes for the results of its calls are
        given back when it ends. */

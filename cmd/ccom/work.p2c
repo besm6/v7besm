@@ -843,7 +843,7 @@ routState saved;
            so 'cell *pick(int)' returns a pointer.  Taken after the declarator
            for that reason; the redefinition test below compares it against the
            declaration's return type, which was recorded the same way. */
-L13002: typedRetType  =  curDeclarator.typ;
+asRoutine: typedRetType  =  curDeclarator.typ;
         declFlag  =  typedRetType == voidType;
         isPredefined  =  false;
         /* A definition restates the whole header, so a redefinition is a
@@ -898,7 +898,7 @@ L13002: typedRetType  =  curDeclarator.typ;
                                         externDecl);
                 /* Declared again extern: the same variable, nothing new. */
                 if (prevVar && externDecl)
-                    goto L13001;
+                    goto nextName;
                 if (externDecl && (curProcNesting == 1)) {
                     curIdent  =  curDeclarator.name;
                     defExtern();
@@ -936,7 +936,7 @@ L13002: typedRetType  =  curDeclarator.typ;
                     curRout.regFormals  =  curIdRec;
                     if (SY == BECOMES)
                         localInit(curIdRec);
-                    goto L13001;
+                    goto nextName;
                 }
                 jj  =  typeSize(curDeclarator.typ);
                 /* 'int a[] = { ... }' is sized by its initializer, which has
@@ -1030,7 +1030,7 @@ L13002: typedRetType  =  curDeclarator.typ;
                             curRout.localSize += typeSize(curIdRec->typ);
                     }
                 }
-L13001:         moreDecls  =  (SY == COMMA);
+nextName:         moreDecls  =  (SY == COMMA);
                 if (moreDecls) {
                     lookup2  =  lookupMode  =  lookDef;   /* the next name is a definition too */
                     inSymbol();
@@ -1040,7 +1040,7 @@ L13001:         moreDecls  =  (SY == COMMA);
                     noExtentOk  =  false;
                     /* A routine among the variables: the routine's path. */
                     if (curDeclarator.ptrOnly && SY == LPAREN)
-                        goto L13002;
+                        goto asRoutine;
                 }
             }
             checkSymAndRead(SEMICOLON);
@@ -1133,7 +1133,7 @@ L13001:         moreDecls  =  (SY == COMMA);
                 exitScope(0);
                 exitScope(1);
                 myrollup((int)curRout.scopeBound);
-                goto L23301;
+                goto leaveRoutine;
             }
             /* A prototype may be followed by more declarators. */
             moreDecls  =  SY == COMMA;
@@ -1163,12 +1163,12 @@ L13001:         moreDecls  =  (SY == COMMA);
                 parseOneDeclarator(&curDeclarator, specType, isForwardRef);
                 lookup2  =  lookUse;
                 noExtentOk  =  false;
-                goto L13002;
+                goto asRoutine;
             }
-            goto L23302;
-L23301:     curFrameRegTemplate -= frameRegTemplate;
+            goto declDone;
+leaveRoutine:     curFrameRegTemplate -= frameRegTemplate;
             --curProcNesting;
-L23302:     ;
+declDone:     ;
         }
         markTypeSym();
         }

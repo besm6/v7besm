@@ -369,7 +369,7 @@ casechain *curClause;
     { register cgswitch *sw = curCgSw;
     sw->goodMode  =  sw->goodMode && (arithMode == 1);
     if (! ok)
-        goto L16220;
+        goto popSwitch;
     formJump(&sw->endOfStmt);
     padToLeft();
     if (sw->clauses) {
@@ -379,7 +379,7 @@ casechain *curClause;
         nClauses  =  0;
         while (curClause) {
             if (expected != curClause->value)
-                goto L16140;        /* a gap in the labels: compare them */
+                goto compare;        /* a gap in the labels: compare them */
             maxValue  =  expected;
             ++expected.i;
             ++nClauses;
@@ -390,7 +390,7 @@ casechain *curClause;
            Below it, comparing the labels one by one is shorter and needs no
            range check. */
         if (nClauses < caseTabMin)
-            goto L16140;
+            goto compare;
         if (! sw->otherSeen) {
             sw->otherOffset  =  moduleOffset;
             formJump(&sw->endOfStmt);
@@ -420,8 +420,8 @@ casechain *curClause;
             sw->clauses  =  sw->clauses->next;
             decoder = KUZA ^ KUJ ^ decoder;
         }
-        goto L16211;
-L16140:
+        goto switchEnd;
+compare:
         itemSpan  =  34000;
         fixup(0, sw->decoder);
         if (labelType.p.pk == kindScalar)
@@ -457,12 +457,12 @@ L16140:
         }
         if (sw->otherSeen)
             form1Insn(KUJ + sw->otherOffset);
-L16211:
+switchEnd:
         fixup(0, sw->endOfStmt);
         if (! sw->goodMode)
            disableNorm();
     }
-L16220:
+popSwitch:
     curCgSw  =  sw->outer;
     settop(sw->top);
     }

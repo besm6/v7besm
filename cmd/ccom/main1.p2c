@@ -71,13 +71,13 @@ char *outName;
     iobufs(srcIn, irOut);
     base  =  setup();
     maxHeap  =  0;
-    if (setjmp(abortJb)) goto L9999;
+    if (setjmp(abortJb)) goto aborted;
     initOptions();
     topSize  =  0;
     initTables();
     compileScope(&topSize, hashTravPtr, false);
     if (errors) {
-L9999:  printf(" IN %d LINES %d ERRORS\n", lineCnt-1, totalErrors);
+aborted:  printf(" IN %d LINES %d ERRORS\n", lineCnt-1, totalErrors);
         unlink(outName);
         exit(1);
     }

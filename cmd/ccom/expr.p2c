@@ -186,7 +186,7 @@ tptr ret;
                     *litValue  =  -(*litValue);
             }
         } else
-L99:    {
+notConst:    {
             ret.rep = NULL;
             error(errNoConstant);
         }
@@ -194,7 +194,7 @@ L99:    {
         switch (SY) {
         case IDENT:
             if (hashTravPtr == NULL || hashTravPtr->pck.p.cl != ENUMID)
-                goto L99;
+                goto notConst;
             ret  =  hashTravPtr->typ;
             *litValue  =  hashTravPtr->value;
             break;
@@ -394,7 +394,7 @@ kind kind1, kind2;
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
     if (!checkTypes || type1 == type2)
-L1:     return true;
+same:     return true;
     kind1  =  type1.p.pk;
     kind2  =  type2.p.pk;
     if (kind1 == kind2) {
@@ -406,23 +406,23 @@ L1:     return true;
          * all other combinations are okay.
          */
             if (type1.rep->enums == NULL || type2.rep->enums == NULL) {
-                goto L1;
+                goto same;
             }
             break;
         case kindPtr:
             if (type1 == voidPtr || type2 == voidPtr ||
                 typeCheck(ptrBase(type1), ptrBase(type2)))
-                goto L1;
+                goto same;
             break;
         case kindArray:
             if (typeCheck(type1.rep->base, type2.rep->base) &&
                (type1.rep->asize == type2.rep->asize) &&
                (type1.p.pad == type2.p.pad))
-                goto L1;
+                goto same;
             break;
         case kindRoutine:
             if (sameRoutineType(type1, type2))
-                goto L1;
+                goto same;
             break;
         } /* switch */
     }
@@ -886,13 +886,13 @@ int lstep, rstep;
     }
     if (k1 > kindScalar || k2 > kindScalar) {
         error(errNeedOtherTypesOfOperands);
-L1:     curExpr = uVarPtr;
+badOps:     curExpr = uVarPtr;
         return;
     }
     if (k1 == kindReal || k2 == kindReal) {
         if (oper == IMODOP) {
             error(62); // errIntNeeded
-            goto L1;
+            goto badOps;
         }
         if (k1 != kindReal)
             castToReal(&leftExpr);
@@ -929,12 +929,12 @@ operator resOp;
         if ((typeSize(arg1Type) != 1) &&
             (oper >= LTOP) &&
             !isCharArray(arg1Type)) {
-L1:         error(errNeedOtherTypesOfOperands);
+badOps:         error(errNeedOtherTypesOfOperands);
             curExpr = uVarPtr;
             return;
         }
     } else if (!areTypesCompatible(&ex2))
-        goto L1;
+        goto badOps;
     /* A thin pointer against a fat one compares words; so does either against
        null, whose marker may be there or not. */
     if (isFatPtr(arg1Type) &&

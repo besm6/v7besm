@@ -33,7 +33,7 @@ eptr postNode;
 tptr opTyp, baseTyp;
 kind typKind;
 int idxStep;
-L13462:
+nextOp:
     opTyp  =  curExpr->typ;
     typKind  =  opTyp.p.pk;
     if (SY == ARROW) {
@@ -53,7 +53,7 @@ L13462:
                 else
                     curExpr  =  mkExpr(DEREF, baseTyp, curExpr, NULL);
                 opTyp  =  baseTyp;
-                goto L55;
+                goto field;
             }
         }
         ctxName  =  '  ->  ';
@@ -65,7 +65,7 @@ L13462:
         inSymbol();
     } else if (SY == PERIOD) {
         if (typKind == kindStruct) {
-L55:
+field:
             lookupMode  =  lookField;
             fieldOwner  =  opTyp;
             inSymbol();
@@ -117,7 +117,7 @@ L55:
            pointer alone, so 'f(x)' and '(*f)(x)' arrive here alike. */
         parseCallArgs(NULL, curExpr);
     } else return;
-    goto L13462;
+    goto nextOp;
 } /* parsePostfix */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -509,18 +509,18 @@ int firstElt;
                     // [loBit..hiBit];
                     ((all1 >> loBit) ^ (all1 >> 1 >> hiBit));
                     curExpr  =  newExpr;
-                    goto L14567;
+                    goto nextItem;
                 } else {
                     if (lowExpr->op == GETENUM) {
                         loBit  =  lowExpr->num1;
                         setBits |= E48 >> loBit;
                         curExpr  =  newExpr;
-                        goto L14567;
+                        goto nextItem;
                     }
                     error(errNoConstant);
                 }
                 curExpr  =  mkExpr(SETOR, intType, newExpr, lowExpr);
-L14567:         ;
+nextItem:         ;
             } while (SY == COMMA);
         }
         checkSymAndRead(RBRACK);

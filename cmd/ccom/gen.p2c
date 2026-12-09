@@ -135,7 +135,7 @@ int isSimple;
                 if ((baseReg == 0) && (il->st == stWORD)) {
                     addInsnAndOffset(helper + curInsnTemplate,
                                      disp);
-                    break; // goto L4602;
+                    break;
                 } else {
                     addToInsnList(helper + KUTC);
                 }
@@ -286,12 +286,12 @@ int symVal, addrMode, opCode, baseReg, symSeg,
                 symSeg  =  074001;
             }
             addrOff  =  curVal.i;
-            goto L4654;
+            goto symbolic;
         } else if (addrMode == 18) {
-L4650:      addrOff  =  getOffset();
+based:      addrOff  =  getOffset();
             if (baseReg == indexreg[1]) {
                 symSeg  =  074003;
-L4654:          symVal  =  macro * symSeg + addrOff;
+symbolic:          symVal  =  macro * symSeg + addrOff;
                 addrOff  =  allocSymtab(symVal & 0777777777777U);
                 addToInsnList(regField + opCode + addrOff);
             } else if (baseReg) {
@@ -317,10 +317,10 @@ L4654:          symVal  =  macro * symSeg + addrOff;
         } else if (addrMode == 15) {
             addToInsnList(KATI + reg);
             opCode  =  KUTM;
-            goto L4650;
+            goto based;
         } else {
             addToInsnList(indexreg[addrMode] + KUTC);
-            goto L4650;
+            goto based;
         }
     } /* register block */
     { register insnltyp *il = insnList;
@@ -424,17 +424,17 @@ int addrMode, disp;
             addrMode  =  il->addrmd;
             disp  =  il->disp;
             if ((addrMode == 18) || (addrMode == 16)) {
-    L5220:      addInsnAndOffset((il->payload + KWTC), disp);
+    byWtc:      addInsnAndOffset((il->payload + KWTC), disp);
             } else {
                 if (addrMode == 17) {
                     if (disp == 0) {
                         il->tail->code  =  il->tail->code +
                                                     KXTA;
                     } else
-                        goto L5220;
+                        goto byWtc;
                 } else if (addrMode == 15) {
                     addToInsnList(macro + mcACC2ADDR);
-                    goto L5220;
+                    goto byWtc;
                 } else {
                     addInsnAndOffset((indexreg[addrMode] + KWTC),
                                      disp);
@@ -605,7 +605,7 @@ insnltyp *rhsList;
     }
     switch (how) {
     case 2:
-L22:
+swap:
         saved  =  insnList;
         insnList  =  otherIns;
         otherIns  =  saved;
@@ -621,7 +621,7 @@ L22:
     case 1:
         if (nextInsn == KSUB) {
             nextInsn  =  KRSUB;
-            goto L22;
+            goto swap;
         }
         // FALLTHRU
     case 3:
@@ -1399,7 +1399,7 @@ int mode, size;
     } else if (cmpIdx == 0) {
         nextInsn  =  KAEX;
         tryFlip(true, otherIns);
-L7504:      insnList->ilm  =  ilCOND;
+isCond:      insnList->ilm  =  ilCOND;
         insnList->payload  =  0;
     } else {
         if (isFatPtr(cmpType)) {
@@ -1408,28 +1408,28 @@ L7504:      insnList->ilm  =  ilCOND;
             insnList->tail->mode  =  1;
             addToInsnList(KSUB);    /* for the omega of a sign test */
             insnList->tail->mode  =  1;
-            goto L7504;
+            goto isCond;
         }
         switch (work) {
         case 1:
             mode  =  3;
-L7514:          nextInsn  =  KSUB;
+subtract:          nextInsn  =  KSUB;
             tryFlip(false, otherIns);
             insnList->tail->mode  =  mode;
             if (mode == 3) {
                 addToInsnList(KNTR+023);
                 insnList->tail->mode  =  2;
             }
-            goto L7504;
+            goto isCond;
         case 3:
             mode  =  1;
-            goto L7514;
+            goto subtract;
         case 4:
             nextInsn  =  KARX;
             prepLoad();
             addToInsnList(KAEX+ALLONES);
             tryFlip(true, otherIns);
-            goto L7504;
+            goto isCond;
         } /* switch */
     }
     insnList->regsused  =  insnList->regsused & (~[16]);
@@ -1704,7 +1704,7 @@ static opflg opFlags[STKLVAL+1] = {
         return;
     if (exprToGen->op == DEREF && isCharPtr(exprToGen->expr1->typ))
         exprToGen = flatMemAt(exprToGen->expr1);
-L7567:
+regen:
     curOP  =  exprToGen->op;
     if (curOP == CONDOP) {
         genCondOp(exprToGen);
@@ -1972,7 +1972,7 @@ L7567:
                     }
                     break;
                 } /* switch 10122 */
-L10122:         insnList->tail->mode  =  insnMode;
+setMode:         insnList->tail->mode  =  insnMode;
         }
     } else if (DEREF >= curOP) {
         if (curOP == GETVAR) {
@@ -2178,13 +2178,13 @@ L10122:         insnList->tail->mode  =  insnMode;
                 addToInsnList(KAOX+INTEXP);
                 addToInsnList(KAVX);
                 insnMode  =  3;
-                goto L10122;
+                goto setMode;
             } else if (curOP == TOINT) {
                 /* Real to integer truncates toward zero, in C/TR (libc);
                    the helper returns with the machine in integer mode. */
                 insnMode  =  2;
                 addToInsnList(getHelperProc(15)); /* "C/TR" */
-                goto L10122;
+                goto setMode;
             } else if (curOP == TONAME) {
                 /* The ordinal indexes the name table, the pool's label start. */
                 addToInsnList(KATI+14);
@@ -2193,15 +2193,15 @@ L10122:         insnList->tail->mode  =  insnMode;
                         exprToGen->expr1->typ.rep->start) & 0777777777777U));
                 addToInsnList(KXTA);
                 insnMode = 1;
-                goto L10122;
+                goto setMode;
             } else if (curOP == BITNEGOP) {
                 addToInsnList(KAEX+ALLONES);
                 insnMode = 1;
-                goto L10122;
+                goto setMode;
              } else {
                 addToInsnList(KAVX+ALLONES);
                 insnMode  =  (curOP == RNEGOP) ? 3 : 1;
-                goto L10122;
+                goto setMode;
             }
         }
     } else if (curOP == STANDPROC) {
@@ -2235,7 +2235,7 @@ L10122:         insnList->tail->mode  =  insnMode;
                 insnMode  =  1;
             }
             addToInsnList(funcInsn[work]);
-            goto L10122;
+            goto setMode;
         }
     } else if (curOP == NOOP) {
         curVal.i  =  exprToGen->typ.p.pad;
@@ -2264,7 +2264,7 @@ L10122:         insnList->tail->mode  =  insnMode;
         } else {
             exprToGen->typ.p.pad  =  14;
             exprToGen  =  exprToGen->expr2;
-            goto L7567;
+            goto regen;
         }
         return;
     } else {
