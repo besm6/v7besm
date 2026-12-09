@@ -51,13 +51,14 @@ either driver at a tool that is not on its search path.
 
 Nothing that this tree has met, as of 2026-12-09. c-compiler, the external compiler before vcc,
 got a dozen things wrong, from designated initializers and brace elision to bit-field widths, and
-code here was written the long way round for each. vcc gets them right, after two fixes of its own
-(`sizeof expr` in an array bound, and `?:` in a constant expression), and that code is natural C
-again. `../../doc/C_Compiler_Issues.md` has the table, the programs and the vcc commits; each
+code here was written the long way round for each. vcc gets them right, after three fixes of its own
+(`sizeof expr` in an array bound, `?:` in a constant expression, flexible array members), and that
+code is natural C again. `../../doc/C_Compiler_Issues.md` has the table, the programs and the vcc commits; each
 issue is a regression test in vcc.
 
 Two things vcc still does not do: variable-length arrays, which it refuses with a message, and
-flexible array members, which stop `vlower` with an internal error. Nothing here uses either.
+`offsetof`, whose `<stddef.h>` macro yields a word index or fat-pointer bits rather than a byte
+offset. Nothing here uses either.
 
 What vcc keeps strict is deliberate: no implicit `int`, no K&R parameter lists, no GNU case
 ranges, and a declaration that shadows an outer one is an error.

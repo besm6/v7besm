@@ -6,8 +6,8 @@ This tree was compiled with [besm6/c-compiler](https://github.com/besm6/c-compil
 list of every defect the port met in the old compiler. Each one was checked against vcc on
 2026-12-09, with the program shown compiled by `b6cc` and run under `b6sim`.
 
-**Status:** all fixed. Ten were already right in vcc. Two were vcc's own and are fixed in vcc
-(table rows 11 and 12). Each issue is a regression test in vcc,
+**Status:** all fixed. Ten were already right in vcc. Three were vcc's own and are fixed in vcc
+(table rows 11, 12 and 15). Each issue is a regression test in vcc,
 [`backend/besm6/test/v7besm_issues_tests.cpp`](https://github.com/sergev/vcc/blob/main/backend/besm6/test/v7besm_issues_tests.cpp),
 and the code here that had been written around them is natural C again.
 
@@ -27,6 +27,7 @@ and the code here that had been written around them is natural C again.
 | 12 | `?:` in an integer constant expression | — | **was not folded; fixed, vcc `551db74b`** | none |
 | 13 | Negative array size from a constant expression, `x[1 - 2*1]` | accepted silently | **was accepted; now "array size must be positive", vcc `f6a6779b`** | `_Static_assert` used instead, kept (`include/sys/ino.h`, `kernel/machdep.c`) |
 | 14 | `b$*` pointer helpers keeping their temporaries in `.bss` | not reentrant: a clock tick corrupted a pointer | on the stack | none (`doc/Besm6_Kernel_Reference.md`) |
+| 15 | Flexible array member, `struct s { int n; char d[]; }` | — | **was an internal error; fixed, vcc `80e4b4d9`** | none |
 
 What stays refused is refused on purpose:
 - **Shadowing.** vcc refuses an inner declaration of a name already visible, permanently
@@ -38,8 +39,10 @@ What stays refused is refused on purpose:
   constraint violation.
 
 Two things found on the way are not fixed:
-- **Flexible array members.** `struct s { int n; char d[]; };` stops `vlower` with "get_size:
-  Array size not specified". Nothing here uses one.
+- **`offsetof` gives the wrong number.** `<stddef.h>` spells it `(size_t)&((T *)0)->m`, which
+  is a byte offset only where a pointer's value is a byte address. Here it is a word index for a
+  word member (`offsetof(struct { int a; long b; }, b)` is 1, not 6) and fat-pointer bits for a
+  `char` member. vcc has no `__builtin_offsetof` to fix it with. Nothing here uses `offsetof`.
 - **Signed→unsigned conversion reinterprets the word**, by vcc's design
   (`backend/besm6/Besm6_Data_Representation.md`): `(unsigned)-1` is 2⁴¹−1, not `UINT_MAX`, at
   run time and in a folded constant. A static `unsigned u = -1;` comes out 2⁴⁸−1, though, so
@@ -159,3 +162,15 @@ char x[1 - 2 * 1];
 
 This now stops with "array size must be positive", so the `x[1 - 2*!cond]` assertion idiom
 works. `_Static_assert` is still the better spelling.
+
+### 15. Flexible array member
+
+```c
+struct cs { int n; char d[]; };
+struct cs *p = malloc(sizeof(struct cs) + 10);   /* sizeof(struct cs) is 6 */
+strcpy(p->d, "hello");
+struct cs gs = { 3 };                             /* d takes no initializer */
+```
+
+vcc lays it out with no size of its own. It refuses an initializer for it, `sizeof p->d`, and a
+struct holding one as an array element or as a member (§6.7.2.1p3, p18).
