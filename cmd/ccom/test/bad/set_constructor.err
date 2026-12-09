@@ -1,0 +1,7 @@
+Error 12: Bad symbol 
+Error 41: No comma or parenthesis, or too few args 
+Error 99:  Required token not found:  SEMICOLON 
+Error 99:  Required token not found:  SEMICOLON 
+    5      printf("%d\n", has([1, 2], argc));
+^^^^^                         01   2      3
+ IN 6 LINES 4 ERRORS

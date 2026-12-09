@@ -8151,14 +8151,10 @@ static void stdCall(IdentRecPtr routine)
 void factor()
 { /* factor */
     Word setBits;
-    Word hiBit, loBit;
-    ExprPtr lowExpr, newExpr, setExpr;
     IdentRecPtr routine;
     TPtr eltTyp{};
-    bool firstElt;
     if (SY == IDENT or SY == INTCONST or SY == REALCONST or
-        SY == CHARCONST or SY == STRINGSY or SY == LPAREN or
-        SY == LBRACK) {
+        SY == CHARCONST or SY == STRINGSY or SY == LPAREN) {
         switch (SY) {
         case IDENT: {
             if (hashTravPtr == NULL) {
@@ -8275,61 +8271,6 @@ void factor()
             curExpr->num2 = (int64_t)numFormat;
             curExpr->op = GETENUM;
             inSymbol();
-        } break;
-        case LBRACK: {
-            curExpr = new Expr;
-            inSymbol();
-            setExpr = curExpr;
-            setBits.ii = Bits();
-            if (SY != RBRACK) {
-                firstElt = true;
-                readNext = false;
-                do {
-                    newExpr = curExpr;
-                    expression();
-                    if (firstElt) {
-                        eltTyp = curExpr->vt.typ;
-                        if (eltTyp.p.pk != kindScalar)
-                            error(23); /* errTypeIdInsteadOfVar */
-                    } else {
-                        if (not typeCheck(eltTyp, curExpr->vt.typ))
-                            error(24); /*errIncompatibleExprsInSetCtor*/
-                    }
-                    firstElt = false;
-                    lowExpr = curExpr;
-                    if (SY == COLON) {
-                        expression();
-                        if (not typeCheck(eltTyp, curExpr->vt.typ))
-                            error(24); /*errIncompatibleExprsInSetCtor*/
-                        if (lowExpr->op != GETENUM or
-                            curExpr->op != GETENUM)
-                            error(errNoConstant);
-                        else {
-                            loBit.ii = lowExpr->num1;
-                            hiBit.ii = curExpr->num1;
-                            setBits.ii = setBits.ii |
-                                BitRange(loBit.ii, hiBit.ii);
-                            curExpr = newExpr;
-                        }
-                        goto nextItem;
-                    } else {
-                        if (lowExpr->op == GETENUM) {
-                            loBit.ii = lowExpr->num1;
-                            setBits.ii = setBits.ii | Bits(loBit.ii);
-                            curExpr = newExpr;
-                            goto nextItem;
-                        }
-                        error(errNoConstant);
-                    }
-                    curExpr = mkExpr(SETOR, IntegerType, newExpr, lowExpr);
-nextItem:             ;
-                } while (SY == COMMA);
-            }
-            checkSymAndRead(RBRACK);
-            setExpr->op = GETENUM;
-            setExpr->vt.typ = IntegerType;
-            setExpr->lit = setBits;
-            setExpr->num2 = 0;
         } break;
         default:
             break;
@@ -11327,7 +11268,7 @@ void Statement()
                     throw 8888;
                 }
             } else if (has((Bits(EXPROP,LPAREN,INTCONST,REALCONST) |
-                        Bits(CHARCONST,STRINGSY,LBRACK)), SY)) {
+                        Bits(CHARCONST,STRINGSY)), SY)) {
                 /* Generic expression statement: '++x;', '(x = 1);', etc. */
                 readNext = false;
                 fullExpression();
@@ -13047,7 +12988,7 @@ int main(int argc, char **argv)
     blockBegSys = Bits(CONSTSY, TYPEDEFSY, TYPESY) |
                   Bits(STATICSY, BEGINSY);
     statBegSys = Bits(IDENT, EXPROP, LPAREN, INTCONST)
-        | Bits(REALCONST, CHARCONST, STRINGSY, LBRACK)
+        | Bits(REALCONST, CHARCONST, STRINGSY)
         | Bits(BEGINSY, IFSY, SWITCHSY, DOSY)
         | Bits(WHILESY, FORSY, GOTOSY)
         | Bits(BREAKSY, CONTSY, RETURNSY, SEMICOLON);

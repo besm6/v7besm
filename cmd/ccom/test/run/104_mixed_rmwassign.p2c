@@ -8,6 +8,7 @@
 // keep printing as a number.
 //
 int printf(char *, ...);
+const int E48 = 1 << 47;
 float f;
 int i, n;
 char c;
@@ -60,7 +61,9 @@ void main(int argc, char **argv) {
     // A bit operation on a char and an int prints as a number.
     c  =  'A';
     printf(" BIT   %4d%4c\n", (c | 8), (8 | c));
-    // Explicit set membership: the set is the first argument.
+    // Explicit set membership: the set, bit n counted from the top, is the
+    // first argument.
     i  =  2;
-    printf(" IN    %2d%2d\n", has([1,2,3], i), has([4,5], i));
+    printf(" IN    %2d%2d\n", has(E48 >> 1 | E48 >> 2 | E48 >> 3, i),
+           has(E48 >> 4 | E48 >> 5, i));
 }

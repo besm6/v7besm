@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""Rewrites P2C's bracketed sets, [a, b, c:d], as C expressions, in place.
+"""Rewrote P2C's bracketed sets, [a, b, c:d], as Bits/BitRange macros, in place;
+the parser no longer accepts them.
 
     sets.py file.p2c ...        DRY=1 prints what it would do
 
-Bit n of a set is E48 >> n, the word's n-th bit from the top: each element
-becomes that shift, [a, b] (E48>>a | E48>>b), and a range [a:b] the shifts the
-parser computes for it, (all1 >> a ^ all1 >> 1 >> b); a set over several lines
-keeps its line breaks.  A set
+The form is ccom.cc's, Bits and BitRange, as defs.h macros on E48 >> n: up to
+four elements a Bits call, [a, b, c:d] becoming Bits(a, b) | BitRange(c, d),
+parenthesized unless it is a whole argument, initializer or right-hand side.  A
+set over several lines keeps its line breaks.  A set
 is a bracket where an expression may start: after an operator, '(', ',', '=',
 or `return', and not followed by `=', which makes it a designator.
 Comments, strings and character constants are left alone.
@@ -55,24 +56,35 @@ def split(inner):
     return out
 
 
-def convert(inner):
+def convert(inner, bare):
+    """bare: the set stands where | needs no parentheses."""
     if not inner.strip():
         return '0'
     terms = []                      # (white space before it, text)
+    run = []                        # plain elements waiting for a Bits()
+    runLead = ''
+
+    def flush():
+        if run:
+            terms.append((runLead, 'Bits(%s)' % ', '.join(run)))
+            run.clear()
+
     for lead, e in split(inner):
         r = re.split(r'\s*(?::|\.\.)\s*', e)
         if len(r) == 2:
-            terms.append((lead, '(all1 >> %s ^ all1 >> 1 >> %s)' % tuple(r)))
-        elif re.fullmatch(r'\w+', e):
-            terms.append((lead, 'E48>>' + e))
-        else:
-            terms.append((lead, 'E48>>(' + e + ')'))
-    if len(terms) == 1 and terms[0][1].startswith('('):
-        return terms[0][1]
+            flush()
+            terms.append((lead, 'BitRange(%s, %s)' % tuple(r)))
+            continue
+        if run and (len(run) == 4 or '\n' in lead):
+            flush()
+        if not run:
+            runLead = lead
+        run.append(e)
+    flush()
     text = terms[0][1]
     for lead, t in terms[1:]:
         text += ' |' + (lead if '\n' in lead else ' ') + t
-    return '(' + text + ')'
+    return text if bare or len(terms) == 1 else '(' + text + ')'
 
 
 def rewrite(path):
@@ -98,7 +110,16 @@ def rewrite(path):
         inner = text[m.start() + 1:end]
         if '[' in s[m.start() + 1:end]:
             raise ValueError('%s: nested bracket at %d' % (path, m.start()))
-        repl = convert(inner)
+        p = j
+        while p >= 0 and s[p] in ' \t\n':
+            p -= 1
+        before = s[max(0, p - 1):p + 1]
+        q = end + 1
+        while q < len(s) and s[q] in ' \t\n':
+            q += 1
+        bare = (before[-1:] in '(,' or (before[-1:] == '=' and before not in
+                ('==', '!=', '<=', '>='))) and s[q] in '),;'
+        repl = convert(inner, bare)
         if os.environ.get('DRY'):
             print('%s:%d: [%s] -> %s' % (path, text.count('\n', 0, m.start()) + 1, inner, repl))
         out.append(text[pos:m.start()])

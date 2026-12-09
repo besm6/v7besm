@@ -1,0 +1,6 @@
+// A bracketed set is no longer an expression; defs.h's Bits and BitRange write one.
+int has(int, int);
+int printf(char *, ...);
+void main(int argc, char **argv) {
+    printf("%d\n", has([1, 2], argc));
+}

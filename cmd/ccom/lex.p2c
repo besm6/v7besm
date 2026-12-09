@@ -442,7 +442,7 @@ int intrin, tail;
         SY  =  IDENT;
         /* A tag lives in the mirror bucket: no ordinary name can meet it
            there, nor it one. */
-        if (has((E48>>STRUCTSY | E48>>UNIONSY | E48>>ENUMSY), prevSY)) {
+        if (has(Bits(STRUCTSY, UNIONSY, ENUMSY), prevSY)) {
             bucket  =  bucket ^ 0100;
             lookupMode  =  lookUse;
         }
@@ -546,7 +546,7 @@ int intrin, tail;
             }
         }
         if (CH == 'U' || CH == 'u') {
-            curToken.i &= (all1 >> 7 ^ all1 >> 1 >> 47);
+            curToken.i &= BitRange(7, 47);
             goto Lsuffix;
         }
         expMagnitude  =  0;

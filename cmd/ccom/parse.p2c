@@ -6,7 +6,7 @@
 #include "cgstmt.h"
 #include "decl.h"
 #include "work.h"
-int lvalOpSet = (E48>>GETELT | E48>>GETVAR | E48>>GETFIELD | E48>>DEREF);
+int lvalOpSet = Bits(GETELT, GETVAR, GETFIELD, DEREF);
 /* The construct an error is reported against, as the one word its six
    characters occupy: an array is not assignable, so it is held as a word,
    which is what %a prints.  Every one of them is exactly six characters,
@@ -260,10 +260,10 @@ int hasFields;
         badExpr();
         return;
     }
-    if (has((E48>>fnSIZEOF | E48>>fnOFFSETOF), stProcNo)) {
+    if (has(Bits(fnSIZEOF, fnOFFSETOF), stProcNo)) {
         lookupMode = lookUse;
         inSymbol();
-        if (has((E48>>TYPESY | E48>>STRUCTSY | E48>>UNIONSY | E48>>ENUMSY | E48>>CONSTSY), SY)) {
+        if (has(Bits(TYPESY, STRUCTSY, UNIONSY, ENUMSY) | Bits(CONSTSY), SY)) {
             /* A whole type name, declarator and all: sizeof(char *),
                sizeof(int[4]), offsetof(rec, f). */
             argTyp = readTypeName();
@@ -329,9 +329,9 @@ int hasFields;
     /* The set of functions this argument type admits.  Every type outside
        these two admits none: the address-of operator is not one of them. */
     if (arg1Type == realType)
-        checkMode  =  (E48>>fnABS);
+        checkMode  =  Bits(fnABS);
     else if (isIntTyp(arg1Type))
-        checkMode  =  (E48>>fnABS | E48>>fnMALLOC);
+        checkMode  =  Bits(fnABS, fnMALLOC);
     else
         checkMode  =  0U;
     asBitset  =  E48 >> stProcNo;
@@ -354,11 +354,9 @@ int hasFields;
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 static void factor() { /* factor */
-int setBits, hiBit, loBit;
-eptr lowExpr, newExpr, setExpr;
+int setBits;
 irptr routine;
 tptr eltTyp;
-int firstElt;
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
     switch (SY) {
@@ -418,7 +416,7 @@ int firstElt;
         break;
     case LPAREN:
         inSymbol();
-        if (has((E48>>TYPESY | E48>>STRUCTSY | E48>>UNIONSY | E48>>ENUMSY | E48>>CONSTSY), SY)) {
+        if (has(Bits(TYPESY, STRUCTSY, UNIONSY, ENUMSY) | Bits(CONSTSY), SY)) {
             /* '(' type-name ')' cast-expression.  int and float differ in
                representation, so a cast between the two converts, the way an
                assignment does; any other pair of types of the same size is a
@@ -475,63 +473,6 @@ int firstElt;
         curExpr->op  =  GETENUM;
         inSymbol();
         break;
-    case LBRACK: {
-        curExpr = malloc(sizeof(expr));
-        inSymbol();
-        setExpr  =  curExpr;
-        setBits  =  0U;
-        if (SY != RBRACK) {
-            firstElt  =  true;
-            readNext  =  false;
-            do {
-                newExpr  =  curExpr;
-                expression();
-                if (firstElt) {
-                    eltTyp  =  curExpr->typ;
-                    if (eltTyp.p.pk != kindScalar)
-                        error(23); /* errTypeIdInsteadOfVar */
-                } else {
-                    if (! typeCheck(eltTyp, curExpr->typ))
-                        error(24); /*errIncompatibleExprsInSetCtor*/
-                }
-                firstElt  =  false;
-                lowExpr  =  curExpr;
-                if (SY == COLON) {
-                    expression();
-                    if (! typeCheck(eltTyp, curExpr->typ))
-                        error(24); /*errIncompatibleExprsInSetCtor*/
-                    if ((lowExpr->op != GETENUM) ||
-                       (curExpr->op != GETENUM))
-                        error(errNoConstant);
-                    loBit  =  lowExpr->num1;
-                    hiBit  =  curExpr->num1;
-                    setBits  =  setBits |
-                    // [loBit..hiBit];
-                    ((all1 >> loBit) ^ (all1 >> 1 >> hiBit));
-                    curExpr  =  newExpr;
-                    goto nextItem;
-                } else {
-                    if (lowExpr->op == GETENUM) {
-                        loBit  =  lowExpr->num1;
-                        setBits |= E48 >> loBit;
-                        curExpr  =  newExpr;
-                        goto nextItem;
-                    }
-                    error(errNoConstant);
-                }
-                curExpr  =  mkExpr(SETOR, intType, newExpr, lowExpr);
-nextItem:         ;
-            } while (SY == COMMA);
-        }
-        checkSymAndRead(RBRACK);
-        { register expr *ex = setExpr;
-            ex->op  =  GETENUM;
-            ex->typ  =  intType;
-            ex->num1  =  setBits;
-            ex->num2  =  0;
-        }
-        break;
-    }; /* LBRACK */
     default:
         error(errBadSymbol);
         badExpr();
@@ -558,7 +499,7 @@ static void parseUnaryExpression() {
 operator oper  =  NOOP;
 eptr leftExpr;
 int bit;
-    if (has((E48>>PLUSOP | E48>>MINUSOP | E48>>BITNEGOP | E48>>NOTOP | E48>>MUL | E48>>SETAND | E48>>INCROP | E48>>DECROP),
+    if (has(Bits(PLUSOP, MINUSOP, BITNEGOP, NOTOP) | Bits(MUL, SETAND, INCROP, DECROP),
             charClass)) {
         if (charClass != PLUSOP)
             oper = charClass;

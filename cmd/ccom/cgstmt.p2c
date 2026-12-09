@@ -262,7 +262,7 @@ extern void cgLabel(int idx, int isNew) {
         /* empty */
     } else if (labOff[idx] >= 074000) {
         curVal.i  =  moduleOffset - 040000;
-        symTab[labOff[idx] - 074000]  =  (E48>>24 | E48>>29) | (curVal.i & 077777U);
+        symTab[labOff[idx] - 074000]  =  Bits(24, 29) | (curVal.i & 077777U);
     } else
         fixup(0, labOff[idx]);
     labOff[idx]  =  moduleOffset;
@@ -662,7 +662,7 @@ extern void cgRoutine() {
     // [curProcNesting+1..6];
     freeRegs  = (all1 >> 1 >> curProcNesting) & (all1 << 42);
     auxRegs  =  freeRegs & (~(E48 >> (__besm6_anx(freeRegs, 0) - 1)));
-    usedRegs  =  (all1 >> 1 ^ all1 >> 1 >> 15) & (~freeRegs);
+    usedRegs  =  BitRange(1, 15) & (~freeRegs);
     if (curProcNesting != 1)
         cgEntry();
     curRout.sizeCount  =  curRout.localSize;
@@ -681,7 +681,7 @@ int k;
        frame has nowhere to save what it borrows -- its callers no longer
        rebuild the display, so it gets a frame like everything else. */
     if (! framed && objHalfIdx == entryEnd && curRout.sizeCount == 0 &&
-       (usedRegs & (all1 >> 1 ^ all1 >> 1 >> 15)) != (all1 >> 1 ^ all1 >> 1 >> 15)) {
+       (usedRegs & BitRange(1, 15)) != BitRange(1, 15)) {
         k  =  argWords(curRout.procName->r1.sig);
         objBuffer.words[1]  =  k < 2 ?
             (KUJ+I13) << 24 | KUTC :
@@ -815,7 +815,7 @@ extern void cgEnumNames(int k, irptr names) {
 /* A call to a routine with a value, as the parser reads it: the registers
    it clobbers hold nothing any longer. */
 extern void cgCallSeen(irptr routine) {
-    liveRegs &= ~((routine->flags | (all1 >> 0 ^ all1 >> 1 >> 15)) & ~calleeSaved);
+    liveRegs &= ~((routine->flags | BitRange(0, 15)) & ~calleeSaved);
 } /* cgCallSeen */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%

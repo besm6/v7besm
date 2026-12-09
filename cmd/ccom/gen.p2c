@@ -211,7 +211,7 @@ static int omegaIsZeroTest(register eptr e) {
             break;
     }
     return (e->typ == boolType) |
-           has(((all1 >> SHLEFT ^ all1 >> 1 >> SETOR) | (all1 >> GETELT ^ all1 >> 1 >> ALNUM) | E48>>ADDROF), e->op);
+           has(BitRange(SHLEFT, SETOR) | BitRange(GETELT, ALNUM) | Bits(ADDROF), e->op);
 } /* omegaIsZeroTest */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -462,7 +462,7 @@ static void negateCond() {
     if (insnList->ilm == ilCONST) {
         insnList->payload  =  ! insnList->payload;
     } else {
-        insnList->regsused  =  insnList->regsused ^ (E48>>16);
+        insnList->regsused  =  insnList->regsused ^ Bits(16);
     }
 } /* negateCond */
 //
@@ -498,7 +498,7 @@ eptr c;
    label at its entry, for the assembler to resolve. */
 extern int allocGlobalObject(register irptr arg) {
 int sym;
-    if (arg->flags & (E48>>20 | E48>>21)) {
+    if (arg->flags & Bits(20, 21)) {
         sym  =  findExtern(arg->id);
         if (sym == 0) {
             curVal.i  =  arg->id;
@@ -564,7 +564,7 @@ static void genHelper(insnltyp *otherIns) {
     insnList  =  otherIns;
     prepLoad();
     addToInsnList(getHelperProc(nextInsn));
-    insnList->regsused  =  insnList->regsused | saved->regsused | (all1 >> 11 ^ all1 >> 1 >> 14);
+    insnList->regsused  =  insnList->regsused | saved->regsused | BitRange(11, 14);
     saved->tail->next  =  insnList->head;
     insnList->head  =  saved->head;
 } /* genHelper */
@@ -693,7 +693,7 @@ int allRegs, oldFVal;
         addInsnAndOffset(macro + mcJUMP, (joinLab << 12) + rhsLab);
     else if (joinLab != rhsLab)
         addInsnAndOffset(macro + mcALIAS, (joinLab << 12) + rhsLab);
-    insnList->regsused  =  allRegs & (~(E48>>16));
+    insnList->regsused  =  allRegs & (~Bits(16));
     lhsList->tail->next  =  insnList->head;
     insnList->head  =  lhsList->head;
     insnList->ilm  =  ilCOND;
@@ -740,7 +740,7 @@ int idxOffsets[10];
             il->payload  =  0;
             il->width  =  8;
             il->shift  =  1;
-            il->regsused |= (E48>>0 | (all1 >> 11 ^ all1 >> 1 >> 14));
+            il->regsused |= Bits(0) | BitRange(11, 14);
         }
         return;
     }
@@ -918,7 +918,7 @@ int idxOffsets[10];
                     setAddrTo(14);
                     if (accBusy)
                         addToInsnList(macro + mcPOP);
-                    usedSet |= (E48>>0 | E48>>10 | E48>>11 | E48>>13 | E48>>14);
+                    usedSet |= Bits(0, 10, 11, 13) | Bits(14);
                     insnCopy.st  =  stPACKED;
                     insnCopy.disp  =  0;
                     insnCopy.payload  =  0;
@@ -1098,13 +1098,13 @@ sigptr curSig;
         routTyp  =  ptrBase(calleeExp->typ);
         resTyp  =  routTyp.rep->rresult;
         curSig  =  routTyp.rep->rparams;
-        calleeFl  =  routTyp.rep->rflags | (all1 >> 0 ^ all1 >> 1 >> 15);
+        calleeFl  =  routTyp.rep->rflags | BitRange(0, 15);
     } else {
         callee  =  exprToGen->id2;
         resTyp  =  callee->typ;
         curSig  =  callee->r1.sig;
         /* Every scratch register: what the callee itself uses is not kept. */
-        calleeFl  =  callee->flags | (all1 >> 0 ^ all1 >> 1 >> 15);
+        calleeFl  =  callee->flags | BitRange(0, 15);
     }
     isProc  =  resTyp == voidType;
     isVarArg  =  (calleeFl >> (47-23)) & 1;
@@ -1112,7 +1112,7 @@ sigptr curSig;
        calleeSaved is put back before the call returns.  Leaving them in
        regsused would fold them into usedRegs when the list is emitted, and
        genOneOp would then take a base pinned there out of liveRegs. */
-    newList(resTyp, ((calleeFl & ~calleeSaved) | (all1 >> 7 ^ all1 >> 1 >> 15)) & ((all1 >> 0 ^ all1 >> 1 >> 8) | (all1 >> 10 ^ all1 >> 1 >> 15)));
+    newList(resTyp, ((calleeFl & ~calleeSaved) | BitRange(7, 15)) & (BitRange(0, 8) | BitRange(10, 15)));
     insnList->ilm  =  ilRVAL;
     insnList->st  =  stWORD;   /* prepLoad reads st on every ilRVAL list */
     /* C's convention: every argument in its own words, pushed in the order
@@ -1255,7 +1255,7 @@ sigptr curSig;
        frameless. */
     /* A pinned base needs nothing after the call: one in 2..6 is callee-saved,
        and one in M14 is reloaded from its slot before each use anyway. */
-    usedRegs  =  (usedRegs | (calleeFl & ~calleeSaved)) & (all1 >> 1 ^ all1 >> 1 >> 15);
+    usedRegs  =  (usedRegs | (calleeFl & ~calleeSaved)) & BitRange(1, 15);
     if (! isProc) {
         { register insnltyp *il = insnList;
             il->typ  =  resTyp;
@@ -1361,7 +1361,7 @@ int sliced, shift, width;
         form2Insn(KUTC+I14 + size, KXTA+I13);
         form3Insn(KUTC+I12 + size, KATX+I13,
                   KVLM+I13 + work);
-        usedRegs |= (all1 >> 12 ^ all1 >> 1 >> 14);
+        usedRegs |= BitRange(12, 14);
     }
 } /* genCopy */
 //
@@ -1432,7 +1432,7 @@ subtract:          nextInsn  =  KSUB;
             goto isCond;
         } /* switch */
     }
-    insnList->regsused  =  insnList->regsused & (~(E48>>16));
+    insnList->regsused  =  insnList->regsused & (~Bits(16));
     if (negate)
          negateCond();
 } /* genComparison */
@@ -1568,7 +1568,7 @@ insnltyp *condChain, *thenChain;
        the ternary's value.  genBoolAnd and genComparison mask it off here for
        the same reason. */
     condChain->regsused = (condChain->regsused | thenChain->regsused
-                          | insnList->regsused | (E48>>0)) & (~(E48>>16));
+                          | insnList->regsused | Bits(0)) & (~Bits(16));
 
     /* Finalize the result insnList as an ilRVAL (rvalue-in-ACC). Both branches
        leave their value in ACC and the chains rejoin at endLab, so the
@@ -1768,7 +1768,7 @@ regen:
             arg2Val.i  =  otherIns->payload;
         } else
             arg2Const  =  false;
-        if (has((E48>>NEOP | E48>>EQOP | E48>>LTOP | E48>>GEOP | E48>>GTOP | E48>>LEOP), curOP)) {
+        if (has(Bits(NEOP, EQOP, LTOP, GEOP) | Bits(GTOP, LEOP), curOP)) {
             genComparison(curOP, otherIns);
         } else {
             /* a foldable op with two constant operands is already folded to
@@ -1783,7 +1783,7 @@ regen:
                             prepLoad();
                             addToInsnList(getHelperProc(  /* c$inc, c$dec */
                                               arg2Val.i == 1 ? 43 : 44));
-                            insnList->regsused |= (E48>>13);
+                            insnList->regsused |= Bits(13);
                         } else {
                             nextInsn  =  39;              /* b$padd */
                             genHelper(otherIns);
@@ -1795,7 +1795,7 @@ regen:
                         genHelper(otherIns);
                         break;
                     }
-                    tryFlip(has((E48>>MUL | E48>>PLUSOP | E48>>SETOR | E48>>SETAND | E48>>INTPLUS | E48>>IMULOP), curOP), otherIns);
+                    tryFlip(has(Bits(MUL, PLUSOP, SETOR, SETAND) | Bits(INTPLUS, IMULOP), curOP), otherIns);
                     break;
                 case opfASSN:
                     genCopy(otherIns);
@@ -1902,7 +1902,7 @@ regen:
                         else {
                             curVal.r  =  1.0 / arg2Val.i;
                             recip  =  curVal.r * arg2Val.i < 1.0;
-                            curVal.i  =  (curVal.i & (all1 >> 7 ^ all1 >> 1 >> 47)) + recip;
+                            curVal.i  =  (curVal.i & BitRange(7, 47)) + recip;
                             recip  =  0;
                             if ((unsigned)curVal.i * (unsigned)arg2Val.i <=
                                 1 << (47 - (__besm6_anx(arg2Val.i, 0) - 1)))
@@ -1937,7 +1937,7 @@ regen:
                         /* what is left is the dividend less the quotient
                            times the divisor */
                         insnList->tail->mode  =  1;
-                        curVal.i  =  arg2Val.i & (~(E48>>1 | E48>>3)) | (E48>>0);
+                        curVal.i  =  arg2Val.i & (~Bits(1, 3)) | Bits(0);
                         addToInsnList(KMUL+getFCSToffset());
                         addToInsnList(KYTA+64);
                         addToInsnList(KRSUB+SP);
@@ -1945,10 +1945,10 @@ regen:
                     break;
                 case opfMULMSK:
                     if (arg1Const) {
-                        insnList->payload  =  (arg1Val.i | (E48>>0)) & (~(E48>>1 | E48>>3));
+                        insnList->payload  =  (arg1Val.i | Bits(0)) & (~Bits(1, 3));
                     } else {
                         if (arg2Const) {
-                            otherIns->payload  =  (arg2Val.i | (E48>>0)) & (~(E48>>1 | E48>>3));
+                            otherIns->payload  =  (arg2Val.i | Bits(0)) & (~Bits(1, 3));
                         } else {
                             prepLoad();
                             addToInsnList(KAEX+MSB);
@@ -2115,7 +2115,7 @@ setMode:         insnList->tail->mode  =  insnMode;
                 il->st = stPACKED;
                 il->width = 8;
                 il->shift = 1;
-                il->regsused |= (E48>>0 | (all1 >> 11 ^ all1 >> 1 >> 14));
+                il->regsused |= Bits(0) | BitRange(11, 14);
             }
             addInsnAndOffset(curFrameRegTemplate + KXTA, exprToGen->num1);
         } else
@@ -2166,7 +2166,7 @@ setMode:         insnList->tail->mode  =  insnMode;
         }
     } else if (curOP == ALNUM || curOP == INDCALL)
         genEntry(exprToGen);
-    else if (has((all1 >> TOREAL ^ all1 >> 1 >> BITNEGOP), curOP)) {
+    else if (has(BitRange(TOREAL, BITNEGOP), curOP)) {
         genFullExpr(exprToGen->expr1);
         /* a unary op with a constant operand is already folded at construction
            (mkUnaryFold/castToReal), so there is no ilCONST case here. */

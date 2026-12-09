@@ -782,6 +782,20 @@ and an `asm("...")` of whole lines naming globals, clobbering every scratch regi
 could follow. `b6cc` has no `asm`; the `__besm6_*` intrinsics are what the two compilers share, and
 what the kernel uses.
 
+## Bit sets
+
+A word used as a set of bits, numbered from the top as `ccom.cc`'s `Bits` numbers them, is written
+the way `ccom.cc` writes it: `Bits(a, b, c, d)` for up to four elements, ORed together for more, and
+`BitRange(a, b)`, both `defs.h` macros on `E48 >> n`. Until 2026-12-08 P2C had Pascal's bracketed
+sets, `[a, b, c:d]`, built by `factor`; `tools/sets.py` rewrote the units' 101 and the constructor
+went, and `[` no longer starts an expression. `ccom1` lost 77 words (16,177 -> 16,100); `ccom2` is
+unchanged, and so is every unit's text but where the constructor was.
+
+`Bits` picks `Bits1` to `Bits4` by counting its arguments, the usual idiom, which needed two
+`b6cpp` fixes of 2026-12-08 (`../cpp/README.md`, "Macros"). The folded shifts cost arena while
+compiling, their nodes living to the end of their statement: pass 1's peak went from 7,388 to
+7,408 words (`gen`; `work` and `decl` +24). Pass 2's is unchanged.
+
 ## Routines and the library
 
 As in C, a routine defined at file scope is exported (`.globl`) unless it is `static`, and a

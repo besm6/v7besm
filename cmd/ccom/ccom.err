@@ -21,8 +21,6 @@
 20 No such field in the structure
 21 Other types of operands required
 22 Illegal type of variable preceding
-23 Type ID instead of a variable
-24 Expression in set constructor of incompatible type
 25 Expression is not a discriminant of scalar type
 26 Not a <besm6.h> intrinsic
 27 Variable needed before expression

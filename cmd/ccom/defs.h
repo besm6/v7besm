@@ -4,6 +4,16 @@
  */
 #ifndef CCOM_DEFS_H
 #define CCOM_DEFS_H
+/* ccom.cc's Bits and BitRange: bits counted from the top, up to four a Bits,
+   Bits1 to Bits4 chosen by counting; a longer set ORs calls together, as
+   ccom.cc does. */
+#define Bits1(a)                (E48 >> (a))
+#define Bits2(a, b)             (E48 >> (a) | E48 >> (b))
+#define Bits3(a, b, c)          (E48 >> (a) | E48 >> (b) | E48 >> (c))
+#define Bits4(a, b, c, d)       (E48 >> (a) | E48 >> (b) | E48 >> (c) | E48 >> (d))
+#define BitsN(a, b, c, d, n, ...) Bits##n
+#define Bits(...)               BitsN(__VA_ARGS__, 4, 3, 2, 1, 0)(__VA_ARGS__)
+#define BitRange(a, b)          (all1 >> (a) ^ all1 >> 1 >> (b))
 const int fnABS = 0, fnSIZEOF = 1, fnOFFSETOF = 2, fnMALLOC = 3,
           fnABSI = 4;
 #include <besm6.h>
@@ -142,7 +152,7 @@ const int ZERO =      040000000,
 // so no call may take one out of liveRegs, whatever the callee's flags say
 // about the registers it touches.  An ASSEMBLER external has no entry helper
 // to do the saving and is held to the same rule by hand.
-          calleeSaved = (all1 >> 2 ^ all1 >> 1 >> 6),
+          calleeSaved = BitRange(2, 6),
 //
           lookDef = 0,
           lookUse = 1,
