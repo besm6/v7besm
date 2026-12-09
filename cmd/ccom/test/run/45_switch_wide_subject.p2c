@@ -1,0 +1,29 @@
+//
+// A switch's labels convert to its subject's type, as in C, and the subject's
+// range picks the chain of compares: an index register holds 15 bits, so only
+// a subject that fits them may be counted down in one.  An int subject with
+// character labels must not take that chain, or 'a' + 32768 would match 'a'.
+//
+int printf(char *, ...);
+int i;
+char c;
+int pick(int v) {
+    switch (v) {
+    case 'a': return 1;
+    case 'b': return 2;
+    case 'c': return 3;
+    }
+    return 0;
+}
+int pickc(char v) {
+    switch (v) {
+    case 'a': return 1;
+    case 'b': return 2;
+    case 'c': return 3;
+    }
+    return 0;
+}
+void main(int argc, char **argv) {
+    i = 'b';  c = 'c';
+    printf("%d %d %d %d\n", pick(i), pick(i + 32768), pick(i + 65536), pickc(c));
+}

@@ -427,9 +427,9 @@ tptr exprtype;
         inSymbol();
     if (! typeCheck(curSwitch.firstType, exprtype)) {
         error(74); /* errDifferentTypesOfLabelsAndExpr */;
-        cgEndSwitch(curSwitch.firstType, false);
+        cgEndSwitch(exprtype, false);
     } else
-        cgEndSwitch(curSwitch.firstType, true);
+        cgEndSwitch(exprtype, true);
     /* Put back the switch this one is nested in. */
     --switchDepth;
     settop(savTop);

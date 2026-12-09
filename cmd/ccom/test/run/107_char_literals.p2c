@@ -1,8 +1,8 @@
 //
 // The delimiter decides what a literal is.  Single quotes give a character
-// constant: one character is a char, and two to six characters -- as many as
-// pack into a word -- are that word as an int, right-aligned in it, so the
-// literal compares, assigns and labels a case like any other integer.  Double quotes give a
+// constant, an int as in C: one to six characters -- as many as pack into a
+// word -- right-aligned in it, so the literal compares, assigns and labels a
+// case like any other integer.  Double quotes give a
 // packed character array of the length written, which is what a one-word
 // packed char array holds.  A string too long for a
 // word -- more than six characters in ISO, or eight in TEXT -- is written in

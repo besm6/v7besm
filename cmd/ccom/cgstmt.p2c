@@ -356,7 +356,8 @@ casechain *clause, *cur, *prev;
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 /* The decoder, unless ok says the labels did not match the subject.
-   labelType is the labels' type, whose range bounds the chain of compares. */
+   labelType is the subject's type, whose range bounds the chain of compares:
+   the labels convert to it, as in C. */
 extern void cgEndSwitch(tptr labelType, int ok) {
 const int caseTabMin = 9;        // clause count from which a switch indexes
 int itemsEnded;

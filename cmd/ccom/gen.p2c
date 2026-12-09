@@ -2338,7 +2338,7 @@ int noInit;
                a frame slot -- the slot number plus one in typ.p.psize; such
                an entry is loaded into M14 before each use. */
             helpExpr->typ.p.psize  =  0;
-            switch (noInit ? stWORD : il->st) {
+            switch ((state)(noInit ? stWORD : il->st)) {
             case stWORD:
                 /* A pointer pinned in 2..6 lives there for its block; with
                    none free it lives in a frame slot, reloaded into M14

@@ -3378,7 +3378,7 @@ notConst:        litType.setRep(NULL);
             litType = RealType;
             break;
         case CHARCONST:
-            litType = CharType;
+            litType = IntegerType;
             break;
         case STRINGSY:
             /* A string constant is a packed array of its own length and a
@@ -9330,7 +9330,8 @@ void cgCase(Word value)
 } /* cgCase */
 
 /* The decoder, unless ok says the labels did not match the subject.
-   labelType is the labels' type, whose range bounds the chain of compares. */
+   labelType is the subject's type, whose range bounds the chain of compares:
+   the labels convert to it, as in C. */
 void cgEndSwitch(TPtr labelType, bool ok)
 {
     if (irPass == 1) {
@@ -10550,9 +10551,9 @@ static void caseStatement(int64_t startLine)
         inSymbol();
     if (not typeCheck(curSwitch.firstType, exprtype)) {
         error(74); /* errDifferentTypesOfLabelsAndExpr */
-        cgEndSwitch(curSwitch.firstType, false);
+        cgEndSwitch(exprtype, false);
     } else
-        cgEndSwitch(curSwitch.firstType, true);
+        cgEndSwitch(exprtype, true);
     /* Put back the switch this one is nested in. */
     --switchDepth;
     settop(savTop);

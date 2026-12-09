@@ -811,6 +811,15 @@ Signedness tells only in a product, the unsigned multiply being the m- mode's, w
 (`test/run/154_usual_conversions.p2c`). Division is exact only below 2^40 for either, so the
 rest of what C's unsigned arithmetic promises is not there to promise.
 
+A character constant is an `int`, as in C, so `sizeof('A')` is 6 (`test/run/107_char_literals.p2c`).
+A `switch` takes the range that bounds its chain of compares from its subject's type, to which C
+converts the labels, where it took the first label's. The chain that counts down an index
+register holds 15 bits, so on an `int` subject with character or enumerator labels it matched
+`'b' + 32768` as `'b'` (`test/run/45_switch_wide_subject.p2c`); that subject now takes the
+accumulator chain. Where the units switched on an `int` carrying a small enum's values, the
+subject is cast to the enum, `switch ((kind)irR())` and `switch ((state)(noInit ? ...))`, and
+keeps the shorter chain.
+
 One deliberate difference: a comparison, `!`, `&&` and `||` are `bool`, not `int`, and so are
 `?:`, `&`, `|` and `^` of two `bool`s. A `bool` is an int that is 0 or 1, and the code generator
 keeps a condition in a form it reads off that type (`omegaIsZeroTest`, the `aex` making one a

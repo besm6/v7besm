@@ -152,7 +152,7 @@ typptr r;
     }
     r  =  (typptr)irNew(sizeof(types));
     t.p.rep  =  r;
-    switch (irR()) {
+    switch ((kind)irR()) {
     case kindArray:
         r->abase  =  irTypeIn();
         r->perword  =  irR();

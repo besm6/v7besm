@@ -231,7 +231,7 @@ notConst:    {
             ret  =  realType;
             break;
         case CHARCONST:
-            ret  =  charType;
+            ret  =  intType;
             break;
         case STRINGSY:
             /* A string constant is a packed array of its own length and a
