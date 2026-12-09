@@ -47,9 +47,8 @@
 
 #define USERS 50
 
-// "/dev/" plus the eight characters of ut_line plus a terminator.  Written out because
-// b6cc will not take a sizeof in an array bound -- "Array size is not literal".
-#define DEVNAME 14
+// "/dev/" plus the eight characters of ut_line plus a terminator.
+#define DEVNAME (sizeof "/dev/" + sizeof(((struct utmp *)0)->ut_line))
 
 static char mesg[3000];
 static int msize;

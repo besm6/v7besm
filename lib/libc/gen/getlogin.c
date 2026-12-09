@@ -23,16 +23,10 @@ static const char UTMP[] = "/etc/utmp";
 
 //
 // ut_name is eight characters and is not NUL-terminated when it fills the field, so
-// `name' is one longer.  The size is written out because b6cc will not take a
-// `sizeof' in an array bound -- "Array size is not literal" -- and the assertion is
-// what keeps it tied to <utmp.h>.
+// `name' is one longer.
 //
-#define UT_NAMESZ 8
-
 static struct utmp ubuf;
-static char name[UT_NAMESZ + 1];
-
-_Static_assert(sizeof ubuf.ut_name == UT_NAMESZ, "UT_NAMESZ must match struct utmp");
+static char name[sizeof ubuf.ut_name + 1];
 
 char *getlogin(void)
 {

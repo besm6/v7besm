@@ -101,10 +101,9 @@ struct {
 // so a text as tall as the screen loses its first rows to the scroll.  Upstream's filled
 // 24 of the 24 rows this program assumes.
 //
-// ONE ARRAY AND NOT AN ARRAY OF POINTERS: a table of char * needs a relocation each
-// and would meet the trap that a string literal cannot initialize a char * inside an
-// aggregate initializer at all (CLAUDE.md).  Adjacent literals concatenate at
-// translation phase 6 and this is one object, about 280 words of const.
+// ONE ARRAY AND NOT AN ARRAY OF POINTERS: a table of char * needs a relocation each.
+// Adjacent literals concatenate at translation phase 6 and this is one object, about 280
+// words of const.
 static const char helptext[] =
     "\n"
     "                       more -- k is an optional count\n"
@@ -893,8 +892,7 @@ void home(void)
 
 static int lastcmd, lastarg, lastp;
 static int lastcolon;
-#define SHLINSIZ 132 // a literal: b6lower will not size an array from a sizeof
-char shell_line[SHLINSIZ];
+char shell_line[132];
 
 // Read a command and do it. A command consists of an optional integer
 // argument followed by the command character.  Return the number of lines
@@ -1812,7 +1810,7 @@ int expand(char *outbuf, int outsize, char *inbuf)
     char *outstr;
     char *s;
     int c;
-    char temp[SHLINSIZ];
+    char temp[sizeof shell_line];
     char *end   = temp + sizeof(temp) - 1;
     int changed = 0;
 

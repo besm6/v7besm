@@ -119,12 +119,8 @@ _Static_assert(BSIZE % KBYTE == 0, "a reported block must divide a filesystem bl
 #define NCACHE 16
 #define CAMASK (NCACHE - 1)
 
-// The login-name field of a utmp record, which is what a name column is sized for.  It is
-// written out rather than taken as a sizeof, because b6cc will not take a sizeof in an
-// array bound; the assertion is what keeps the two in step.
-#define NMAX 8
-
-_Static_assert(sizeof(((struct utmp *)0)->ut_name) == NMAX, "NMAX must be the ut_name field");
+// The login-name field of a utmp record, which is what a name column is sized for.
+#define NMAX (sizeof(((struct utmp *)0)->ut_name))
 
 //
 // One line of the listing.  Every short and long of upstream's is one 48-bit word here, so

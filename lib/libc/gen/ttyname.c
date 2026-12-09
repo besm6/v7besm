@@ -34,14 +34,10 @@
 static const char dev[] = "/dev/";
 
 //
-// "/dev/" plus a full-width entry name plus the terminator.  Written out because
-// b6cc will not take a `sizeof' in an array bound -- "Array size is not literal" --
-// so the static assertion below is what keeps the two in step.
+// "/dev/" plus a full-width entry name plus the terminator.
 //
-#define DEVLEN 5
+#define DEVLEN (sizeof dev - 1)
 #define RBUFSZ (DEVLEN + DIRSIZ + 1)
-
-_Static_assert(sizeof dev == DEVLEN + 1, "DEVLEN must be the length of dev[]");
 
 char *ttyname(int f)
 {
