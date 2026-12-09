@@ -5,11 +5,6 @@
 #include "expr.h"
 #include "parse.h"
 #include "work.h"
-// The declarator parser constructs and consumes array sizes.
-typedef struct {
-            int asize;
-} rangeRec;
-typedef rangeRec rangeList[20];
 /* One declarator operator.  opFun carries the parameter signature its
    '(...)' spelled out; opArray carries its bounds. */
 const int opPtr = 0, opArray = 1, opFun = 2;
@@ -21,7 +16,7 @@ typedef struct {
                one declarator can nest several opFun operators, each with a
                list of its own. */
             int sigFlags;
-            rangeRec range;
+            int asize;      /* opArray's extent */
 } dclOp;
 typedef dclOp dclOpList[24];
 // isForwardRef marks a base type resolved via the forward-reference
@@ -132,7 +127,7 @@ static sigptr parseSignature();
 // parseParameters (it gives the parameters records of their own), while in
 // 'int (*f)(char)' it binds to the group and is part of a type.
 static void readDeclaratorCore(register declarator *d) {
-rangeRec r;
+int r;
 int wasGroup  =  false;
     if (charClass == MUL) {
         inSymbol();
@@ -173,10 +168,10 @@ int wasGroup  =  false;
             declOps[declOpCount-1].sig  =  parseSignature();
             declOps[declOpCount-1].sigFlags  =  sigVarFlag;
         } else {
-            parseArrSz(&r.asize);
+            parseArrSz(&r);
             checkSymAndRead(RBRACK);
             declOps[declOpCount].opKind  =  opArray;
-            declOps[declOpCount].range  =  r;
+            declOps[declOpCount].asize  =  r;
             ++declOpCount;
         }
     }
@@ -225,7 +220,7 @@ int i;
             d->ptrOnly  =  false;
             break;
         default:
-            d->typ  =  makeArrayType(declOps[i].range.asize, d->typ);
+            d->typ  =  makeArrayType(declOps[i].asize, d->typ);
             d->ptrOnly  =  false;
         }
     }
@@ -397,14 +392,14 @@ typedef struct {
             int size, count;
             pair7 pairs;
             int runWord, runFree;   /* the byte run of chars: its word, bits left */
-} caserec;
+} layState;
 /* The state of the parseTypeRef call at hand, which the routines below share.
    parseTypeRef recurses, by way of parseRecordDecl, and keeps the caller's
    around the call. */
 typedef struct {
-    caserec cases;
+    layState lay;
     tptr curType;
-    irptr curEnum, curField, lastEnum;
+    irptr curRec, curField, lastRec;
     irptr tag;
 } trstate;
 static trstate ts;
@@ -449,20 +444,20 @@ int tagName, tagBucket;
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 static void definePtrType(tptr toType) {
     ts.curType  =  mkStandIn(toType);
-    ts.curEnum = malloc(offsetof(identrec, szBase));
-    { register identrec *ir = ts.curEnum;
+    ts.curRec = malloc(offsetof(identrec, szBase));
+    { register identrec *ir = ts.curRec;
         ir->pck.next  =  curRout.typelist;
         ir->id  =  curIdent;
         ir->typ  =  ts.curType;
     }
-    ts.curEnum->pck.p.offset  =  lineCnt;
-    ts.curEnum->pck.p.cl  =  TYPEID;
-    curRout.typelist  =  ts.curEnum;
+    ts.curRec->pck.p.offset  =  lineCnt;
+    ts.curRec->pck.p.cl  =  TYPEID;
+    curRout.typelist  =  ts.curRec;
 } /* definePtrType */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 // Assigns ts.curField's offset (and, packed, its bit shift and width) in the
-// record's layout state, ts.cases, then moves that state past it.  recIsLsb is
+// record's layout state, ts.lay, then moves that state past it.  recIsLsb is
 // the record's own order, which parseRecordDecl keeps: a member's type-spec
 // resets lsbOrder.
 static void packOneField(int recIsLsb) {
@@ -483,8 +478,8 @@ pair *curSlot;
             placed  =  false;
             while (! placed) {
                 pairIdx  =  0;
-                while ((pairIdx < ts.cases.count) && (! placed)) {
-                    curSlot  =  &ts.cases.pairs[pairIdx];
+                while ((pairIdx < ts.lay.count) && (! placed)) {
+                    curSlot  =  &ts.lay.pairs[pairIdx];
                     if (curSlot->first >= fieldWidth) {
                         fld->fpk.p.shift  =  48 - curSlot->first;
                         fld->pck.p.offset  =  curSlot->second;
@@ -493,71 +488,71 @@ pair *curSlot;
                                                       fld->fpk.p.shift;
                         curSlot->first  =  curSlot->first - fieldWidth;
                         if (curSlot->first == 0) {
-                            --ts.cases.count;
-                            ts.cases.pairs[pairIdx]  =
-                                ts.cases.pairs[ts.cases.count];
+                            --ts.lay.count;
+                            ts.lay.pairs[pairIdx]  =
+                                ts.lay.pairs[ts.lay.count];
                         }
                         placed  =  true;
                     }
                     ++pairIdx;
                 }
                 if (! placed) {
-                    if (ts.cases.count != 7) {
-                        pairIdx  =  ts.cases.count;
-                        ++ts.cases.count;
+                    if (ts.lay.count != 7) {
+                        pairIdx  =  ts.lay.count;
+                        ++ts.lay.count;
                     } else {
                         minFirst  =  48;
                         for (scanIdx = 0; scanIdx < 7; ++scanIdx) {
-                            curFirst  =  ts.cases.pairs[scanIdx].first;
+                            curFirst  =  ts.lay.pairs[scanIdx].first;
                             if (curFirst < minFirst) {
                                 minFirst  =  curFirst;
                                 pairIdx  =  scanIdx;
                             }
                         } /* for */
                     }
-                    { register pair *prp = &ts.cases.pairs[pairIdx];
+                    { register pair *prp = &ts.lay.pairs[pairIdx];
                         prp->first  =  48;
-                        prp->second  =  ts.cases.size;
+                        prp->second  =  ts.lay.size;
                     }
-                    ++ts.cases.size;
+                    ++ts.lay.size;
                 }
             }
         } else if (fld->typ == charType) {
             /* The next byte of the word the chars just before it began, from
                the top down, as b6cc lays them. */
-            if ((ts.cases.runFree < 8) || (ts.cases.runWord != ts.cases.size - 1)) {
-                ts.cases.runWord  =  ts.cases.size;
-                ts.cases.runFree  =  48;
-                ++ts.cases.size;
+            if ((ts.lay.runFree < 8) || (ts.lay.runWord != ts.lay.size - 1)) {
+                ts.lay.runWord  =  ts.lay.size;
+                ts.lay.runFree  =  48;
+                ++ts.lay.size;
             }
             fld->fpk.p.pckfield  =  true;
             fld->fpk.p.width  =  8;
-            fld->fpk.p.shift  =  ts.cases.runFree - 8;
-            fld->pck.p.offset  =  ts.cases.runWord;
-            ts.cases.runFree  =  ts.cases.runFree - 8;
+            fld->fpk.p.shift  =  ts.lay.runFree - 8;
+            fld->pck.p.offset  =  ts.lay.runWord;
+            ts.lay.runFree  =  ts.lay.runFree - 8;
         } else if (fld->typ.p.pk == kindArray && isCharBased(fld->typ)) {
             /* An array of chars goes on from the last char's byte, and what
                follows it from its own last; its first byte is kept in shift. */
-            if ((ts.cases.runFree >= 8) && (ts.cases.runWord == ts.cases.size - 1)) {
-                bias  =  (48 - ts.cases.runFree) / 8;
-                fld->pck.p.offset  =  ts.cases.runWord;
+            if ((ts.lay.runFree >= 8) && (ts.lay.runWord == ts.lay.size - 1)) {
+                bias  =  (48 - ts.lay.runFree) / 8;
+                fld->pck.p.offset  =  ts.lay.runWord;
             } else {
                 bias  =  0;
-                fld->pck.p.offset  =  ts.cases.size;
+                fld->pck.p.offset  =  ts.lay.size;
             }
             fld->fpk.p.pckfield  =  false;
             fld->fpk.p.shift  =  bias;
             endByte  =  bias + byteSize(fld->typ);
-            ts.cases.size  =  fld->pck.p.offset + (endByte + 5) / 6;
-            ts.cases.runFree  =  0;
+            ts.lay.size  =  fld->pck.p.offset + (endByte + 5) / 6;
+            ts.lay.runFree  =  0;
             if (endByte % 6 != 0) {
-                ts.cases.runWord  =  ts.cases.size - 1;
-                ts.cases.runFree  =  48 - 8 * (endByte % 6);
+                ts.lay.runWord  =  ts.lay.size - 1;
+                ts.lay.runFree  =  48 - 8 * (endByte % 6);
             }
         } else {
             fld->fpk.p.pckfield  =  false;
-            fld->pck.p.offset  =  ts.cases.size;
-            ts.cases.size += typeSize(fld->typ);
+            fld->pck.p.offset  =  ts.lay.size;
+            ts.lay.size += typeSize(fld->typ);
         }
     }
 } /* packOneField */
@@ -567,9 +562,9 @@ pair *curSlot;
 /* An anonymous member, `struct { ... };' in a record body: a record of its
    own, recTy, in a field that has no name, whose names -- its own aliases
    among them -- become this record's too, each at its place inside it.
-   cases1 is a union's base, *cases2 its running extent. */
-static void promoteMember(tptr recTy, int isUnion, caserec cases1,
-                          caserec *cases2, int recIsLsb) {
+   layBase is a union's base, *layMax its running extent. */
+static void promoteMember(tptr recTy, int isUnion, layState layBase,
+                          layState *layMax, int recIsLsb) {
 irptr hidden, f, a, g;
 int b;
     hidden = malloc(offsetof(identrec, szField));
@@ -585,17 +580,17 @@ int b;
     if (ts.curType.rep->fields == NULL)
         ts.curType.rep->fields  =  hidden;
     else
-        ts.lastEnum->list  =  hidden;
-    ts.lastEnum  =  hidden;
+        ts.lastRec->list  =  hidden;
+    ts.lastRec  =  hidden;
     if (isUnion)
-        ts.cases  =  cases1;
+        ts.lay  =  layBase;
     ts.curField  =  hidden;
     packOneField(recIsLsb);
-    if (isUnion && ((cases2->size < ts.cases.size) ||
-        (ts.cases.size == 1) && (cases2->size == 1) &&
-        (ts.cases.count == 1) && (cases2->count == 1) &&
-        (ts.cases.pairs[0].first < cases2->pairs[0].first)))
-        *cases2  =  ts.cases;
+    if (isUnion && ((layMax->size < ts.lay.size) ||
+        (ts.lay.size == 1) && (layMax->size == 1) &&
+        (ts.lay.count == 1) && (layMax->count == 1) &&
+        (ts.lay.pairs[0].first < layMax->pairs[0].first)))
+        *layMax  =  ts.lay;
     for (f = recTy.rep->fields; f; f = f->list) {
         if (f->id) {
             b  =  bucketOf(f->id);
@@ -614,8 +609,8 @@ int b;
                 ir->typ  =  f->typ;
             }
             fieldHash[b]  =  a;
-            ts.lastEnum->list  =  a;
-            ts.lastEnum  =  a;
+            ts.lastRec->list  =  a;
+            ts.lastRec  =  a;
         }
     }
 } /* promoteMember */
@@ -626,7 +621,7 @@ static void parseRecordDecl(tptr *rectype, int isOuterDecl, int isUnion,
 int cond;
 tptr selType;
 irptr prevField;
-caserec cases1, cases2;
+layState layBase, layMax;
 // lsbOrder is a single shared global, which parsing a field's own type-spec
 // resets, so the record's own order is kept here.
 int recIsLsb, fieldIsInt, fieldIsNarrow, declWidth, anonymous;
@@ -644,13 +639,13 @@ int recIsLsb, fieldIsInt, fieldIsNarrow, declWidth, anonymous;
     inSymbol();
     // A record body is a member list terminated by ENDSY. In a struct the
     // members are laid out sequentially; in a union they overlap at the base
-    // (cases1) and the record spans the largest of them (cases2). A member is
+    // (layBase) and the record spans the largest of them (layMax). A member is
     // a C field group ('TYPE a, b;' -- one FIELDID per declarator, packed
     // onto the shared flat field chain).  'struct { ... }' written there is
     // a record type of its own, as anywhere: with declarators it is their
     // type, and without, an anonymous member (promoteMember).
-    cases1  =  ts.cases;
-    cases2  =  ts.cases;
+    layBase  =  ts.lay;
+    layMax  =  ts.lay;
     while (has([IDENT, TYPESY, ENUMSY, STRUCTSY, UNIONSY, LSBSY, CONSTSY], SY)) {
         /* 'struct {' may be an anonymous member; 'struct X' begins a type. */
         anonymous  =  false;
@@ -661,7 +656,7 @@ int recIsLsb, fieldIsInt, fieldIsNarrow, declWidth, anonymous;
         selType = parseTypeRef(skipTarget | [UNIONSY, STRUCTSY, ENDSY]);
         lsbOrder  =  recIsLsb;
         if (anonymous && SY == SEMICOLON) {
-            promoteMember(selType, isUnion, cases1, &cases2, recIsLsb);
+            promoteMember(selType, isUnion, layBase, &layMax, recIsLsb);
             lookupMode  =  lookField;
             inSymbol();
         } else {
@@ -703,8 +698,8 @@ int recIsLsb, fieldIsInt, fieldIsNarrow, declWidth, anonymous;
                 if (curDeclarator.name) {
                     if (curDeclarator.foundRec)
                         error(errIdentAlreadyDefined);
-                    ts.curEnum = malloc(offsetof(identrec, szField));
-                    { register identrec *ir = ts.curEnum;
+                    ts.curRec = malloc(offsetof(identrec, szField));
+                    { register identrec *ir = ts.curRec;
                         ir->id  =  curDeclarator.name;
                         ir->pck.p.next  =  fieldHash[curDeclarator.bucket];
                         ir->pck.p.cl  =  FIELDID;
@@ -714,13 +709,13 @@ int recIsLsb, fieldIsInt, fieldIsNarrow, declWidth, anonymous;
                         ir->fpk.p.width  =  declWidth;
                         ir->typ  =  curDeclarator.typ;
                     }
-                    fieldHash[curDeclarator.bucket]  =  ts.curEnum;
+                    fieldHash[curDeclarator.bucket]  =  ts.curRec;
                     if (prevField == NULL) {
-                        ts.curField  =  ts.curEnum;
+                        ts.curField  =  ts.curRec;
                     } else {
-                        prevField->list  =  ts.curEnum;
+                        prevField->list  =  ts.curRec;
                     }
-                    prevField  =  ts.curEnum;
+                    prevField  =  ts.curRec;
                 }
                 moreDecls  =  SY == COMMA;
                 if (moreDecls)
@@ -730,21 +725,21 @@ int recIsLsb, fieldIsInt, fieldIsNarrow, declWidth, anonymous;
                 if (ts.curType.rep->fields == NULL) {
                     ts.curType.rep->fields  =  ts.curField;
                 } else {
-                    ts.lastEnum->list  =  ts.curField;
+                    ts.lastRec->list  =  ts.curField;
                 }
-                ts.lastEnum  =  ts.curEnum;
+                ts.lastRec  =  ts.curRec;
                 // Pack the group; in a union each declarator overlaps at the
                 // base (reset cases before each), tracking the max extent.
                 do {
                     if (isUnion)
-                        ts.cases  =  cases1;
+                        ts.lay  =  layBase;
                     packOneField(recIsLsb);
-                    if (isUnion && ((cases2.size < ts.cases.size) ||
-                        (ts.cases.size == 1) && (cases2.size == 1) &&
-                        (ts.cases.count == 1) && (cases2.count == 1) &&
-                        (ts.cases.pairs[0].first < cases2.pairs[0].first)))
-                        cases2  =  ts.cases;
-                    cond  =  (ts.curField == ts.curEnum);
+                    if (isUnion && ((layMax.size < ts.lay.size) ||
+                        (ts.lay.size == 1) && (layMax.size == 1) &&
+                        (ts.lay.count == 1) && (layMax.count == 1) &&
+                        (ts.lay.pairs[0].first < layMax.pairs[0].first)))
+                        layMax  =  ts.lay;
+                    cond  =  (ts.curField == ts.curRec);
                     ts.curField  =  ts.curField->list;
                 } while (!cond);
             }
@@ -753,15 +748,15 @@ int recIsLsb, fieldIsInt, fieldIsNarrow, declWidth, anonymous;
         lookupMode  =  lookField;
     }
     if (isUnion)
-        ts.cases  =  cases2;
+        ts.lay  =  layMax;
 
     // psize/bits belong to the type being defined; an inline anonymous member
     // (isOuterDecl == false) has no type of its own -- its extent is already
     // reflected in the shared `cases` its caller reads.
     if (isOuterDecl) {
-        rectype->p.psize  =  ts.cases.size;
-        if ((ts.cases.size == 1) && (ts.cases.count == 1)) {
-            rectype->p.bits  =  48 - ts.cases.pairs[0].first;
+        rectype->p.psize  =  ts.lay.size;
+        if ((ts.lay.size == 1) && (ts.lay.count == 1)) {
+            rectype->p.bits  =  48 - ts.lay.pairs[0].first;
         } else {
             rectype->p.bits  =  48;
         }
@@ -781,8 +776,8 @@ trstate savedTs;
 int bitWidth, span, rangeCnt, curDim;
 int nextEnum, hasExplicit, enumName, enumBucket, enumLookup;
 tptr tempType;
-rangeList ranges;
-rangeRec curRange;
+int ranges[20];
+int curRange;
 tptr outerOwner;
     savedTs  =  ts;
     lsbOrder  =  false;
@@ -828,25 +823,25 @@ L12247:
                     error(62); /* errIntNeeded */
                 hasExplicit  =  true;
             }
-            ts.curEnum = malloc(offsetof(identrec, szIdent));
-            { register identrec *ir = ts.curEnum;
+            ts.curRec = malloc(offsetof(identrec, szIdent));
+            { register identrec *ir = ts.curRec;
                 ir->pck.next  =  symHash[enumBucket];
                 ir->id  =  enumName;
                 ir->typ  =  ts.curType;
                 ir->list  =  NULL;
                 ir->value  =  nextEnum;
             }
-            ts.curEnum->pck.p.offset  =  curFrameRegTemplate;
-            ts.curEnum->pck.p.cl  =  ENUMID;
-            symHash[enumBucket]  =  ts.curEnum;
+            ts.curRec->pck.p.offset  =  curFrameRegTemplate;
+            ts.curRec->pck.p.cl  =  ENUMID;
+            symHash[enumBucket]  =  ts.curRec;
             ++nextEnum;
             ++span;
             if (ts.curField == NULL) {
-                ts.curType.rep->enums  =  ts.curEnum;
+                ts.curType.rep->enums  =  ts.curRec;
             } else {
-                ts.curField->list  =  ts.curEnum;
+                ts.curField->list  =  ts.curRec;
             }
-            ts.curField  =  ts.curEnum;
+            ts.curField  =  ts.curRec;
             if (SY == COMMA) {
                 lookupMode  =  lookDef;
                 inSymbol();
@@ -872,10 +867,10 @@ L12247:
             // value field (like int); else the packed minimum.
             ts.curType.p.bits  =  hasExplicit ? 48 : (48 - (__besm6_anx(span - 1, 0) - 1));
             ts.curType.p.pk  =  kindScalar;
-            ts.curEnum  =  ts.curType.rep->enums;
-            while (ts.curEnum) {
-                ts.curEnum->typ  =  ts.curType;
-                ts.curEnum  =  ts.curEnum->list;
+            ts.curRec  =  ts.curType.rep->enums;
+            while (ts.curRec) {
+                ts.curRec->typ  =  ts.curType;
+                ts.curRec  =  ts.curRec->list;
             }
         }
     } else if (charClass == MUL) {
@@ -888,8 +883,8 @@ L12247:
                 ts.curType = getPtrType(symType);
             } else if (hashTravPtr == NULL) {
                 if (inTypeDef) {
-                    if (knownInType(&ts.curEnum, curIdent)) {
-                        ts.curType  =  ts.curEnum->typ;
+                    if (knownInType(&ts.curRec, curIdent)) {
+                        ts.curType  =  ts.curRec->typ;
                     } else {
                         definePtrType(intType);
                     }
@@ -912,8 +907,8 @@ L12366:             error(errNotAType);
                Mirrors the '^expr' handling in the MUL branch above,
                just entered from a bare (not '*'-prefixed) name because
                here the '*' is the caller's declarator, not ours. */
-            if (knownInType(&ts.curEnum, curIdent)) {
-                ts.curType  =  ts.curEnum->typ;
+            if (knownInType(&ts.curRec, curIdent)) {
+                ts.curType  =  ts.curRec->typ;
             } else {
                 definePtrType(intType);
             }
@@ -972,9 +967,9 @@ L12366:             error(errNotAType);
                "already a field of this record" duplicate check. */
             outerOwner  =  fieldOwner;   /* a record defined inside another's body */
             fieldOwner  =  ts.curType;
-            ts.cases.size  =  0;
-            ts.cases.count  =  0;
-            ts.cases.runFree  =  0;
+            ts.lay.size  =  0;
+            ts.lay.count  =  0;
+            ts.lay.runFree  =  0;
             parseRecordDecl(&ts.curType, true, typeIsUnion, skipTarget);
             fieldOwner  =  outerOwner;
             /* Defined, the record is no forward reference, whatever a
@@ -992,7 +987,7 @@ L12460:
     tempType  =  ts.curType;
     rangeCnt  =  0;
     while (SY == LBRACK) {
-        parseArrSz(&curRange.asize);
+        parseArrSz(&curRange);
         if (rangeCnt == 20) {
             error(errVarTooComplex);
         } else {
@@ -1003,7 +998,7 @@ L12460:
     }
     ts.curType  =  tempType;
     for (curDim = rangeCnt - 1; curDim >= 0; --curDim) {
-        ts.curType  =  makeArrayType(ranges[curDim].asize, ts.curType);
+        ts.curType  =  makeArrayType(ranges[curDim], ts.curType);
     }
     if (errors)
         skip(skipToSet | [RPAREN, RBRACK, SEMICOLON]);

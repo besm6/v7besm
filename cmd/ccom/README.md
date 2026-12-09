@@ -63,7 +63,7 @@ declares, and a `void` one exits with 0.
 the arguments, and the callee stores the struct there and returns the address. One word or less
 comes back in the accumulator like any value. The callee's named formals keep their offsets, the
 pointer being one word further out (`r6 + 0` in a variadic routine, whose formals then start at
-`r6 + 1`); it is an unnamed formal record that `returnOp` reaches through `programme`'s `retRec`, and
+`r6 + 1`); it is an unnamed formal record that `returnOp` reaches through `compileScope`'s `retRec`, and
 `return e;` becomes `*sret = e` and a load of the pointer. The caller's storage is a frame
 temporary that `genEntry` takes the way a register spill does, so the call's value is an lvalue
 there, assigned, selected from or passed on like a local struct; a statement gives its temporaries
@@ -77,7 +77,7 @@ the IR no `LINE` record of its own, so the run of plain assignments that opens a
 compiler's own was moved into the declarations by `tools/initlocals.py`: 42 of them, 504 bytes of IR
 over all units, the text unchanged.
 
-**Declarations at the head of any block** are the routine's own (`declRun`, the loop `programme` runs,
+**Declarations at the head of any block** are the routine's own (`declRun`, the loop `compileScope` runs,
 lifted out so that `blockStatement` can call it), scoped to the block. Their frame words lie above the
 routine's and above one word for each register pointer pinned by the routine or by a block still open,
 since pass 2 may have given such a pin a frame word when no register was free; pass 1 sends the new
@@ -195,7 +195,7 @@ used to build the subscript on the name's own record, which generates nothing: a
 pointer indexed was miscompiled all along. **A formal may be one too**, `f(register T *p)` (`test/run/170_register_formal.p2c`): it
 stays where it was passed, and its name is a register pointer pinned from it right after the entry
 (`pinFormals`), which costs a `wtc` and a `vtm`. `makeFormals` hashes the pointer's record in the
-formal's place, its value the formal until it is pinned, and chains them for `programme` as it does
+formal's place, its value the formal until it is pinned, and chains them for `compileScope` as it does
 the struct-return pointer. The signature does not say `register`, so a prototype without it and a
 definition with it agree, as in C. Assignment and `++`/`--` cost the image 127 words and formals 85;
 compiling `work` takes 1,291 words of stack.
@@ -295,12 +295,12 @@ reaches it off r1; the others pay a `utc`, in some 400 places.
 | `irw` | 675 | 3,112 |
 | `irr` | 975 | 3,358 |
 
-`gen`, the code generator, left `work` once its two routines nested in `programme`, `genFullExpr` and
-`formOperator`, could stand at file scope. They took the three of `programme`'s locals only they used;
+`gen`, the code generator, left `work` once its two routines nested in `compileScope`, `genFullExpr` and
+`formOperator`, could stand at file scope. They took the three of `compileScope`'s locals only they used;
 `localSize` and `sizeCount`, the frame of the routine being compiled, became `work`'s, which
-`programme` keeps around a nested routine's compilation; the two it used as scratch became its own.
+`compileScope` keeps around a nested routine's compilation; the two it used as scratch became its own.
 That cost 77 words of image, in the `utc`s of the shared variables, and gave `work` 245 of arena.
-`stmt`, the statements and the initializers of variables, followed once `programme`'s routines stood
+`stmt`, the statements and the initializers of variables, followed once `compileScope`'s routines stood
 at file scope: of the groups its static routines form, it had the fewest entry points, `statement` and
 `parseConstDeclValue`, and the switch and initializer state for statics of its own. It reaches 37 of
 `work`'s variables and seven of its routines; that cost 109 words of image, and gave `work` 302 of
@@ -315,11 +315,11 @@ used nowhere else in `work` went with it, `curExpr` the busiest, and `needsFrame
 `parseCallArgs` sets, became shared. That cost 38 words of image and gave `work` 492 of arena.
 `decl`, the type-specs and the declarators, left once `work` had no nested routine: `parseTypeRef`
 and the four routines it shares `ts` with, and the declarator parser, which calls it and is called by
-it, with `constExpr` and `mkStandIn`. Of `work` only `programme` and `parseParameters` call in, by
+it, with `constExpr` and `mkStandIn`. Of `work` only `compileScope` and `parseParameters` call in, by
 `parseTypeRef` and `parseOneDeclarator`, and `decl` calls back only `enterType` and `knownInType`;
 the declarator's types and operator stack went with it, and `curDeclarator`, `moreDecls`,
-`noExtentOk` and `inTypeDef`, which `programme` uses most, became shared. That cost 73 words of image
-and gave `work` 268 of arena: its peak is in `programme`'s body, which stays.
+`noExtentOk` and `inTypeDef`, which `compileScope` uses most, became shared. That cost 73 words of image
+and gave `work` 268 of arena: its peak is in `compileScope`'s body, which stays.
 
 **Toward two passes.** One image holds the whole compiler and leaves the arena what is left; the
 plan is a first pass that parses and checks and writes an intermediate representation, and a second
@@ -361,7 +361,7 @@ for. An external's symbol is `cgExtern`'s, which writes the slot into the variab
 parser only tells a value above 074000 from an offset in the module's data. `cgCallSeen` takes the
 routine. A call takes every scratch register as clobbered, a routine of the file's as an external's:
 the registers `cgEndRoutine` once wrote into the routine's flags, and its no-frame bit, changed the
-text of no test and no unit, and nothing writes them now. File scope's size comes back from `programme` as the parser laid it out, not as the code
+text of no test and no unit, and nothing writes them now. File scope's size comes back from `compileScope` as the parser laid it out, not as the code
 generator's high-water mark, which it equalled there (63 more).
 
 ## Two passes
@@ -668,17 +668,17 @@ and `test/samecc.sh` proves a move changed nothing, running the native compiler 
 new one on every test and on that revision's units. The fixpoint cannot: both of its compilers compile
 the same source, so a name that came to mean a different variable would pass. A moved routine is
 `static`. A routine's record costs the same nested or not, 8 words and 3 a parameter, but it lives as
-long as the scope it is declared in, and `work`'s peak falls in `programme`'s own body. A routine moved
+long as the scope it is declared in, and `work`'s peak falls in `compileScope`'s own body. A routine moved
 out from level 3 was alive there anyway; one from level 4 was not, and costs its record at the peak.
 The first nine, which reach no frame (`escape` in `lex`, and in `work` `isCheapLval`, `enterType`,
 `mkStandIn`, `isMain` and the initializer's `addInitItem`, `putGap`, `emitInit`, `packsChars`), left
 the image as it was and cost 72 words there, six of them from level 4. Moving the routines of level 3
-is no cheaper once they use `programme`'s locals, 190 words of frame reached through the display.
+is no cheaper once they use `compileScope`'s locals, 190 words of frame reached through the display.
 Reached through a pinned pointer instead, `P->x`, they cost code and, worse, trees, three nodes for
 one in every expression, and only 19 words of arena would have been left; made file-scope statics,
 they cost their storage in the image. So `gen` was split off first, to make the room, and then
-`programme`'s variables became `work`'s statics and its 28 routines left it as they were (`tools/hoist.py`
-did the moving): 190 words of image, the frame that had been on the stack. `programme` recurses, once
+`compileScope`'s variables became `work`'s statics and its 28 routines left it as they were (`tools/hoist.py`
+did the moving): 190 words of image, the frame that had been on the stack. `compileScope` recurses, once
 for each routine with a body, and what the nested call sets up afresh and the caller still needs is
 one struct, `curRout`, its frame and parameters among it, saved and put back by two assignments; what
 is always back at its start value when a routine is declared, `freshState()` sets again. The struct
@@ -688,7 +688,7 @@ over saving ten variables one by one. `work` has 300 words to spare; nested in i
 passing what they read of their parent's frame as arguments: `stdCall` takes `factor`'s `routine`,
 `bldByPrc` the operator and operands of `parsePrc`, which recurses; 3 words of image, 11 of `parse`'s
 arena. Still nested: `statement`'s 15 in `stmt`, `genFullExpr`'s 11 and `setAddrTo`'s 1 in `gen`,
-`genOneOp`'s 5 in `out`, `parseTypeRef`'s 4, `initTables`' 2 and `mainProgram`'s 1 in `work`.
+`genOneOp`'s 5 in `out`, `parseTypeRef`'s 4, `initTables`' 2 and `compileFile`'s 1 in `work`.
 `lex` went next. `inSymbol`'s own body skips blanks and dispatches; everything else of its frame was
 `lexer`'s, so it is `lexer`'s locals now, the 137-word `localBuf` among them, and `doCharConst` takes
 that buffer and the TEXT flag and returns where the literal ended, its scratch its own. The restart
@@ -719,8 +719,8 @@ goes 19 words less deep compiling `work`.
 `parseRecordDecl`, which recurses itself for an anonymous member and shares the layout and the field
 chain with its caller: what the four routines share is one static, `ts`, which `parseTypeRef` copies
 aside on entry and back before its one return, the routines taking it as they find it. Pointed to and
-pinned instead, it cost 86 words of image against 30. Declared ahead of `programme`, the four and their
-types cost 165 words of arena at `work`'s peak, in `programme`'s body, where every record declared
+pinned instead, it cost 86 words of image against 30. Declared ahead of `compileScope`, the four and their
+types cost 165 words of arena at `work`'s peak, in `compileScope`'s body, where every record declared
 before lives; they come after it now, and `work` needs 21 more than before. With that, no unit has a
 nested routine left.
 `ccom.cc` follows. It modelled a nested routine as a struct whose constructor is the body, its members
@@ -730,7 +730,7 @@ The host's own shapes stay where they differ: `structBranch` throws rather than 
 buffer, `processInsn` is the body of the loop it had been inline in, `genOneOp`'s buffer is static,
 there being no image to keep it out of, and `lexer` answers whether to scan again where the native one
 jumps back. `b6ccom` writes the same text for every test and unit as before. Then `work`'s:
-`programme`'s frame is `curRout` and file-scope variables, saved and set afresh around a nested
+`compileScope`'s frame is `curRout` and file-scope variables, saved and set afresh around a nested
 routine as in `work`; `parseTypeRef`'s is the static `ts`, kept aside around each call, with
 `lsbOrder` and `isForwardRef` global as they are in `work`, which is what the two compilers must agree
 on; and no `X::super` is left. The switch's clause chain took `work`'s name, `chain`, since the
@@ -758,7 +758,7 @@ since an unnamed one still gets a record; keeping only their types would save ab
 What bought room: the literal table is a hash emptied after each routine, 256 words for 1,000; symbols
 are found through a hash of 128; long names moved into the symbol table, 180 words; the pool and the
 initialized data are written out as they are read. The error texts went to disk, 272 words. The levers left
-are the symbol table (833 words) and hoisting routines out of `programme`.
+are the symbol table (833 words) and hoisting routines out of `compileScope`.
 
 The stack, a separate 4,096 words, reaches 2,075 while compiling `work` (`test/stack.sh`), and about the
 same for twenty nested parentheses. `test/frames.py` lists the frames and the recursive cycles.

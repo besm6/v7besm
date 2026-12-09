@@ -32,7 +32,7 @@ int errLine;
 int atEOL;
 int checkTypes;
 word curToken;
-int jb9999[8];
+int abortJb[8];
 static int lineBuf[132];
 /* The file the last line marker named, and the first file one named, which is
    the source; an error in any other is shown under its file's name. */
@@ -110,7 +110,7 @@ int i;
             printf("%d", errLine);
         else if (errno == 22) {
             for (i = 40; i >= 0; i -= 8)
-                putchar(stmtName >> i & 0377);
+                putchar(ctxName >> i & 0377);
         }
     }
     if (errno != 86 && errno != 78 && errno != 79)
@@ -235,7 +235,7 @@ int c;
         ++eofOverreads;
         if (eofOverreads > maxLineLen) {
             error(errEOFEncountered);
-            longjmp(jb9999, 1);
+            longjmp(abortJb, 1);
         }
         atEOL  =  true;
         ++linePos;
@@ -261,7 +261,7 @@ static void parseComment() { /* parseComment */
         while (CH != '*') {
             if (CH == 0) {
                 error(errEOFEncountered);
-                longjmp(jb9999, 1);
+                longjmp(abortJb, 1);
             }
             if (atEOL)
                 endOfLine();
@@ -310,7 +310,7 @@ static operator chrClass[128] = {
     ['+']=PLUSOP, ['-']=MINUSOP, ['|']=SETOR, ['*']=MUL, ['/']=RDIVOP,
     ['%']=IMODOP, ['^']=SETXOR, ['=']=ASSIGNOP, ['&']=SETAND,
     ['>']=GTOP, ['<']=LTOP, ['!']=NOTOP, ['~']=BITNEGOP, ['?']=CONDOP };
-static int jb1473[8];
+static int rescanJb[8];
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 /* The characters of a literal up to lim, into localBuf from index 6; returns
@@ -429,7 +429,7 @@ int intrin, tail;
             if (keywordHashPtr->w == curToken.i) {
                 SY  =  keywordHashPtr->sym;
                 if (SY == NOSY)         /* _Noreturn, volatile: dropped */
-                    longjmp(jb1473, 1);
+                    longjmp(rescanJb, 1);
                 if (SY == TYPESY)
                     symType  =  keywordHashPtr->typ;
                 else
@@ -731,8 +731,8 @@ L2290:
         case (tok)'++': charClass = INCROP; break;
         case (tok)'||': charClass = OROP; break;
         case (tok)'&&': charClass = ANDOP; break;
-        case (tok)'/*': parseComment(); longjmp(jb1473, 1);
-        case (tok)'//': while (!atEOL) nextCH(); longjmp(jb1473, 1);
+        case (tok)'/*': parseComment(); longjmp(rescanJb, 1);
+        case (tok)'//': while (!atEOL) nextCH(); longjmp(rescanJb, 1);
         case (tok)'..':
             /* Two dots are the range colon; a third makes the parameter
                list's ellipsis, the way a third character turns '<<' into
@@ -751,7 +751,7 @@ L2290:
 extern void inSymbol() { /* inSymbol */
 symbol prevSY;                  /* a struct, union or enum keyword: a tag follows */
         prevSY  =  SY;
-        if(setjmp(jb1473));
+        if(setjmp(rescanJb));
 L1473:  while(skipSp());
         if (CH == '#' && linePos == 1) {
             lineMark();
@@ -777,7 +777,7 @@ L1473:  while(skipSp());
 extern void skipToEnd() {
     while (CH != '\0')
         inSymbol();
-    longjmp(jb9999, 1);
+    longjmp(abortJb, 1);
 }
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%

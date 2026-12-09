@@ -3,7 +3,7 @@
 #define CCOM_PARSE_H
 #include "defs.h"
 extern int lvalOpSet;
-extern int stmtName;
+extern int ctxName;
 extern int readNext;
 extern tptr arg1Type;
 extern eptr curExpr;

@@ -12,7 +12,7 @@ int lvalOpSet = [GETELT, GETVAR, GETFIELD, DEREF];
    which is what %a prints.  Every one of them is exactly six characters,
    since a single-quoted literal is right-aligned in its word and a shorter
    one would not fill what %a writes. */
-int stmtName;
+int ctxName;
 int readNext;
 tptr arg1Type;
 eptr curExpr;
@@ -56,7 +56,7 @@ L13462:
                 goto L55;
             }
         }
-        stmtName  =  '  ->  ';
+        ctxName  =  '  ->  ';
         error(errWrongVarTypeBefore);
         postNode = malloc(sizeof(expr));
         postNode->expr1  =  curExpr;
@@ -77,12 +77,12 @@ L55:
             }
             inSymbol();
         } else {
-            stmtName  =  '  .   ';
+            ctxName  =  '  .   ';
             error(errWrongVarTypeBefore);
             return;
         }
     } else if (SY == LBRACK) {
-        stmtName  =  '  [   ';
+        ctxName  =  '  [   ';
         postNode  =  curExpr;
         expression();
         opTyp  =  postNode->typ;
@@ -281,11 +281,11 @@ int hasFields;
         }
         if (stProcNo == fnOFFSETOF) {
             /* Only a record has fields.  Error 22 names the construct it is
-               reporting on, since stmtName otherwise still holds whatever
+               reporting on, since ctxName otherwise still holds whatever
                operator set it last. */
             hasFields  =  argTyp.p.pk == kindStruct;
             if (! hasFields) {
-                stmtName  =  'OFFSET';
+                ctxName  =  'OFFSET';
                 error(errWrongVarTypeBefore);
             }
             if (SY != COMMA)
@@ -616,7 +616,7 @@ int bit;
                     curExpr = mkExpr(DEREF, ptrBase(arg1Type),
                                      curExpr, NULL);
             } else {
-                stmtName = 'unary*';
+                ctxName = 'unary*';
                 error(errWrongVarTypeBefore);
             }
             break;

@@ -21,7 +21,7 @@ int curProcNesting;
 // Module-lifetime globals use this high-water mark; routine locals use
 // curRout.localSize, the frame of the routine being compiled.
 int moduleDataSize;
-/* The routine being compiled, which programme keeps around a nested one. */
+/* The routine being compiled, which compileScope keeps around a nested one. */
 routState curRout;
 int lineCnt;
 int bucket;
@@ -115,7 +115,7 @@ irptr np;
  /* emitInit */
  /* packsChars */
 //
-// The state of programme: the routine being compiled.
+// The state of compileScope: the routine being compiled.
 static irptr curIdRec, workidr, prevVar;
 int isPredefined, declFlag, retSeen, inTypeDef, hadParens, externDecl,
     staticDecl, undefSeen, regDecl;
@@ -149,13 +149,13 @@ static int formalCnt;
 static int formalRegs;          /* the formals said `register', a bit each */
 int moreDecls;
 // Scratch for the unified TYPESY/LSBSY/STRUCTSY/ENUMSY declaration-
-// dispatch loop in programme's own body: same reasoning as above.
+// dispatch loop in compileScope's own body: same reasoning as above.
 static int declIsRoutine;
-extern void programme(int *argRetSizePtr, irptr argProcName, int argBodyBlock);
+extern void compileScope(int *argRetSizePtr, irptr argProcName, int argBodyBlock);
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 /* The state a routine's declarations begin with, and still hold when one of
-   them is a routine of its own: what that one's programme changed is put back
+   them is a routine of its own: what that one's compileScope changed is put back
    by this.  The declarator operator stack starts empty: a cast's type name
    takes declOpCount as its base (readTypeName). */
 static void freshState() {
@@ -357,7 +357,7 @@ tptr t;
 } /* mkScalar */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-static void mainProgram() { /* mainProgram */
+static void compileFile() { /* compileFile */
 int topSize, savedIdent;
 irptr programObj;
     boolType  =  mkScalar(2, 1);
@@ -465,9 +465,9 @@ irptr programObj;
     topSize  =  1;          // not 0, which is what brought us here
     moduleDataSize  =  0;
     do {
-        programme(&topSize, programObj, false);
+        compileScope(&topSize, programObj, false);
     } while (CH != '\0');
-} /* mainProgram */
+} /* compileFile */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 // C-style: each comma-separated parameter carries its own full type-spec
@@ -801,7 +801,7 @@ static int afterStorage() {
 /* A run of declarations of variables and routines: at file scope, at the
    head of a routine's body, or at the head of a block. */
 extern void declRun() {
-/* The caller's state, which a nested routine's programme sets up afresh. */
+/* The caller's state, which a nested routine's compileScope sets up afresh. */
 routState saved;
     while (has([TYPESY, LSBSY, STRUCTSY, UNIONSY, ENUMSY, EXTERNSY,
                 STATICSY], SY) || isRegisterWord()) {
@@ -1125,7 +1125,7 @@ L13001:         moreDecls  =  (SY == COMMA);
                 makeFormals();
                 inSymbol();
                 saved  =  curRout;
-                programme(&formalWords, curIdRec, true);
+                compileScope(&formalWords, curIdRec, true);
                 curRout  =  saved;
                 freshState();
                 /* The formals are above the mark now, so the hash buckets
@@ -1176,7 +1176,7 @@ L23302:     ;
 } /* declRun */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-extern void programme(int *argRetSizePtr, irptr argProcName, int argBodyBlock) { /* programme */
+extern void compileScope(int *argRetSizePtr, irptr argProcName, int argBodyBlock) { /* compileScope */
     curRout.retSizePtr  =  argRetSizePtr;
     curRout.procName  =  argProcName;
     curRout.bodyBlock  =  argBodyBlock;
@@ -1186,7 +1186,7 @@ extern void programme(int *argRetSizePtr, irptr argProcName, int argBodyBlock) {
     curRout.inits  =  NULL;
     freshState();
     if (curProcNesting == 1 && curRout.localSize == 0) {
-        mainProgram();          // reads the first token itself
+        compileFile();          // reads the first token itself
         return;
     }
     curRout.preDefHead  =  uProcPtr;
@@ -1264,7 +1264,7 @@ extern void programme(int *argRetSizePtr, irptr argProcName, int argBodyBlock) {
     if (SY == TYPEDEFSY) {
         // C-style: exactly one type-spec + declarator-list per 'typedef'
         // keyword (no Pascal-style continuation without restating it).
-        // 'typelist' is NOT reset here (only once, at programme's own
+        // 'typelist' is NOT reset here (only once, at compileScope's own
         // start): a forward-referenced pointer typedef (e.g. 'typedef
         // expr *eptr;', parsed before 'expr' itself is defined) can be
         // patched by a LATER, separate 'typedef' statement, so pending
@@ -1362,7 +1362,7 @@ extern void programme(int *argRetSizePtr, irptr argProcName, int argBodyBlock) {
                 (! curRout.bodyBlock && ((CH == '\0') || has(statBegSys, SY) ||
                                  has([TYPESY,LSBSY,STRUCTSY,ENUMSY,
                                       STATICSY], SY)))));
-    // Checked once per programme() call (guarded by curProcNesting==1, so
+    // Checked once per compileScope() call (guarded by curProcNesting==1, so
     // effectively once for the whole compile), not once per do-while
     // iteration: each variable or typedef declaration stands on its own,
     // so a run of N of them is N do-while iterations, not one -- running
@@ -1421,7 +1421,7 @@ extern void programme(int *argRetSizePtr, irptr argProcName, int argBodyBlock) {
     /* What file scope's data took, which the next call starts from; a
        routine's caller has no use for it. */
     *curRout.retSizePtr  =  curRout.localSize;
-} /* programme */
+} /* compileScope */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 static void regKeywords() { /* regKeywords */
@@ -1453,7 +1453,7 @@ static int resWordName[20] = {
     charClass  =  NOOP;
     /* CONSTSY..STATICSY are the consecutive reserved-word table.  TYPESY
        sits before CONSTSY, outside this range; predefined type names are
-       registered as TYPESY keywords later, by mainProgram. */
+       registered as TYPESY keywords later, by compileFile. */
     for (idx = 0; idx <= 19; ++idx) {
         regResWord(resWordName[idx]);
         ++SY;

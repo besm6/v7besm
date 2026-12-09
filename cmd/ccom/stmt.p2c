@@ -379,7 +379,7 @@ static void reportStmtType(int startLine) {
 int i;
     printf(" STATEMENT ");
     for (i = 40; i >= 0; i -= 8)
-        putchar(stmtName >> i & 0377);
+        putchar(ctxName >> i & 0377);
     printf(" IN %d LINE\n", startLine);
 } /* reportStmtType */
 //
@@ -421,7 +421,7 @@ tptr exprtype;
         statement();
     if (SY != ENDSY) {
         requiredSymErr(ENDSY);
-        stmtName  =  'SWITCH';
+        ctxName  =  'SWITCH';
         reportStmtType(startLine);
     } else
         inSymbol();
@@ -826,7 +826,7 @@ irptr routRec;
     bailOut  =  false;
     startLine  =  lineCnt;
     /* A switch label binds to the switch being parsed, wherever it is written:
-       the label list belongs to programme, not to caseStatement, so a label in
+       the label list belongs to compileScope, not to caseStatement, so a label in
        a nested block, in an arm of an if, or in a loop body -- which is how
        Duff's device interleaves them with a do-while -- reaches it from here.
        Several may stand in front of one statement, and the statement they
@@ -983,7 +983,7 @@ L8888:      skip(skipToSet | statEndSys);
         cgDoBody();
         if (SY != WHILESY) {
             requiredSymErr(WHILESY);
-            stmtName  =  '  DO  ';
+            ctxName  =  '  DO  ';
             reportStmtType(startLine);
             goto L8888;
         }

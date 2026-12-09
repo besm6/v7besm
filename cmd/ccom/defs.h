@@ -122,7 +122,7 @@ const int ZERO =      040000000,
           false  =  0U,
           true  =  1U,
           E48 = 1 << 47,
-/* The most formals one routine may have.  Like caserec.pairs and declOps this
+/* The most formals one routine may have.  Like layState.pairs and declOps this
    is a fixed scratch bound, not a heap chain: the names are only needed
    between reading the list and making the formals just after the scope mark.
    To lift it entirely, give sigrec a pname field: makeFormals would take the
@@ -311,7 +311,7 @@ typedef struct {
     int width, shift;
 } insnltyp;
 /* The routine being compiled: its frame and the high-water mark of it, what
-   programme was called with, and the state of its declarations. */
+   compileScope was called with, and the state of its declarations. */
 typedef struct {
     int localSize, sizeCount;
     int frontTop;               // the frame as the parser alone has filled it
