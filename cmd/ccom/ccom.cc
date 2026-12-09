@@ -3368,8 +3368,12 @@ notConst:        litType.setRep(NULL);
         case INTCONST:
             /* A 'U' suffix says the digits are a bit pattern filling the
                word, which is what fullword records, so the literal is
-               unsigned and a product of it takes the unsigned multiply. */
-            if (numFormat == fullword)
+               unsigned and a product of it takes the unsigned multiply.
+               An octal or hex one too big for an int is unsigned, as in
+               C. */
+            if (numFormat == fullword or
+                ((numFormat == octal or numFormat == hex) and
+                 ((litValue.ii & MASK48) >> 40) != 0))
                 litType = UnsignedType;
             else
                 litType = IntegerType;

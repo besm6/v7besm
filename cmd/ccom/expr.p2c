@@ -221,8 +221,12 @@ notConst:    {
         case INTCONST:
             /* A 'U' suffix says the digits are a bit pattern filling the
                word, which is what FULLWORD records, so the literal is
-               unsigned and a product of it takes the unsigned multiply. */
-            if (numFormat == FULLWORD)
+               unsigned and a product of it takes the unsigned multiply.
+               An octal or hex one too big for an int is unsigned, as in
+               C. */
+            if (numFormat == FULLWORD ||
+                (numFormat == OCTAL || numFormat == HEX) &&
+                (*litValue >> 40) != 0)
                 ret  =  uintType;
             else
                 ret  =  intType;

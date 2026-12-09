@@ -811,7 +811,8 @@ Signedness tells only in a product, the unsigned multiply being the m- mode's, w
 (`test/run/154_usual_conversions.p2c`). Division is exact only below 2^40 for either, so the
 rest of what C's unsigned arithmetic promises is not there to promise.
 
-A character constant is an `int`, as in C, so `sizeof('A')` is 6 (`test/run/107_char_literals.p2c`).
+An octal or hex literal with a bit above an int's 41 is `unsigned`, as C makes one too big for an
+`int`; the units' masks are, and compile to the same text. A character constant is an `int`, as in C, so `sizeof('A')` is 6 (`test/run/107_char_literals.p2c`).
 A `switch` takes the range that bounds its chain of compares from its subject's type, to which C
 converts the labels, where it took the first label's. The chain that counts down an index
 register holds 15 bits, so on an `int` subject with character or enumerator labels it matched
