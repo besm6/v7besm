@@ -114,14 +114,12 @@ SimKernel::SimKernel() : image(kp::KREACH, 0)
     //
     store(proc_addr + kl::P_CHARS, ((Word)kp::SRUN << 40) | ((Word)kp::SLOAD << 32));
     store(proc_addr + kl::P_UID, (Word)getuid() & BITS41);
-    store(proc_addr + kl::P_PGRP, (Word)getpgrp() & BITS41);
-    store(proc_addr + kl::P_PID, (Word)getpid() & BITS41);
-    // MASKED TO 15 BITS, and that is not tidying.  A guest learns its parent's pid from
-    // getppid(), which reads r12 -- an INDEX register, so sys_ok2() has already truncated
-    // it there (the ABI limit getpid.2 records).  Storing the host's full number here would
-    // disagree with the only value the guest can see, on any host whose pids have got past
-    // 32767 -- which is most of them, most of the time.  lib/test/kctlt caught this.
-    store(proc_addr + kl::P_PPID, (Word)(getppid() & 077777));
+    store(proc_addr + kl::P_PGRP, (Word)guest_pid(getpgrp()));
+    store(proc_addr + kl::P_PID, (Word)guest_pid(getpid()));
+    // The parent's as getppid() gives it: through r12, an INDEX register, which holds 15
+    // bits (the ABI limit getpid.2 records) -- and guest_pid() keeps it below 30000.
+    // lib/test/kctlt checks the two agree.
+    store(proc_addr + kl::P_PPID, (Word)guest_pid(getppid()));
     // Where the image would be, if there were one: the first word an unmapped access
     // cannot name, which is where a real process image starts.
     store(proc_addr + kl::P_ADDR, kp::KREACH);
@@ -197,7 +195,7 @@ void SimKernel::psinfo_record(int i, char *dst) const
         put(kctlop::PS_TTYN, (Word)(-1) & BITS41);
         return;
     }
-    put(kctlop::PS_PID, (Word)getpid() & BITS41);
+    put(kctlop::PS_PID, (Word)guest_pid(getpid()));
     put(kctlop::PS_TIME, 0); // no accounting here; the clock is the host's
     put(kctlop::PS_TTYN, 0);
     read_bytes(kparam::UBASE + klayout::U_COMM, 0, dst + kctlop::PS_COMM * kparam::NBPW,
@@ -297,4 +295,29 @@ void SimKernel::node_dup(int oldfd, int newfd)
 unsigned SimKernel::dev_limit(int minor)
 {
     return (minor == 1) ? (unsigned)kparam::KREACH : 512u * 1024u;
+}
+
+std::vector<int64_t> SimKernel::children;
+
+int64_t SimKernel::guest_pid(int64_t host)
+{
+    return host < 30000 ? host : 1 + host % 29999;
+}
+
+int64_t SimKernel::host_pid(int64_t guest)
+{
+    int64_t g = guest < 0 ? -guest : guest;
+    if (g == 0 || g == 1)
+        return guest;
+    std::vector<int64_t> known = { getpid(), getppid(), getpgrp() };
+    known.insert(known.end(), children.begin(), children.end());
+    for (int64_t h : known)
+        if (guest_pid(h) == g)
+            return guest < 0 ? -h : h;
+    return guest;
+}
+
+void SimKernel::child_drop(int64_t host)
+{
+    children.erase(std::remove(children.begin(), children.end(), host), children.end());
 }

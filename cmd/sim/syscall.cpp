@@ -806,10 +806,8 @@ void Processor::sys_ok(int64_t result)
 // R_VAL2 in include/sys/reg.h -- so one binary runs on both.
 //
 // NOTE THE WIDTH.  An index register is 15 bits, so a second result above 32767
-// is truncated.  Pids stop below 30000 and fds/uids/gids are far smaller, but a
-// HOST pid can overflow -- so getpid()'s and fork()'s second value may not match
-// the host's getppid() when b6sim runs on a modern system -- and so can a WAIT
-// STATUS: it is (code << 8), which passes 32767 as soon as the exit code passes
+// is truncated.  Pids stop below 30000, a host's folded there by guest_pid()
+// (kernel.h), and fds/uids/gids are far smaller, but a WAIT STATUS can overflow: it is (code << 8), which passes 32767 as soon as the exit code passes
 // 127.  Exit codes 128..255 therefore come out of wait() wrong, identically on
 // the kernel and here (u.u_r.r_val2 lands in r12 the same way).  Widening it
 // means giving wait() an argument and writing the status through the caller's
@@ -1120,10 +1118,13 @@ void Processor::syscall(unsigned num)
         pid_t pid = fork();
         if (pid < 0)
             sys_err(errno);
-        else if (pid == 0)
-            sys_ok2(::getppid(), 1); // the child
-        else
-            sys_ok2(pid, 0); // the parent
+        else if (pid == 0) {
+            SimKernel::children_clear(); // the parent's, not ours
+            sys_ok2(SimKernel::guest_pid(::getppid()), 1); // the child
+        } else {
+            SimKernel::child_add(pid);
+            sys_ok2(SimKernel::guest_pid(pid), 0); // the parent
+        }
         break;
     }
 
@@ -1267,7 +1268,8 @@ void Processor::syscall(unsigned num)
             v7 = (WEXITSTATUS(status) & 0xff) << 8;
         else if (WIFSIGNALED(status))
             v7 = WTERMSIG(status) & 0x7f;
-        sys_ok2(pid, v7);
+        SimKernel::child_drop(pid);
+        sys_ok2(SimKernel::guest_pid(pid), v7);
         break;
     }
 
@@ -1460,7 +1462,7 @@ void Processor::syscall(unsigned num)
 
     case SYS_getpid:
         // v7 returns the parent's pid as the second result.
-        sys_ok2(::getpid(), ::getppid());
+        sys_ok2(SimKernel::guest_pid(::getpid()), SimKernel::guest_pid(::getppid()));
         break;
 
     case SYS_setuid:
@@ -1576,7 +1578,7 @@ void Processor::syscall(unsigned num)
         // int kill(int pid, int sig)
         int pid = (int)sign_extend41(syscall_arg(1, 2));
         int sig = (int)sign_extend41(syscall_arg(2, 2));
-        sys_ret(::kill(pid, sig));
+        sys_ret(::kill((pid_t)SimKernel::host_pid(pid), sig));
         break;
     }
 
