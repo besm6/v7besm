@@ -1940,13 +1940,15 @@ ExprPtr charArrFat(ExprPtr e)
     return mkFat(mkRef(e, IntegerType), charPtrType, false);
 } /* charArrFat */
 
-/* An implicit or explicit conversion between a thin pointer and a fat one.
-   A constant is null, and malloc's value is a word address whatever its type
-   says. */
+/* What an implicit or explicit conversion does to a value's form: a constant
+   reduced to an unsigned short's 40 bits (toUs40), and a pointer made thin or
+   fat.  A constant is null, and malloc's value is a word address whatever its
+   type says. */
 ExprPtr mkExprFold(Operator op, TPtr resTyp, ExprPtr e1, ExprPtr e2);
 
-void convPtr(TPtr dest, ExprPtr & value)
+void convForm(TPtr dest, ExprPtr & value)
 {
+    value = toUs40(dest, value);
     TPtr src = value->vt.typ;
     bool thin;
 
@@ -1962,7 +1964,7 @@ void convPtr(TPtr dest, ExprPtr & value)
         else
             value = mkExprFold(SETAND, dest, value, mkIntLit(077777));
     }
-} /* convPtr */
+} /* convForm */
 
 /* A condition: of a fat pointer only the address says whether it is null. */
 ExprPtr condVal(ExprPtr e)
@@ -3365,11 +3367,14 @@ TPtr promType(TPtr t)
     return t;
 } /* promType */
 
-// C's usual arithmetic conversions, for two arithmetic operands.  The callers
-// for ?:, &, | and ^ keep two bools a bool, the result being 0 or 1 as well:
-// C's int, with the value range the code generator keeps conditions in.
-TPtr arithTyp(TPtr t1, TPtr t2)
+// C's usual arithmetic conversions, for two arithmetic operands.  bools says
+// two bools stay a bool, as ?:, &, | and ^ keep them, the result being 0 or 1
+// as well: C's int, with the value range the code generator keeps conditions
+// in.
+TPtr arithTyp(TPtr t1, TPtr t2, bool bools)
 {
+    if (bools and t1 == BooleanType and t2 == BooleanType)
+        return BooleanType;
     if (t1.p.pk == kindReal or t2.p.pk == kindReal)
         return RealType;
     if (t1 == UnsignedType or t2 == UnsignedType)
@@ -7684,8 +7689,7 @@ void convAssign(TPtr dest, ExprPtr & value, bool charPtrs, int errNo)
     if (not typeCheck(dest, value->vt.typ) and not castArith(dest, value) and
         not (charPtrs and isCharPtr(dest) and isCharPtr(value->vt.typ)))
         error(errNo);
-    convPtr(dest, value);
-    value = toUs40(dest, value);
+    convForm(dest, value);
 } /* convAssign */
 
 bool areTypesCompatible(ExprPtr & other)
@@ -7844,8 +7848,7 @@ void bldBitOp(Operator oper, ExprPtr leftArg)
     // As in C: a shift has its promoted left operand's type, &, | and ^ the
     // usual arithmetic conversion of both.
     TPtr resTyp = oper <= SHRIGHT ? promType(arg1Type)
-                : arg1Type == BooleanType and arg2Type == BooleanType
-                ? BooleanType : arithTyp(arg1Type, arg2Type);
+                                  : arithTyp(arg1Type, arg2Type, true);
     curExpr = mkExprFold(oper, resTyp, leftArg, curExpr);
 } /* bldBitOp */
 
@@ -7933,7 +7936,7 @@ void bldArithOp(Operator oper, ExprPtr leftExpr)
         resOp = Operator(oper + (oper != IMODOP));
         /* Unsigned if either operand is, as in C; it tells only in a
            product, the unsigned multiply. */
-        resTyp = arithTyp(arg1Type, arg2Type);
+        resTyp = arithTyp(arg1Type, arg2Type, false);
     }
     curExpr = mkExprFold(resOp, resTyp, leftExpr, curExpr);
 } /* bldArithOp */
@@ -8046,8 +8049,7 @@ void bldCondOp(ExprPtr condExpr, ExprPtr thenExpr)
     // anything else must match.
     if ((arg1Type.p.pk == kindReal or arg1Type.p.pk == kindScalar) and
         (arg2Type.p.pk == kindReal or arg2Type.p.pk == kindScalar)) {
-        resType = arg1Type == BooleanType and arg2Type == BooleanType
-                  ? BooleanType : arithTyp(arg1Type, arg2Type);
+        resType = arithTyp(arg1Type, arg2Type, true);
         if (resType == RealType) {
             if (arg1Type != RealType)
                 castToReal(thenExpr);
@@ -8063,7 +8065,7 @@ void bldCondOp(ExprPtr condExpr, ExprPtr thenExpr)
         error(errNeedOtherTypesOfOperands);
         return;
     }
-    convPtr(resType, curExpr);
+    convForm(resType, curExpr);
     altExpr = mkExpr(ALTERN, resType, thenExpr, curExpr);
     curExpr = mkExpr(CONDOP, resType, condVal(condExpr), altExpr);
 } /* bldCondOp */
@@ -8281,8 +8283,7 @@ void factor()
                     typeSize(curExpr->vt.typ) != typeSize(eltTyp)))
                     curExpr = decayArray(curExpr);
                 castArith(eltTyp, curExpr);
-                convPtr(eltTyp, curExpr);
-                curExpr = toUs40(eltTyp, curExpr);
+                convForm(eltTyp, curExpr);
                 if (typeSize(curExpr->vt.typ) != typeSize(eltTyp))
                     error(errNeedOtherTypesOfOperands);
                 // A register pointer's name typed other than as a pointer is
@@ -8602,10 +8603,8 @@ void parsePrc(int64_t minPrec)
                 else
                     error(33); /*errIllegalTypesForAssignment*/
             }
-            if (oper == ASSIGNOP) {
-                convPtr(arg1Type, curExpr);
-                curExpr = toUs40(arg1Type, curExpr);
-            }
+            if (oper == ASSIGNOP)
+                convForm(arg1Type, curExpr);
             if (oper != ASSIGNOP)
                 curExpr = mkExpr(RMWASSIGN, arg1Type,
                                  leftExpr, curExpr);
@@ -8727,16 +8726,19 @@ static void irOpen(int64_t kind)
 
 // The records the code generator knows by identity, which both passes make
 // for themselves: 1 to 6 and 8 in a type word, 7 saying a record follows.
+static TypesPtr irBuiltinRep(int64_t code)
+{
+    TypesPtr reps[] = { nullptr, BooleanType.rep(), IntegerType.rep(),
+                        UnsignedType.rep(), CharType.rep(), voidPtr.rep(),
+                        flatMemType.rep(), nullptr, UshortType.rep() };
+    return code > 0 and code <= 8 ? reps[code] : nullptr;
+}
+
 static int64_t irBuiltin(TypesPtr r)
 {
-    TypesPtr reps[] = { BooleanType.rep(), IntegerType.rep(),
-                        UnsignedType.rep(), CharType.rep(), voidPtr.rep(),
-                        flatMemType.rep() };
-    for (int i = 0; i < 6; ++i)
-        if (r == reps[i])
-            return i + 1;
-    if (r == UshortType.rep())
-        return 8;
+    for (int64_t code = 1; code <= 8; ++code)
+        if (code != 7 and r == irBuiltinRep(code))
+            return code;
     return 0;
 }
 
@@ -10054,15 +10056,8 @@ static TPtr irTypeIn()
     int64_t code = w & 077777;
     if (code == 0)
         return t;
-    if (code == 8) {
-        t.setRep(UshortType.rep());
-        return t;
-    }
-    if (code < 7) {
-        TypesPtr reps[] = { BooleanType.rep(), IntegerType.rep(),
-                            UnsignedType.rep(), CharType.rep(), voidPtr.rep(),
-                            flatMemType.rep() };
-        t.setRep(reps[code - 1]);
+    if (code != 7) {
+        t.setRep(irBuiltinRep(code));
         return t;
     }
     TypesPtr r = reinterpret_cast<TypesPtr>(
@@ -10873,10 +10868,9 @@ static int64_t initItem(IdentRecPtr var, int64_t start)
     readNext = false;         // SY already at the value's first token
     setup(scratch);
     expression();
-    if (dest.p.pk == kindPtr) {
+    if (dest.p.pk == kindPtr)
         curExpr = decayArray(curExpr);
-        convPtr(dest, curExpr);
-    }
+    convForm(dest, curExpr);
     int64_t count = 1;
     if (addrOf(curExpr)) {
         // An address the loader puts in place.
@@ -10884,7 +10878,6 @@ static int64_t initItem(IdentRecPtr var, int64_t start)
         addAddrItem(addrSym, 0, addrRest);
         return 1;
     }
-    curExpr = toUs40(dest, curExpr);
     takeConstFromExpr();
     int64_t v = curVal.ii;
     myrollup(scratch);
@@ -11763,11 +11756,11 @@ static void initBuiltins()
     // not identifiers: they cannot be shadowed, and they are recognized
     // in every lookup mode.  '_' shares the code of '*', cf. "**PACKED".
     SY = TYPESY;
-    // This machine has one integer, so every C spelling of one names it.
+    // short and long carry int; parseTypeRef makes a run of specifiers with
+    // unsigned in it unsigned, and unsigned short if short is there too.
     symType = IntegerType;  regResWord(toText("int"));
                             regResWord(toText("short"));
                             regResWord(toText("long"));
-    // short and long say nothing about signedness; unsigned does.
     symType = UnsignedType; regResWord(toText("unsigned"));
     symType = CharType;     regResWord(toText("char"));
     symType = RealType;     regResWord(toText("float"));

@@ -405,11 +405,11 @@ irptr programObj;
        not identifiers: they cannot be shadowed, and they are recognized
        in every lookup mode.  '_' shares the code of '*', cf. '**PACKED'. */
     SY  =  TYPESY;
-    /* This machine has one integer, so every C spelling of one names it. */
+    /* short and long carry int; parseTypeRef makes a run of specifiers with
+       unsigned in it unsigned, and unsigned short if short is there too. */
     symType = intType;   regResWord(t'int');
                          regResWord(t'short');
                          regResWord(t'long');
-    /* short and long say nothing about signedness; unsigned does. */
     symType = uintType;  regResWord(t'unsigned');
     symType = charType;  regResWord(t'char');
     symType = realType;  regResWord(t'float');

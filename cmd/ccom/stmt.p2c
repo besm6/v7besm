@@ -568,10 +568,9 @@ int count, v, scratch, from, end;
     readNext  =  false;       /* SY already at the value's first token */
     scratch  =  setup();
     expression();
-    if (dest.p.pk == kindPtr) {
+    if (dest.p.pk == kindPtr)
         curExpr  =  decayArray(curExpr);
-        convPtr(dest, &curExpr);
-    }
+    convForm(dest, &curExpr);
     count  =  1;
     if (addrOf(curExpr)) {
         /* An address the loader puts in place. */
@@ -579,7 +578,6 @@ int count, v, scratch, from, end;
         addAddrItem(addrSym, 0, addrRest);
         return 1;
     }
-    curExpr  =  toUs40(dest, curExpr);
     takeConstFromExpr();
     v  =  curVal.i;
     myrollup(scratch);
