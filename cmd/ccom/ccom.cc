@@ -7972,16 +7972,20 @@ void bldRelOp(Operator oper, ExprPtr ex2)
              (ex2->op == GETENUM or not isFatPtr(arg1Type)))
         curExpr = mkExprFold(SETAND, IntegerType, curExpr, mkIntLit(077777));
     // Two integer constants compare now, as _Static_assert and a case label
-    // need: equality always, ordering when neither is unsigned.
+    // need: raw words for equality, and for an unsigned ordering the words
+    // as 48-bit unsigned numbers; any other ordering is of the 41-bit
+    // integers.
     if (ex2->op == GETENUM and curExpr->op == GETENUM and
-        arg1Type.p.pk == kindScalar and arg2Type.p.pk == kindScalar and
-        (oper == NEOP or oper == EQOP or
-         (arg1Type != UnsignedType and arg2Type != UnsignedType))) {
-        // Raw words for equality; ordering is of the 41-bit integers.
+        arg1Type.p.pk == kindScalar and arg2Type.p.pk == kindScalar) {
         int64_t a = ex2->num1, b = curExpr->num1;
         if (oper != NEOP and oper != EQOP) {
-            a = rawIntToI64(ex2->lit);
-            b = rawIntToI64(curExpr->lit);
+            if (arg1Type == UnsignedType or arg2Type == UnsignedType) {
+                a = ex2->num1 & MASK48;
+                b = curExpr->num1 & MASK48;
+            } else {
+                a = rawIntToI64(ex2->lit);
+                b = rawIntToI64(curExpr->lit);
+            }
         }
         switch (oper) {
         case NEOP: ex2->num1 = a != b; break;

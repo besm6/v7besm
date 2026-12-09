@@ -656,7 +656,7 @@ of image.
 ## Does the compiler fit?
 
 The two passes the machine runs have 11,456 and 12,928 words of arena. Compiling its own units, pass 1
-needs at most 7,368 of them (`gen`), most of it the headers' declarations, and pass 2 at most 2,472
+needs at most 7,433 of them (`gen`), most of it the headers' declarations, and pass 2 at most 2,472
 (`work`), holding one routine at a time (`test/stack.sh`, 2026-12-08). The two big files use the buffers
 stdio keeps for stdin and stdout (`lib/iobufs.c`), since nothing is left for malloc; a first version let
 it fail, and made a system call per character. A program of one's own starts with 6,733 of them free.
@@ -824,8 +824,14 @@ keeps the shorter chain.
 One deliberate difference: a comparison, `!`, `&&` and `||` are `bool`, not `int`, and so are
 `?:`, `&`, `|` and `^` of two `bool`s. A `bool` is an int that is 0 or 1, and the code generator
 keeps a condition in a form it reads off that type (`omegaIsZeroTest`, the `aex` making one a
-value), so typing them `int` would only lengthen the code. Every test and unit compiled to the
-same text after the change.
+value), so typing them `int` would only lengthen the code. The operators' typing left every test
+and unit compiling to the same text; the character constants and the switch bound changed the
+text where described above.
+
+Constant comparisons still fold when an operand is `unsigned`, ordering the two words as 48-bit
+unsigned numbers (the native compiler compares their 24-bit halves, having no unsigned compare of
+its own), so `_Static_assert(0x10000000000 > 1, ...)` holds as it did when that literal was an
+`int`. At run time an ordering is still signed: an `unsigned` holding -3's word is not above 1.
 
 ## Routines and the library
 

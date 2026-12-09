@@ -944,6 +944,7 @@ badOps:     curExpr = uVarPtr;
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 extern void bldRelOp(operator oper, eptr ex2) {
 operator resOp;
+int a, b;
     /* A compared array is its first element's address, as in C, whatever
        stands on the other side: two arrays compare those addresses, not
        their contents.  decayArray leaves anything else as it is. */
@@ -973,18 +974,26 @@ badOps:         error(errNeedOtherTypesOfOperands);
              (ex2->op == GETENUM || ! isFatPtr(arg1Type)))
         curExpr = thinPtr(curExpr, intType);
     /* Two integer constants compare now, as _Static_assert and a case label
-       need: equality always, ordering when neither is unsigned. */
+       need.  An unsigned ordering compares the words' 24-bit halves, each a
+       plain int, and leaves the sign of the difference against 0. */
     if (ex2->op == GETENUM && curExpr->op == GETENUM &&
-        arg1Type.p.pk == kindScalar && arg2Type.p.pk == kindScalar &&
-        (has(Bits(NEOP, EQOP), oper) ||
-         arg1Type != uintType && arg2Type != uintType)) {
+        arg1Type.p.pk == kindScalar && arg2Type.p.pk == kindScalar) {
+        a  =  ex2->num1;
+        b  =  curExpr->num1;
+        if (oper >= LTOP && (arg1Type == uintType || arg2Type == uintType)) {
+            if (a >> 24 != b >> 24)
+                a  =  a >> 24 < b >> 24 ? -1 : 1;
+            else
+                a  =  (a & 077777777) - (b & 077777777);
+            b  =  0;
+        }
         switch (oper) {
-        case NEOP: ex2->num1 = ex2->num1 != curExpr->num1; break;
-        case EQOP: ex2->num1 = ex2->num1 == curExpr->num1; break;
-        case LTOP: ex2->num1 = ex2->num1 <  curExpr->num1; break;
-        case GEOP: ex2->num1 = ex2->num1 >= curExpr->num1; break;
-        case GTOP: ex2->num1 = ex2->num1 >  curExpr->num1; break;
-        case LEOP: ex2->num1 = ex2->num1 <= curExpr->num1; break;
+        case NEOP: ex2->num1 = a != b; break;
+        case EQOP: ex2->num1 = a == b; break;
+        case LTOP: ex2->num1 = a <  b; break;
+        case GEOP: ex2->num1 = a >= b; break;
+        case GTOP: ex2->num1 = a >  b; break;
+        case LEOP: ex2->num1 = a <= b; break;
         }
         ex2->typ = boolType;
         curExpr = ex2;

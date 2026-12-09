@@ -8,6 +8,16 @@
 // neither multiply means anything.
 //
 int printf(char *, ...);
+// Unsigned constants still order at compile time, as unsigned numbers.
+_Static_assert(0x10000000000 > 1, "big > 1");
+_Static_assert(0x1FFFFFFFFFD > 0x10000000000, "two big");
+_Static_assert(!(0x10000000000 < 1), "not less");
+_Static_assert(0400000000000001 >= 0400000000000001, "equal halves");
+_Static_assert(0400000000000000 < 0400000000000001, "low half decides");
+_Static_assert(-1 < 1, "signed still");
+typedef enum { RED, GREEN, BLUE } colour;
+colour e = BLUE;
+float x;
 unsigned u, v;
 int s, c, f;
 void main(int argc, char **argv) {
@@ -19,5 +29,9 @@ void main(int argc, char **argv) {
     printf("%d %d\n", (c ? u : s) * 5, (c ? s : v) * 5);
     // An octal or hex literal too big for an int -- this one is -3's word --
     // is unsigned; times a variable, as a product of constants is folded.
-    printf("%d %d\n", 017777777777775 * f, 0x1FFFFFFFFFD * f);
+    printf("%d %d\n", 037777777777775 * f, 0x1FFFFFFFFFD * f);
+    // Arms of different arithmetic types meet in the usual conversion: an int
+    // and a real are a real, an enum and an int an int.
+    x = c ? 1 : 2.5;
+    printf("%d %d %d\n", (int)(x * 10), (int)((c ? 2.5 : 1) * 10), (c ? e : 7) + 1);
 }
