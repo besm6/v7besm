@@ -114,8 +114,10 @@ table
 static MANDIR list1[] = { "cat1", "1st", "cat8", "8th", … };
 ```
 
-is a **string literal initialising a `char *` inside a struct initializer**, which `b6lower`
-cannot do at all. It would have gone anyway — the `cat?` directories do not exist here — but it
+is a **brace-elided initializer of an array of structs**, which `b6lower` refuses ("Cannot
+initialize aggregate type with scalar value"; `../cc/README.md`, "What the external passes get
+wrong"). It was put down then to the string literal for the `char *` member, which with the inner
+braces initializes fine. It would have gone anyway — the `cat?` directories do not exist here — but it
 is worth recording that the flat array above was not a matter of taste.
 
 `getopt(3)` is not in this libc, so the parser is [`../ls/ls.c`](../ls/ls.c)'s, with one

@@ -46,6 +46,36 @@ environment variable (`B6CPP`, `B6PARSE`, `B6LOWER`, `B6CODEGEN`, `B6CCOM`,
 overrides work in both builds and are not keyed on anything**: they are how a test points
 either driver at a tool that is not on its search path.
 
+## What the external passes get wrong
+
+Four things `b6parse`/`b6lower` do not do as C11 says, each checked again on 2026-12-08 with the
+small program shown. Two stop the compile with a message; two are silent, which is why they are
+listed in `../../CLAUDE.md` too. None is fixed here, the passes being external.
+
+- **Designated initializers are ignored, silently.** The initializer is taken positionally:
+  `int a[4] = { [2] = 7, [0] = 5 };` gives `7 5 0 0`, not `5 0 7 0`, and
+  `struct { int x, y, z; } v = { .z = 3, .x = 1 };` sets `x` to 3 and `y` to 1. Write the
+  initializer in order.
+- **An unsuffixed octal or hex constant too big for an `int` stays an `int`, silently.** C makes
+  it `unsigned int` (§6.4.4.1p5); here it wraps into the 41-bit `int`, so `0x10000000000 > 1` is
+  0, `0x10000000000 < 0` is 1, and `_Static_assert(0x10000000000 > 1, "")` fails with
+  "_Static_assert failed". An unsigned product shows it too: `0x1FFFFFFFFFD * f` is the signed
+  product. Add `U`. `ccom` follows C here (`../ccom/README.md`, "Expression types").
+- **Enumerators are lost when the `enum` specifier also declares a name.**
+  `typedef enum { RED, GREEN } colour;`, `enum hue { RED, GREEN } v;` and, in a function,
+  `enum { RED, GREEN } x;` all leave `RED` and `GREEN` undefined: the first use stops with
+  "Fatal error: Symbol 'GREEN' not found". A specifier on its own works, `enum hue { RED, GREEN };`,
+  and a later `typedef enum hue colour;` or `enum hue v;` can name it.
+- **Brace elision in an array of structs is refused.** `struct { int a, b; } t[2] = { 1, 2, 3, 4 };`
+  stops with "Fatal error: Cannot initialize aggregate type with scalar value"; with the inner braces,
+  `{ { 1, 2 }, { 3, 4 } }`, it compiles, a string literal for a `char *` member included. This
+  is what `../at/README.md` met in v7's month table.
+
+`b6cpp` had two bugs, both fixed in this tree on 2026-12-08 (`../cpp/README.md`, "Macros"): a `##`
+operand kept an argument's edge white space, and a function-like name ending a macro argument,
+called by a `(` after the outer call, ended the output there with status 0. Both broke the
+argument-counting idiom.
+
 ## Input files
 
 Inputs are dispatched by suffix:

@@ -103,7 +103,10 @@ must be a whole number of words** or the path dies after the first refill, and *
 relational lowers to an out-of-line call** (`b$ge`, `b$lt`, …), even `x >= 0` in an `if`.
 
 Traps: **`b6lower` ignores designated initializers**, initializing positionally and silently;
-a **string literal cannot initialize a `char *` inside a struct initializer**; there is **no
+an **unsuffixed octal or hex constant too big for an `int` stays a negative `int`**, silently
+(`0x10000000000 > 1` is 0; add `U`); **enumerators vanish when the `enum` specifier also declares
+a name** (`typedef enum { A } t;` — declare the `enum` alone, then name it); an **array of structs
+needs its inner braces** (`cmd/cc/README.md`, "What the external passes get wrong"); there is **no
 `int64_t`** (an `int` is 41 bits, an `unsigned` exactly 48, so only what holds a whole word
 becomes `uword_t`); a **`double` is one word** (5.42e-20 … 9.22e+18, twelve digits) and a
 **floating overflow is a machine FAULT** that `kernel/trap.c` turns into `SIGFPE`, so a range

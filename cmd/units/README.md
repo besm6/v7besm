@@ -91,8 +91,10 @@ fault the first time somebody put it in a denominator.
   echoes an unknown one verbatim **and consumes no argument**, so this printed `%l units; %l
   bytes` and desynchronised nothing only because there was nothing after it. §3's `%D` hazard in
   a third spelling.
-* **`prefix[]` was brace-elided**, and `b6lower` fills an aggregate initializer positionally
-  without saying so. Every element has inner braces now.
+* **`prefix[]` was brace-elided**, and `b6lower` was recorded then as filling such an initializer
+  positionally without saying so; on 2026-12-08 it refuses one outright ("Cannot initialize
+  aggregate type with scalar value"; `../cc/README.md`, "What the external passes get wrong").
+  Every element has inner braces now.
 * `convr(lp)` and `units(tp)` are v7 puns — a `struct table *` passed where a `struct unit *`
   is wanted, the first two members being common. They are casts now and nothing else.
 
