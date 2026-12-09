@@ -740,26 +740,26 @@ int cond;
         elt  =  elt->next;
         if (bufPos >= 0) {
             switch (bufPos) {
-            case 0: addJumpInsn(KUZA); break;
-            case 1: addJumpInsn(KU1A); break;
+            case mcUZA: addJumpInsn(KUZA); break;
+            case mcU1A: addJumpInsn(KU1A); break;
             case mcREGJUMP:
                 tempInsn  =  curInsn / 4096;
                 curInsn  =  curInsn % 4096;
                 addJumpInsn((tempInsn & 1 ? KV1M : KVZM) + indexreg[tempInsn / 2]);
                 break;
-            case 2:
+            case mcJUMP:
                 tempInsn  =  curInsn % 4096U;
                 curInsn /= 4096U;
                 addJumpInsn(KUJ);
                 curInsn  =  tempInsn;
             // FALLTHRU
-            case 21:
+            case mcLABEL:
                 if (findLabel())
                     addInsnToBuf(2*macro+(int)lab);
                 else
                     error(206);
                 break;
-            case 3:
+            case mcALIAS:
                  tempInsn  =  curInsn % 4096U;
                  curInsn /= 4096U;
                  cond  =   findLabel();

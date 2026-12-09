@@ -238,7 +238,7 @@ int reg;
         insnList->head  =  insnList->tail  =  NULL;
         addInsnAndOffset(macro + mcREGJUMP, 010000 * (2 * reg + neg) + label);
     } else
-        addInsnAndOffset(macro + neg, label);
+        addInsnAndOffset(macro + mcUZA + neg, label);
 } /* boolJump */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -692,7 +692,7 @@ int allRegs, oldFVal;
     else if (rhsNeg)
         addInsnAndOffset(macro + mcJUMP, (joinLab << 12) + rhsLab);
     else if (joinLab != rhsLab)
-        addInsnAndOffset(macro + 3, (joinLab << 12) + rhsLab);
+        addInsnAndOffset(macro + mcALIAS, (joinLab << 12) + rhsLab);
     insnList->regsused  =  allRegs & (~[16]);
     lhsList->tail->next  =  insnList->head;
     insnList->head  =  lhsList->head;
@@ -1465,14 +1465,14 @@ static void genCondOp(register eptr exprToGen) {
  * Building this deferred chain reuses the same macro machinery that
  * genBoolAnd / genComparison use to express forward jumps and labels:
  *
- *   macro + 0, label           -> UZA forward jump to label (jump on FALSE)
- *   macro + 1, label           -> U1A forward jump to label (jump on TRUE-side
- *                                 of an inverted/negated condition)
- *   macro + 2, hi*010000 + lo  -> UJ to label `hi` AND define label `lo` here
- *   macro + 21, label          -> define label here (no jump)
+ *   macro + mcUZA, label           -> UZA forward jump to label (jump on FALSE)
+ *   macro + mcU1A, label           -> U1A forward jump to label (jump on TRUE-side
+ *                                     of an inverted/negated condition)
+ *   macro + mcJUMP, hi*010000 + lo -> UJ to label `hi` AND define label `lo` here
+ *   macro + mcLABEL, label         -> define label here (no jump)
  *
  * Labels are simply unique integers drawn from condLabCnt. When genOneOp later
- * processes a macro+0/1/2 entry, addJumpInsn looks up an existing label
+ * processes an mcUZA/mcU1A/mcJUMP entry, addJumpInsn looks up an existing label
  * record by `mode = label`; if found (findLabel), the new jump is linked into
  * that record's chain in the object buffer, so several jumps to the same
  * logical label share one record and are all patched together by fixup.
@@ -1495,8 +1495,8 @@ insnltyp *condChain, *thenChain;
        first materialize a 0/1 in ACC and then re-test it.
        Direction = (regsused >> (47-16)) & 1 follows the convention used by
        formOperator(BRANCH): when set, the embedded condition is "negated"
-       and a true-condition path is selected by U1A (macro+1); otherwise
-       UZA (macro+0) jumps when ACC>=0 (sign clear), i.e., on FALSE. */
+       and a true-condition path is selected by U1A (mcU1A); otherwise
+       UZA (mcUZA) jumps when ACC>=0 (sign clear), i.e., on FALSE. */
     forValue = false;
     curExpr = exprToGen->expr1;
     genFullExpr(curExpr);
@@ -1508,7 +1508,7 @@ insnltyp *condChain, *thenChain;
                flipped, so the embedded jumps fire on TRUE.  Send the
                fall-through to elseLab and define payload here, where the
                then-branch starts, so those jumps land on it. */
-            addInsnAndOffset(macro + 2,
+            addInsnAndOffset(macro + mcJUMP,
                              (elseLab << 12) + insnList->payload);
         else
             /* Clear: an AND, whose short-circuit jumps already fire on
@@ -1527,7 +1527,7 @@ insnltyp *condChain, *thenChain;
 
     /* Build the then-branch sub-chain:
            <then chain> + "UJ endLab; elseLab:"
-       prepLoad materializes the then-value into ACC. The combined macro+2
+       prepLoad materializes the then-value into ACC. The combined mcJUMP
        entry then does two things at commit time: it emits the unconditional
        jump to endLab (so the then-path skips over the else-path), and it
        defines elseLab at the current emit position so the earlier UZA/U1A
@@ -1535,19 +1535,19 @@ insnltyp *condChain, *thenChain;
     curExpr = altExpr->expr1;
     genFullExpr(curExpr);
     prepLoad();
-    addInsnAndOffset(macro + 2, (endLab << 12) + elseLab);
+    addInsnAndOffset(macro + mcJUMP, (endLab << 12) + elseLab);
     thenChain = insnList;
 
     /* Build the else-branch sub-chain:
            <else chain> + "endLab:"
-       prepLoad materializes the else-value into ACC. macro+21 is a pure
+       prepLoad materializes the else-value into ACC. mcLABEL is a pure
        label-definition marker: it requires findLabel to find an existing
-       label record for endLab (the macro+2 above already created it via
+       label record for endLab (the mcJUMP above already created it via
        addJumpInsn) and patches the UJ jump to land here. */
     curExpr = altExpr->expr2;
     genFullExpr(curExpr);
     prepLoad();
-    addInsnAndOffset(macro + 21, endLab);
+    addInsnAndOffset(macro + mcLABEL, endLab);
 
     /* Concatenate the three sub-chains head-to-tail in evaluation order:
        cond -> then -> else. After this, condChain is the single chain

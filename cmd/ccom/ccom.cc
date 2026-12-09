@@ -128,20 +128,24 @@ const int64_t
     routSym = 073776,             /* a routine's label: .Lr<n> */
     mdNoElide = 8,
     insnNoElide = 8 * macro,      /* bit 27 */
-    mcJUMP = 2,
-    // VZM, or V1M, to a label: offset/4096 is 2*reg, plus 1 for V1M, and
-    // offset%4096 the label.
-    mcREGJUMP = 23,
+    mcUZA = 0,        /* forward UZA to a label; U1A is the next */
+    mcU1A = 1,
+    mcJUMP = 2,       /* UJ to hi, and define lo here */
+    mcALIAS = 3,      /* label lo is label hi */
     mcPOP = 4,
     mcPUSH = 5,
-    mcMULTI = 7,
-    mcADDSTK2REG = 8,
-    mcADDACC2REG = 9,
-    mcACC2ADDR = 11,
-    mcMALLOC = 12,
-    mcPOP2ADDR = 19,
-    mcCOND2INT = 20,
-    mcPCKSTORE = 22;
+    mcMULTI = 6,
+    mcADDSTK2REG = 7,
+    mcADDACC2REG = 8,
+    mcACC2ADDR = 9,
+    mcMALLOC = 10,
+    mcPOP2ADDR = 11,
+    mcCOND2INT = 12,
+    mcLABEL = 13,     /* define a label here */
+    mcPCKSTORE = 14,
+    // VZM, or V1M, to a label: offset/4096 is 2*reg, plus 1 for V1M, and
+    // offset%4096 the label.
+    mcREGJUMP = 15;
 
 const int64_t
     ASN64 = 0360100,
@@ -3751,12 +3755,12 @@ void genOneOp() {
         elt = elt->next;
         if (bufPos >= 0) {
             switch (bufPos) {
-            case 21:
+            case mcLABEL:
                 goto defineLab;
-            case 0:
+            case mcUZA:
                 addJumpInsn(InsnTemp[UZA]);
                 break;
-            case 1:
+            case mcU1A:
                 addJumpInsn(InsnTemp[U1A]);
                 break;
             case mcREGJUMP:
@@ -3765,7 +3769,7 @@ void genOneOp() {
                 addJumpInsn((tempInsn.ii & 1 ? KV1M : KVZM) +
                             indexreg[tempInsn.ii / 2]);
                 break;
-            case 2: {
+            case mcJUMP: {
                   tempInsn.ii = curInsn.ii % 4096;
                   curInsn.ii = curInsn.ii / 4096;
                   addJumpInsn(InsnTemp[UJ]);
@@ -3776,7 +3780,7 @@ defineLab:
                   else
                       error(206);
             } break;
-            case 3: {
+            case mcALIAS: {
                   tempInsn.ii = curInsn.ii % 4096;
                   curInsn.ii = curInsn.ii / 4096;
                   cond =  F3413();
@@ -3790,16 +3794,16 @@ defineLab:
                   else
                       error(207);
             } break;
-            case 20:
+            case mcCOND2INT:
                 addInsnToBuf(3*macro + curInsn.ii);
                 break;
-            case 4: {
+            case mcPOP: {
                 if ((insnBuf[insnBufIdx-1].ii & (BitRange(21,23)|BitRange(28,35))) == Bits())
                     insnBuf[insnBufIdx-1].ii = insnBuf[insnBufIdx-1].ii | Bits(35);
                 else
                     addInsnToBuf(KXTA+SP);
             } break;
-            case 5:
+            case mcPUSH:
                 /*blk*/ {
                 if (elt) {
                     tempInsn.ii = elt->code;
@@ -3827,7 +3831,7 @@ defineLab:
                 addInsnToBuf(KVTM+I14);
                 add2InsnsToBuf(KXTA+SP, KATX+I14);
             } break;
-            case 22: {
+            case mcPCKSTORE: {
                 add2InsnsToBuf(KVTM+I14, KXTA+I14);
                   curVal.ii = 040077777;
                   add2InsnsToBuf(allocSymtab(curVal.ii) + (KXTS+SP),
@@ -4460,7 +4464,7 @@ static void boolJump(bool neg, int64_t label)
         insnList->head = insnList->tail = NULL;
         addInsnAndOffset(macro + mcREGJUMP, 010000 * (2 * reg + neg) + label);
     } else
-        addInsnAndOffset(macro + neg, label);
+        addInsnAndOffset(macro + mcUZA + neg, label);
 } /* boolJump */
 
 static void genBoolAnd(ExprPtr exprToGen, InsnList * otherIns)
@@ -4518,7 +4522,7 @@ static void genBoolAnd(ExprPtr exprToGen, InsnList * otherIns)
     else if (rhsNeg)
         addInsnAndOffset(macro + mcJUMP, (joinLab << 12) + rhsLab);
     else if (joinLab != rhsLab)
-        addInsnAndOffset(macro + 3, (joinLab << 12) + rhsLab);
+        addInsnAndOffset(macro + mcALIAS, (joinLab << 12) + rhsLab);
     insnList->regsused = allRegs.ii & ~ Bits(16);
     lhsList->tail->next = insnList->head;
     insnList->head = lhsList->head;
@@ -4551,7 +4555,7 @@ static void genCondOp(ExprPtr exprToGen)
                negateCond flipped, so the embedded jumps fire on TRUE.
                Send the fall-through to elseLab and define payload here,
                where the then-branch starts. */
-            addInsnAndOffset(macro + 2,
+            addInsnAndOffset(macro + mcJUMP,
                              elseLab * 010000 + insnList->payload.ii);
         else
             /* Clear: an AND, whose short-circuit jumps already fire on
@@ -4566,12 +4570,12 @@ static void genCondOp(ExprPtr exprToGen)
     curExpr = altExpr->expr1;
     (void) genFullExpr(curExpr);
     prepLoad();
-    addInsnAndOffset(macro + 2, endLab * 010000 + elseLab);
+    addInsnAndOffset(macro + mcJUMP, endLab * 010000 + elseLab);
     thenChain = insnList;
     curExpr = altExpr->expr2;
     (void) genFullExpr(curExpr);
     prepLoad();
-    addInsnAndOffset(macro + 21, endLab);
+    addInsnAndOffset(macro + mcLABEL, endLab);
     condChain->tail->next = thenChain->head;
     condChain->tail = thenChain->tail;
     condChain->tail->next = insnList->head;

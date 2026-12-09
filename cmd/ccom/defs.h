@@ -47,20 +47,24 @@ const int macro = 0100000000,
           routSym = 073776,             // a routine's label: .Lr<n>
           mdNoElide = 8,
           insnNoElide = 8 * macro,      // bit 27
-          mcJUMP = 2,
-    /* VZM, or V1M, to a label: offset/4096 is 2*reg, plus 1 for V1M, and
-       offset%4096 the label. */
-          mcREGJUMP = 23,
+          mcUZA = 0,              /* forward UZA to a label; U1A is the next */
+          mcU1A = 1,
+          mcJUMP = 2,             /* UJ to hi, and define lo here */
+          mcALIAS = 3,            /* label lo is label hi */
           mcPOP = 4,
           mcPUSH = 5,
-          mcMULTI = 7,
-          mcADDSTK2REG = 8,
-          mcADDACC2REG = 9,
-          mcACC2ADDR = 11,
-          mcMALLOC = 12,
-          mcPOP2ADDR = 19,
-          mcCOND2INT = 20,
-          mcPCKSTORE = 22;
+          mcMULTI = 6,
+          mcADDSTK2REG = 7,
+          mcADDACC2REG = 8,
+          mcACC2ADDR = 9,
+          mcMALLOC = 10,
+          mcPOP2ADDR = 11,
+          mcCOND2INT = 12,
+          mcLABEL = 13,           /* define a label here */
+          mcPCKSTORE = 14,
+    /* VZM, or V1M, to a label: offset/4096 is 2*reg, plus 1 for V1M, and
+       offset%4096 the label. */
+          mcREGJUMP = 15;
 //
 // Words of the literal table, tagged I8: such an operand is printed as
 // `#value'.  fixedLits is the same list.
