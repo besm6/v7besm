@@ -5096,6 +5096,23 @@ static void genGetElt(ExprPtr exprToGen)
 /* The routines so far: one with a body is the label .Lr<n> (r1.pos). */
 static int64_t routLabs;
 
+/* The entry helper of one of the file's own routines that sets the routine's
+   own word count, which its callers then leave out; or 0.  For one word, at
+   any level, or two or three at level 2; not for main, which crt0 passes
+   three words, nor a variadic routine.  See lib/frame.s. */
+int64_t ownCount(IdentRecPtr r)
+{
+    int64_t k = argWords(r->sig()) + (typeSize(r->typ) > 1 ? 1 : 0);
+    int64_t level = r->pck.offset / frameRegTemplate + 1;
+    if ((r->flags() & Bits(20, 21, 23)) or r->id == toText("main"))
+        return 0;
+    if (k == 1)
+        return 29 + level;              /* c$zK: -1, as for none */
+    if (level == 2 and (k == 2 or k == 3))
+        return 24 + k;                  /* c$22, c$23 */
+    return 0;
+} /* ownCount */
+
 /* A routine as an operand: an external by its name, one of the file's by the
    label at its entry, for the assembler to resolve. */
 int64_t allocGlobalObject(IdentRecPtr arg)
@@ -5410,9 +5427,8 @@ static void genEntry(ExprPtr exprToGen)
         }
         addToInsnList(KVJM+I13);
     } else {
-        // A static callee could set its own count at its entry, saving one
-        // instruction a call (README, "Calls and frames").
-        if (nWords)
+        // One of the file's own routines may set its own count.
+        if (nWords and not ownCount(callee))
             addToInsnList(KVTM+I14 + getValueOrAllocSymtab(-nWords));
         addToInsnList(allocGlobalObject(callee) + (KVJM+I13));
     } /* 7132 */
@@ -9735,9 +9751,10 @@ static void cgEntry()
     }
     form1Insn(KITS+13);
     /* crt0 passes main three words whatever it declares. */
-    formAndAlign(getHelperProc(
-        k == 0 and not isMain(procName) ?
-        29 + curProcNesting : curProcNesting));
+    int64_t e = ownCount(procName);
+    if (e == 0)
+        e = k == 0 and not isMain(procName) ? 29 + curProcNesting : curProcNesting;
+    formAndAlign(getHelperProc(e));
     savedHalf = objHalfIdx;
     form1Insn(0);
     if (curProcNesting == 2)
@@ -13293,8 +13310,8 @@ int64_t helperNames[HELPERS] = { 0L,
         toText("p$eq"),
         toText("p$ge"),
         toText("b$uge"),
-        0,
-        0,
+        toText("c$22"),     /* entry with two words of parameters, level 2 */
+        toText("c$23"),
         toText("b$lsh"),
         toText("b$rsh"),
 /*30*/  0,

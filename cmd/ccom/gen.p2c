@@ -494,6 +494,23 @@ eptr c;
 } /* stripIdx */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+/* The entry helper of one of the file's own routines that sets the routine's
+   own word count, which its callers then leave out; or 0.  For one word, at
+   any level, or two or three at level 2; not for main, which crt0 passes
+   three words, nor a variadic routine.  See lib/frame.s. */
+extern int ownCount(register irptr r) {
+int k  =  argWords(r->r1.sig) + (typeSize(r->typ) > 1);
+int level  =  r->pck.p.offset / frameRegTemplate + 1;
+    if (r->flags & Bits(20, 21, 23) || r->id == t'main')
+        return 0;
+    if (k == 1)
+        return 29 + level;              /* c$zK: -1, as for none */
+    if (level == 2 && (k == 2 || k == 3))
+        return 24 + k;                  /* c$22, c$23 */
+    return 0;
+} /* ownCount */
+//
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 /* A routine as an operand: an external by its name, one of the file's by the
    label at its entry, for the assembler to resolve. */
 extern int allocGlobalObject(register irptr arg) {
@@ -1263,9 +1280,8 @@ sigptr curSig;
         }
         addToInsnList(KVJM+I13);
     } else {
-        /* A static callee could set its own count at its entry, saving one
-           instruction a call (README, "Calls and frames"). */
-        if (nWords)
+        /* One of the file's own routines may set its own count. */
+        if (nWords && ! ownCount(callee))
             addToInsnList(KVTM+I14 + getValueOrAllocSymtab(-nWords));
         addToInsnList(allocGlobalObject(callee) + (KVJM+I13));
     }

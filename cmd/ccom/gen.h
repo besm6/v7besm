@@ -11,4 +11,5 @@ extern int indexreg[16];
 extern void genFullExpr(eptr exprToGen);
 extern void formOperator(opgen what);
 extern int allocGlobalObject(irptr arg);
+extern int ownCount(irptr r);
 #endif

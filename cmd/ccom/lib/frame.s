@@ -5,7 +5,8 @@
 //   15 utm locals
 //    1 vtm .Lglob          ; level 2 only
 //
-// Entered with r14 = -(words passed).  Leaves r6 = the first argument,
+// Entered with r14 = -(words passed); c$zK, c$22 and c$23 set it themselves,
+// to -1, -2 and -3, for a routine whose callers leave the count out.  Leaves r6 = the first argument,
 // rK = the first local, R = 7.  Below the locals stand the saved registers:
 //
 //      arg 1 .. arg n, r13, r6, r5, r4, r3, r2, r1 / locals
@@ -15,8 +16,14 @@
 // arguments.  r7 is never touched.
 //
     .text
-    .globl c$z2, c$z3, c$z4, c$z5, c$2, c$3, c$4, c$5
+    .globl c$z2, c$z3, c$z4, c$z5, c$2, c$3, c$4, c$5, c$22, c$23
     .globl c$r2, c$r3, c$r4, c$r5
+c$23:
+ 14 vtm -3
+    uj c$2
+c$22:
+ 14 vtm -2
+    uj c$2
 c$z2:
  14 vtm -1
 c$2:

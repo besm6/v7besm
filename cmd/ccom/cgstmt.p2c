@@ -604,7 +604,7 @@ static int rtStart, rtPins, savedHalf, entryEnd;
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 /* The entry.  See lib/frame.s. */
 static void cgEntry() {
-int k;
+int k, e;
     { register identrec *pn = curRout.procName;
         padToLeft();
         if (pn->r1.pos)
@@ -619,8 +619,10 @@ int k;
         }
         form1Insn(KITS+13);
         /* crt0 passes main three words whatever it declares. */
-        formAndAlign(getHelperProc(
-            k == 0 && ! isMain(pn) ? 29 + curProcNesting : curProcNesting));
+        e  =  ownCount(pn);
+        if (e == 0)
+            e  =  k == 0 && ! isMain(pn) ? 29 + curProcNesting : curProcNesting;
+        formAndAlign(getHelperProc(e));
         savedHalf  =  objHalfIdx;
         form1Insn(0);
         if (curProcNesting == 2)

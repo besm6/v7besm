@@ -1,0 +1,18 @@
+// One of the file's own routines with one, two or three words of fixed
+// parameters sets its own argument count at its entry, and a call to it
+// leaves the count out; four words, and a call through a pointer, keep it.
+// A wide result's pointer counts as a word.
+int printf(char *, ...);
+struct pr { int a, b; };
+static int one(int a) { return a + 1; }
+static int two(int a, int b) { return a * b; }
+static int three(int a, int b, int c) { return a + b + c; }
+static int four(int a, int b, int c, int d) { return a - b + c - d; }
+static struct pr mk(int a) { struct pr p; p.a = a; p.b = a * 2; return p; }
+int (*fp)(int, int) = two;
+void main(int argc, char **argv) {
+    struct pr q;
+    q = mk(5);
+    printf("%d %d %d %d %d %d %d\n", one(1), two(3, 4), three(1, 2, 3), four(9, 1, 2, 3),
+           fp(6, 7), q.a, q.b);
+}

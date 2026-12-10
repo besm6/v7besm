@@ -45,10 +45,15 @@ a variadic routine's entry reads its arguments; nothing else uses it, and r7 is 
 with more or fewer arguments than it declares: it pops what was passed. ccom's own routines do not
 need that -- their formals sit at fixed offsets, so the counts must agree anyway -- but it compiles a
 file at a time and cannot tell whether an external routine came from `b6cc`, whose entry reads r14.
-**A possible saving:** a call to a routine of the file's own that is `static`, so not reached from
-anywhere else, could go without the count, the routine setting it in its own entry (one `vtm` per
-routine against one per call). The kernel compiled by ccom has 711 of these loads among 17,776
-instructions, about 355 words; how many of them call a `static` routine is not counted yet.
+**A routine of the file's own sets its own count**, so a call to it goes without one (`ownCount`):
+one named by its label `.Lr<n>`, never declared external, with one word of fixed parameters at any
+level or two or three at level 2, enters through `c$zK`, `c$22` or `c$23`, which load -1, -2 or -3
+into r14 before falling into `c$K` (`lib/frame.s`), as `c$zK` already did for none. A caller from
+elsewhere, or through a pointer, still passes the count, and it is overwritten. Not `main`, which
+`crt0.o` passes three words, nor a variadic routine; four words and more are too rare for an entry of
+their own (`test/run/176_own_count.p2c`). On 2026-12-09 it took 716 loads out of the compiler: ccom1
+16,019 to 15,861 words, ccom2 14,509 to 14,326, the ccom kernel 15,622 to 15,610, the kernel's calls
+going mostly to other files.
 
 A routine with `...` cannot have fixed negative offsets, so its arguments stay where they were passed
 and are addressed through r6, the first at 0, as `b6cc` has them: `&last + 1` is the first of the
