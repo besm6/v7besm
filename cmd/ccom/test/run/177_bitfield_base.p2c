@@ -1,0 +1,23 @@
+// A bit field stored through a register base, a register pointer or the
+// frame, reads and writes its word there, not through M14; one of an indexed
+// element still goes through M14.  The address of a member at its base's own
+// address is the register.
+int printf(char *, ...);
+typedef struct { unsigned a : 5, b : 7, c : 12; } bits;
+typedef struct { int w; bits f; } rec;
+rec r0, arr[4];
+int *addr(int *p) { return p; }
+void main(int argc, char **argv) {
+    bits loc;
+    int i = 2;
+    loc.a = 0; loc.b = 0; loc.c = 0;
+    loc.b = 99; loc.c = 01234;
+    {
+        register rec *p = &r0;
+        p->w = 7;
+        p->f.a = 21; p->f.c = 4000; p->f.b = 3;
+        printf("%d %d %d %d\n", p->f.a, p->f.b, p->f.c, *addr(&p->w));
+    }
+    arr[i].f.b = 77;
+    printf("%d %d %d %d %d\n", loc.a, loc.b, loc.c, arr[i].f.b, arr[i].f.a);
+}

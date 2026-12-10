@@ -240,6 +240,12 @@ All in `out.p2c`, at the last moment, on instructions already chosen:
   store set ω logical, as a load does (`logicalOps`, the sixteen format-1 opcodes that do), and no
   label began at the store: `atx` keeps ω, so the branch then tests what the load would have left.
   Widening this from `xta` and `xts` to all sixteen dropped 4 more loads and cost 5 words net.
+- **A bit field stored** (`mcPCKSTORE`) reads and writes its word where the `utc` just before it
+  pointed, through M14; when that is a lone `R utc n`, R short of the stack and n a short offset, it
+  reads and writes `R xta n` (an `xts`, with the push) and `R atx n` instead, and the `utc` and the
+  `14 vtm` go (`test/run/177_bitfield_base.p2c`). **The address of a member** at its base register's
+  own address is `ita R`, not `R utc; 14 vtm; ita 14`. On 2026-12-09 the two saved 144 words of the
+  passes (ccom1 15,861 to 15,735, ccom2 14,326 to 14,308) and 168 of the kernel.
 - **In `fixup`**, when a label is defined: a conditional jump straight before a `uj` that begins a
   word, both ending at the label, is inverted to take the `uj`'s target, and the `uj`'s word goes.
   That is `if (c) break;`, `continue`, `goto` and `return`, and the last term of `||`

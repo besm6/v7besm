@@ -2099,6 +2099,10 @@ setMode:         insnList->tail->mode  =  insnMode;
                     error(201);
                 if (pin->op == NOOP && pin->typ.p.pad <= 6) {
                     addToInsnList(KITA + pin->typ.p.pad);
+                } else if (insnList->ilm == ilLVAL && insnList->addrmd == 18 &&
+                           insnList->payload && getOffset() == 0) {
+                    /* At its base register's own address. */
+                    addToInsnList(KITA + (insnList->payload >> 20));
                 } else {
                     setAddrTo(14);
                     addToInsnList(KITA+14);

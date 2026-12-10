@@ -3982,11 +3982,27 @@ defineLab:
                 add2InsnsToBuf(KXTA+SP, KATX+I14);
             } break;
             case mcPCKSTORE: {
-                add2InsnsToBuf(KVTM+I14, KXTA+I14);
-                  curVal.ii = 040077777;
-                  add2InsnsToBuf(allocSymtab(curVal.ii) + (KXTS+SP),
-                                 KAAX+curInsn.ii);
-                  add2InsnsToBuf(KAEX+SP, KATX+I14);
+                /* The word at C, which a UTC just set.  A lone `R utc n',
+                   R a register short of the stack and n a short offset, is
+                   the word at R+n, read and written there; any other goes
+                   through M14. */
+                int64_t utc = insnBuf[insnBufIdx-1].ii & halfWord;
+                int64_t before = insnBufIdx > 2 ? insnBuf[insnBufIdx-2].ii & 03700000 : 0;
+                int64_t store;
+                if ((utc & 03700000) == KUTC and (utc & 077777) < 2048 and
+                    (utc & SP) and (utc & SP) != SP and
+                    before != KUTC and before != KWTC) {
+                    utc = (utc & SP) | (utc & 077777);
+                    insnBuf[insnBufIdx-1].ii = utc + KXTA;
+                    store = utc + KATX;
+                } else {
+                    add2InsnsToBuf(KVTM+I14, KXTA+I14);
+                    store = KATX+I14;
+                }
+                curVal.ii = 040077777;
+                add2InsnsToBuf(allocSymtab(curVal.ii) + (KXTS+SP),
+                               KAAX+curInsn.ii);
+                add2InsnsToBuf(KAEX+SP, store);
             } break;
             case mcMALLOC:
             /* MALLOC(N): N is in ACC (placed there by prepLoad).
@@ -6057,6 +6073,10 @@ setMode:
                     error(201);
                 if (pin->op == NOOP and pin->vt.typ.p.pad <= 6) {
                     addToInsnList(KITA + pin->vt.typ.p.pad);
+                } else if (insnList->ilm == ilLVAL and insnList->addrmd == 18 and
+                           insnList->payload.ii and getOffset() == 0) {
+                    /* At its base register's own address. */
+                    addToInsnList(KITA + (insnList->payload.ii >> 20));
                 } else {
                     setAddrTo(14);
                     addToInsnList(KITA+14);

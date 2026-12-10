@@ -871,11 +871,26 @@ int cond;
                 add2InsnsToBuf(KXTA+SP, KATX+I14);
                 break;
             case mcPCKSTORE:
-                add2InsnsToBuf(KVTM+I14, KXTA+I14);
+                /* The word at C, which a UTC just set.  A lone `R utc n',
+                   R a register short of the stack and n a short offset, is
+                   the word at R+n, read and written there; any other goes
+                   through M14. */
+                tempInsn  =  insnBuf[insnBufIdx-1] & halfWord;
+                dest  =  insnBufIdx > 2 ? insnBuf[insnBufIdx-2] & 03700000 : 0;
+                if ((tempInsn & 03700000) == KUTC && (tempInsn & 077777) < 2048 &&
+                    (tempInsn & SP) && (tempInsn & SP) != SP &&
+                    dest != KUTC && dest != KWTC) {
+                    tempInsn  =  tempInsn & SP | (tempInsn & 077777);
+                    insnBuf[insnBufIdx-1]  =  tempInsn + KXTA;
+                    dest  =  tempInsn + KATX;
+                } else {
+                    add2InsnsToBuf(KVTM+I14, KXTA+I14);
+                    dest  =  KATX+I14;
+                }
                 curVal.i  =  040077777U;
                 add2InsnsToBuf(allocSymtab(curVal.i) + (KXTS+SP),
                                KAAX+curInsn);
-                add2InsnsToBuf(KAEX+SP, KATX+I14);
+                add2InsnsToBuf(KAEX+SP, dest);
                 break;
             case mcMALLOC:
                 /* MALLOC(N): N is in ACC (placed there by prepLoad).
