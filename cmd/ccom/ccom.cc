@@ -151,7 +151,7 @@ const int64_t
     ASN64 = 0360100,
     /* Words of the literal table, tagged I8: such an operand is printed as
        `#value'.  fixedLits[] below is the same list. */
-    ZERO =      040000000,
+    ZERO [[maybe_unused]] = 040000000,
     E1 =        040000001,
     INTEXP =    040000002,      /* also the mark of a pointer to byte 0 */
     ALLONES =   040000003,
@@ -520,7 +520,7 @@ void * besm6_alloc_words(size_t words)
 {
     if (words > size_t(heapLimit - avail)) {
         fprintf(stderr, "Out of memory: avail = %ld, wants %lu words\n",
-                avail, words);
+                (long)avail, (unsigned long)words);
         throw std::bad_alloc();
     }
     int64_t * result = heap + avail;
@@ -617,7 +617,7 @@ void * ptr(int64_t x)
 {
     if (x == 0) return NULL;
     if (x < 0 || x >= avail) {
-        fprintf(stderr, "Cannot convert %ld to a pointer, avail = %ld\n", x, avail);
+        fprintf(stderr, "Cannot convert %ld to a pointer, avail = %ld\n", (long)x, (long)avail);
         exit(1);
     }
     return heap + x;
@@ -1062,8 +1062,8 @@ struct IdentRec : public BESM6Obj {
             ret = toAscii(id);
             if (verbose) {
                 if (0 <= asprintf(&strp, "(routine) procno: %ld value: %ld sig: %ld predef: %ld level: %ld pos: %ld flags: %lx",
-                                  low_, value_, (long)r1.sig, (long)r2.preDefLink,
-                                  (long)r2.level, (long)r1.pos, flags_)) {
+                                  (long)low_, (long)value_, (long)r1.sig, (long)r2.preDefLink,
+                                  (long)r2.level, (long)r1.pos, (unsigned long)flags_)) {
                     ret += strp;
                     free(strp);
                 } else perror("asprintf");
@@ -1471,16 +1471,16 @@ std::string Expr::p()
     }
     if (op == GETVAR) {
         snprintf(buf, sizeof buf, "GETVAR[id=%ld off=%ld val=%ld]",
-                 id1 ? id1->id : -1, id1 ? id1->pck.offset : -1,
-                 id1 ? id1->value_ : -1);
+                 id1 ? (long)id1->id : -1L, id1 ? (long)id1->pck.offset : -1L,
+                 id1 ? (long)id1->value_ : -1L);
         return buf;
     }
     if (op == GETENUM) {
-        snprintf(buf, sizeof buf, "GETENUM[%ld]", num1);
+        snprintf(buf, sizeof buf, "GETENUM[%ld]", (long)num1);
         return buf;
     }
     if (op == NOOP) {
-        snprintf(buf, sizeof buf, "NOOP[lit=%ld]", lit.ii);
+        snprintf(buf, sizeof buf, "NOOP[lit=%ld]", (long)lit.ii);
         return buf;
     }
     // unary / other: show op and recurse expr1 if plausibly an expr
@@ -1632,7 +1632,7 @@ void printErrMsg(int64_t errNo)
 {
     putchar(' ');
     if (errNo >= 200)
-        printf("Internal error %ld", errNo);
+        printf("Internal error %ld", (long)errNo);
     else {
         if (errNo >= 88)
             printErrMsg(86);
@@ -1642,7 +1642,7 @@ void printErrMsg(int64_t errNo)
         }
         printf("%s ", pasmitxt(errNo));
         if (errNo == 17)
-            printf("%ld", errLine);
+            printf("%ld", (long)errLine);
         else if (errNo == 22)
             printf("%6s", ctxName.c_str());
     }
@@ -2476,7 +2476,7 @@ void endOfLine()
     if (errsInLine) {
         if (notSource)
             printf("%s:\n", curName);
-        printf("%5ld  ", lineCnt);
+        printf("%5ld  ", (long)lineCnt);
         if (linePos > maxLineLen + 1)
             linePos = maxLineLen + 1;       // what lineBufBase kept
         do
@@ -3166,9 +3166,9 @@ void error(int64_t errNo)
     if (irPass == 2) {
         // No source to show: the line its record came from.
         totalErrors = totalErrors + 1;
-        printf("Error %ld:", errNo);
+        printf("Error %ld:", (long)errNo);
         printErrMsg(errNo);
-        printf(" IN LINE %ld\n", lineCnt);
+        printf(" IN LINE %ld\n", (long)lineCnt);
         return;
     }
     if (((linePos != prevErrPos) and (9 >= errsInLine))
@@ -3177,7 +3177,7 @@ void error(int64_t errNo)
         errMapBase[errsInLine] = linePos;
         errsInLine = errsInLine + 1;
         prevErrPos = linePos;
-        printf("Error %ld:", errNo);
+        printf("Error %ld:", (long)errNo);
         printErrMsg(errNo);
         if (60 < totalErrors) {
             putchar('\n');
@@ -5627,7 +5627,7 @@ void genFullExpr(ExprPtr exprToGen)
 regen:
     if (verbose) {
         if (l) {
-            fprintf(stderr, "%ld: %s\n", lineCnt, exprToGen->p().c_str());
+            fprintf(stderr, "%ld: %s\n", (long)lineCnt, exprToGen->p().c_str());
         }
     }
     curOP = exprToGen->op;
@@ -8609,7 +8609,7 @@ void parsePrc(int64_t minPrec)
                     /* int <-> real, converted as C does */
                 } else if (isCharPtr(arg1Type) and
                          isCharPtr(arg2Type))
-                    curExpr = curExpr;
+                    ;   /* taken as it is */
                 else
                     error(33); /*errIllegalTypesForAssignment*/
             }
@@ -10523,7 +10523,7 @@ void registerDecls(IdentRecPtr & decls, CgFrame &f)
 
 static void reportStmtType(int64_t startLine)
 {
-    printf(" STATEMENT %s IN %ld LINE\n", ctxName.c_str(), startLine);
+    printf(" STATEMENT %s IN %ld LINE\n", ctxName.c_str(), (long)startLine);
 } /* reportStmtType */
 
 /* break, inside a loop or a switch, or continue, inside a loop. */
@@ -13167,7 +13167,7 @@ int main(int argc, char **argv)
         }
     }
     if (errors) {
-aborted:  printf(" IN %ld LINES %ld ERRORS\n", lineCnt-1, totalErrors);
+aborted:  printf(" IN %ld LINES %ld ERRORS\n", (long)(lineCnt-1), (long)totalErrors);
         if (asmOut) {
             fclose(asmOut);
             asmOut = NULL;
