@@ -28,10 +28,11 @@ target_link_libraries(cpp_test PRIVATE GTest::gtest_main)
 target_compile_definitions(cpp_test PRIVATE
     # Point the harness at b6cpp.  b6cpp writes to stdout by default
     # and Normalize() drops line markers, so no -P is needed.  -E is a no-op b6cpp
-    # accepts (unlike clang's -std=c11, which b6cpp would reject).  b6cpp's exit
-    # status is its error count, so no separate strict flag is required.
+    # accepts (unlike clang's -std=c11, which b6cpp would reject).  -nostdinc
+    # keeps the host's /usr/include out of the tests.  b6cpp exits with status 1
+    # after any error, so no separate strict flag is required.
     C11PP_COMMAND="$<TARGET_FILE:b6cpp>"
-    C11PP_ARGS="-E"
+    C11PP_ARGS="-E,-nostdinc"
     C11PP_STRICT_ARGS="")
 add_dependencies(cpp_test b6cpp)
 gtest_discover_tests(cpp_test)

@@ -1,0 +1,11 @@
+<stdin>:3: warning: an argument of macro 'F' is not pre-expanded: nested too deep
+<stdin>:3: warning: an argument of macro 'G' is not pre-expanded: nested too deep
+<stdin>:11: error: '#if' expression is nested too deep
+
+
+
+right
+
+
+right
+

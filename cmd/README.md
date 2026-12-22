@@ -195,7 +195,7 @@ Two things the library does not do for you:
   is the architecture, not a compiler defect; it bites **every v7 program that keeps its state in
   one big struct**, it is invisible until the assembler speaks, and the answer is always the same:
   **move the big arrays out of the struct to file scope**, where an index register reaches them at
-  any size. `cpp`'s `struct cppstate` was ~38,630 words and is ~400 that way.
+  any size. `cpp`'s `struct cppstate` was ~38,630 words and is ~530 that way.
 * **4,096 words of stack** at `070000` — the ceiling that bites hardest, because nothing warns.
   See below.
 * **The heap**, which is not checkable: `rootfs_<name>_size` cannot see a byte of allocated
@@ -219,13 +219,13 @@ place that makes no sense — never a diagnostic. So:
 * **A `switch` pays for every arm on every call**, which makes a big `switch` inside a recursion
   the shape to look for. Splitting `sh`'s `execute()` into a function per arm — the code unchanged
   — took its resident frame 402 → 99 words and its nesting ceiling from eight levels to sixteen;
-  `cpp`'s `main` went 531 → 41 the same way. The other moves that pay: big scratch to the heap when
+  `cpp`'s `main` went 531 → 36 the same way. The other moves that pay: big scratch to the heap when
   the function recurses, `static` when it does not. And bound every fixed path buffer v7 filled
   with an unbounded `sprintf`/`strcpy` from `argv`.
 * **A recursion whose depth the input chooses needs a ceiling of its own** — `grep`'s `MAXDEPTH`,
-  `cpp`'s `MAXARGDEPTH`, `sh`'s `deepchk()` — and a `_Static_assert` holding two ceilings in order
-  (`tar`'s `MAXDEPTH <= STACKDEPTH`) makes it a check rather than a hope. **Sometimes no ceiling
-  will do**: `lex`'s parse-tree walk is as deep as the file has rules and `awk.lx.l` wants 96
+  `cpp`'s `MAXARGDEPTH` and `stack_room()`, `sh`'s `deepchk()` — and a `_Static_assert` holding two
+  ceilings in order (`tar`'s `MAXDEPTH <= STACKDEPTH`) makes it a check rather than a hope.
+  **Sometimes no ceiling will do**: `lex`'s parse-tree walk is as deep as the file has rules and `awk.lx.l` wants 96
   frames, so that walk is **iterative**, with an explicit worklist in bss
   ([lex/README.md](lex/README.md)).
 * **The argv/envp block sits at the base of that same stack** (`argc` is at absolute `070000`,
@@ -235,7 +235,7 @@ place that makes no sense — never a diagnostic. So:
   `b6sim -d` measures the peak: `grep -o 'M17 = [0-7]*' trace | sort -u | tail -1`, less `070000`.
 
 `b6_prog()` registers `check-size.sh` for the first two ceilings as ctest `rootfs_<name>_size`. For
-scale, against the 28,672-word ceiling: `ld` 23,951 words, `cpp` 23,826, `fgrep` 20,019, `as`
+scale, against the 28,672-word ceiling: `ld` 23,951 words, `cpp` 24,421, `fgrep` 20,019, `as`
 19,824, `sed` 14,120, `fsck` 10,842, `sh` 9,008, `sort` 6,822. **The three toolchain programs are
 where the ceilings really bind** — each carries a `besm6` size profile, and `cpp`'s is below what
 C11 asks for. **What a program prints with dominates what it does**: everything that links stdio

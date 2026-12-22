@@ -1,6 +1,6 @@
-cpp: 4: warning: MIN: argument not pre-expanded, nesting deeper than 1
-cpp: 4: warning: MIN: argument not pre-expanded, nesting deeper than 1
-cpp: 5: warning: ID: argument not pre-expanded, nesting deeper than 1
+<stdin>:4: warning: an argument of macro 'MIN' is not pre-expanded: nesting deeper than 1
+<stdin>:4: warning: an argument of macro 'MIN' is not pre-expanded: nesting deeper than 1
+<stdin>:5: warning: an argument of macro 'ID' is not pre-expanded: nesting deeper than 1
 
 
 

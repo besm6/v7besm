@@ -1,0 +1,13 @@
+#define F(x) x
+#define G(x) x
+#if ((F(G(1))))
+right
+#else
+wrong
+#endif
+#if ((((((((1))))))))
+right
+#endif
+#if ((((((((((((((((((((1))))))))))))))))))))
+wrong
+#endif

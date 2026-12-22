@@ -10,9 +10,6 @@
 
 #include "intern.h"
 
-#define BEG 0 // scanner start state
-#define LF  1 // scanner just returned at a newline (used to resume mid-line)
-
 //
 // Scan the next token starting at p and return the pointer just past it; the
 // token itself is left as the bytes from cpp.tok_ptr up to the returned pointer.
@@ -32,15 +29,16 @@
 // A "#" seen at the very start of a line is returned to the caller
 // (process_directives) so directives can be handled.  While evaluating a #if
 // expression (IN_SLOW_SCAN) the scanner returns every token individually and
-// remembers, via the static "state", that it stopped on a newline.
+// remembers, in cpp.at_newline, that it stopped on a newline.
 //
 char *scan_token(char *p)
 {
     int c, i;
-    char quoc;              // the opening quote of the string/char literal being scanned
-    static int state = BEG; // remembers a pending newline between calls (slow scan)
+    char quoc;                  // the opening quote of the string/char literal being scanned
+    const char *com_seg = NULL; // block comment: where its current line starts in the buffer
+    long com_width      = 0;    // block comment: its width on the current line before com_seg
 
-    if (state != BEG)
+    if (cpp.at_newline)
         goto prevlf;
     for (;;) {
     again:
@@ -62,9 +60,18 @@ char *scan_token(char *p)
             cpp.tok_ptr = p - 1; // the marker
             flush_output();      // emit finished text up to it
             if (cpp.paint_top > 0)
-                --cpp.paint_top; // region closes: the macro may expand again
+                --cpp.paint_top;           // region closes: the macro may expand again
             cpp.out_ptr = cpp.tok_ptr = p; // skip the marker (never emitted)
             goto again;
+        // §6.10.3.4p2: the identifier after this mark was painted once and never
+        // expands again.  The mark stays while the text is still a macro argument
+        // (being collected, or prescanned), and is dropped on the way out.
+        case NOEXPAND_MARK:
+            if (cpp.false_level == 0 && cpp.arg_depth == 0) {
+                flush_output();
+                cpp.out_ptr = cpp.tok_ptr = p;
+            }
+            goto nomac;
         // Two-character operators in a #if expression (||, &&, ==, !=, <=, >=,
         // <<, >>): glue the second character on so the lexer sees one token.
         case '|':
@@ -108,11 +115,13 @@ char *scan_token(char *p)
                     ++cpp.line_no[cpp.inc_level];
                     // Phase 2 (C11 §5.1.1.2): splice the two physical lines by
                     // deleting the backslash-newline from the output as well as
-                    // the token stream, so the surrounding characters join.
+                    // the token stream, so the surrounding characters join.  The
+                    // lost newline is owed, and written after the next one.
+                    ++cpp.pending_nl;
                     cpp.tok_ptr = p - 2; // the '\'
                     flush_output();
                     cpp.out_ptr = cpp.tok_ptr = p;
-                    break;
+                    goto again; // a splice is no token of its own
                 }
                 if (AT_BUF_END(--p))
                     p = refill_buffer(p);
@@ -131,6 +140,8 @@ char *scan_token(char *p)
             for (;;) {
                 if (*p++ == '*') { // comment
                     cpp.in_block_comment = 1;
+                    com_seg              = p - 2; // start of the comment's current line
+                    com_width            = 0;     // its width on earlier buffers
                     if (!cpp.opt_keep_comments) {
                         cpp.tok_ptr = p - 2;
                         flush_output();
@@ -145,8 +156,10 @@ char *scan_token(char *p)
                                     goto endcom;
                                 if (AT_BUF_END(--p)) {
                                     if (!cpp.opt_keep_comments) {
+                                        com_width += p - com_seg;
                                         cpp.tok_ptr = p;
                                         p           = refill_buffer(p);
+                                        com_seg     = p;
                                     } else if ((p - cpp.tok_ptr) >= BUFSIZ) { // split long comment
                                         cpp.tok_ptr = p;
                                         p           = refill_buffer(p); // last char written is '*'
@@ -163,12 +176,18 @@ char *scan_token(char *p)
                             }
                         else if (p[-1] == '\n') {
                             ++cpp.line_no[cpp.inc_level];
-                            if (!cpp.opt_keep_comments)
+                            com_seg   = p;
+                            com_width = 0;
+                            if (!cpp.opt_keep_comments && !cpp.in_call) {
                                 putc('\n', cpp.out_file);
+                                put_newlines();
+                            }
                         } else if (AT_BUF_END(--p)) {
                             if (!cpp.opt_keep_comments) {
+                                com_width += p - com_seg;
                                 cpp.tok_ptr = p;
                                 p           = refill_buffer(p);
+                                com_seg     = p;
                             } else if ((p - cpp.tok_ptr) >= BUFSIZ) { // split long comment
                                 cpp.tok_ptr = p;
                                 p           = refill_buffer(p);
@@ -185,12 +204,18 @@ char *scan_token(char *p)
                 endcom:
                     cpp.in_block_comment = 0;
                     if (!cpp.opt_keep_comments) {
-                        // A comment becomes one space (C11 §5.1.1.2 phase 3), so
+                        // A comment becomes white space (C11 §5.1.1.2 phase 3), so
                         // adjacent tokens do not merge -- but only when we are in
-                        // live text, not inside a skipped #if branch.
+                        // live text, not inside a skipped #if branch.  As many
+                        // spaces as the comment is wide on its last line keep the
+                        // columns of the text after it, for diagnostics.
                         --cpp.false_level;
-                        if (cpp.false_level == 0)
-                            putc(' ', cpp.out_file);
+                        if (cpp.false_level == 0) {
+                            com_width += p - com_seg;
+                            do
+                                putc(' ', cpp.out_file);
+                            while (--com_width > 0);
+                        }
                         cpp.out_ptr = cpp.tok_ptr = p;
                         goto again;
                     }
@@ -265,17 +290,17 @@ char *scan_token(char *p)
             }
         } break;
         // Newline: count the line.  In a #if expression, stop here (remembering
-        // via state=LF that a newline is pending).  Otherwise look at the start
+        // in cpp.at_newline that a newline is pending).  Otherwise look at the start
         // of the next line: if it begins with '#', return it to the caller so a
         // directive can be processed; if not, keep scanning.
         case '\n': {
             ++cpp.line_no[cpp.inc_level];
             if (IN_SLOW_SCAN()) {
-                state = LF;
+                cpp.at_newline = 1;
                 return (p);
             }
         prevlf:
-            state = BEG;
+            cpp.at_newline = 0;
             for (;;) {
                 // §6.10: horizontal white space may precede the '#' that
                 // introduces a directive.  Skip it (BLANK excludes '\n', so we
@@ -312,9 +337,9 @@ char *scan_token(char *p)
             break;
         // An identifier start: a letter, '_', or a high byte (a UTF-8 name such
         // as a Cyrillic macro name).  char_class marks exactly those IDENT --
-        // digits are NUMBR and handled above, and the five marker bytes are
+        // digits are NUMBR and handled above, and the six marker bytes are
         // cleared back to 0 in cpp.c -- so one lookup selects the case.  It is a
-        // guarded default rather than the label list plus `case 0x80 ... 0xF9:
+        // guarded default rather than the label list plus `case 0x80 ... 0xF8:
         // case 0xFF:` because the GCC case-range extension is not C11 and
         // b6parse (https://github.com/besm6/c-compiler/) does not parse it.
         // Every other byte, a stray marker included, breaks out here and is

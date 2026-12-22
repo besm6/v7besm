@@ -37,7 +37,8 @@ endif()
 # so a diagnostic carries no path: run-prog-test.sh passes the fixture's absolute build-
 # machine path as an argument otherwise, and no .expected could hold that.
 b6_progtest(cpp nesting DEST usr/bin/cpp) # the MAXARGDEPTH warning, and status 0 with it
+b6_progtest(cpp ifdeep  DEST usr/bin/cpp) # a #if that would overflow the stack is diagnosed
 b6_progtest(cpp predef  DEST usr/bin/cpp) # `besm6' is defined here and is #undef-able
 b6_progtest(cpp dopt    DEST usr/bin/cpp) # -D and -U on the command line
 b6_progtest(cpp noinc   DEST usr/bin/cpp) # a header that is not there: the message and the status
-b6_progtest(cpp badflag DEST usr/bin/cpp) # an unknown option: usage()'s exit status, 8
+b6_progtest(cpp badflag DEST usr/bin/cpp) # an unknown option: exit status 1

@@ -8,6 +8,9 @@
 #
 add_executable(b6cpp cpp.c buffer.c scan.c direct.c macro.c diag.c parser.c yylex.c)
 target_include_directories(b6cpp PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+# The big state arrays in cpp.c are tentative definitions; as common symbols the
+# Apple linker aligns each by its size and warns.  -fno-common puts them in bss.
+target_compile_options(b6cpp PRIVATE -fno-common)
 install(TARGETS b6cpp RUNTIME DESTINATION bin)
 
 add_subdirectory(test)

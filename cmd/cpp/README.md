@@ -11,6 +11,14 @@ under [`test/`](test) that currently passes in full. It is no longer the pre-ANS
 ancestor was — it understands variadic macros, `#`/`##`, `_Pragma`, the C11 predefined
 macros, and more (see below).
 
+The same sources, plus a choice of target, are the `vcpp` of
+[vcc](https://github.com/sergev/vcc/) (`cpp/` there), and this copy was brought up to it on
+2026-12-22 (vcc d678ea3f). **What differs here, and must survive the next such update:**
+`cpp.c` has no `-t` and no target table, defines `besm6` and `__besm6__` always, and searches
+`/usr/include` last; and what the native build needs — `stack_room()` and its `ROOM_*`,
+`MAXPAINT`, the one `text` buffer that `#line` and `#error` share, no automatic color — is in
+`defs.h`, `diag.c`, `parser.c`, `macro.c` and `direct.c`, with `rootfs/`.
+
 ## Building
 
 `b6cpp` is part of the top-level `cmd/` toolchain build. From the repository root:
@@ -33,31 +41,40 @@ cpp [options] [infile [outfile]]
 ```
 
 With no file arguments it reads standard input and writes standard output; the first
-positional argument is the input file, the second is the output file. **The process exit
-status is the number of errors reported** (0 on success).
+positional argument is the input file, the second is the output file (`-` stands for either
+standard stream). **The exit status is 1 after any error**, else 0; a warning does not count.
 
 | Option | Meaning |
 | --- | --- |
-| `-I path` | Add a directory to the header search list (up to 8; `/usr/include` is searched last). |
-| `-D name[=value]` | Predefine a macro before processing; bare `-Dname` defines it as `1`. Up to 20. |
-| `-U name` | Undefine a macro at startup. Up to 20. |
-| `-R` | Allow macro recursion (disables the "blue paint" recursion stop). |
+| `-Ipath` | Add a directory to the header search list (up to 64; 8 in the BESM-6 build). `/usr/include` is searched last. |
+| `-nostdinc` | Do not search `/usr/include`. |
+| `-Dname[=value]` | Predefine a macro before processing; bare `-Dname` defines it as `1`. Up to 200 (20 in the BESM-6 build). |
+| `-Uname` | Undefine a macro at startup. Up to 200 (20). |
 | `-P` | Suppress the `# line "file"` line markers in the output. |
 | `-C` | Keep comments in the output instead of discarding them. |
 | `-w` | Suppress warnings. |
 | `-trigraphs` | Enable translation-phase-1 trigraph replacement (off by default). |
 | `-E` | Accepted and ignored, for compatibility. |
+| `--color=WHEN` | Color diagnostics: `always`, `never`, or `auto` (the default: when stderr is a terminal, `NO_COLOR` is unset or empty, and `TERM` is not `dumb`). On the BESM-6 `auto` is `never`. |
 
-(`-w` and `-trigraphs` are supported even though the built-in `usage()` help text does not
-list them.)
+`-I`, `-D` and `-U` take their argument in the same word (`-Ifoo`, not `-I foo`).
+
+A diagnostic is `file:line: error: message`, naming the line of the directive it is about, with
+`<stdin>` for standard input; one about the command line is `b6cpp: error: message`.
 
 ## Directives
 
 All of the standard directives are supported:
 
 `#include` (both `<header>` and `"header"` forms), `#define`, `#undef`, `#if`, `#ifdef`,
-`#ifndef`, `#elif`, `#else`, `#endif`, `#line`, `#error`, and `#pragma`. Unknown pragmas are
-accepted and ignored. Leading whitespace before the `#` is allowed (C11 §6.10).
+`#ifndef`, `#elif`, `#else`, `#endif`, `#line`, `#error`, and `#pragma`. `#pragma once` keeps a
+file from being included again (it is known by device and inode); other pragmas are ignored.
+Leading whitespace before the `#` is allowed (C11 §6.10). Where `__ASSEMBLER__` is defined, a `#`
+line that is no directive is a comment and is dropped; anywhere else it is an error. A
+conditional left open at the end of the input is an error at its `#if`.
+
+The output keeps every line on its own number: the newlines lost to a backslash splice or to a
+macro call over several lines are written after it.
 
 ### A directive after `#line`
 
@@ -65,7 +82,7 @@ accepted and ignored. Leading whitespace before the `#` is allowed (C11 §6.10).
 `#line 11` followed by `#define AA 7` left the `#define` in the output as text and `AA`
 undefined.
 
-`process_directives` hands control back at each `#` and resumes with a *fast* scan looking for
+`process_directives` (its body is `do_directive` now) hands control back at each `#` and resumes with a *fast* scan looking for
 `\n#`. Every arm but one reaches the shared drain at the foot of the loop, which leaves the scan
 pointer **on** the newline that ends the directive line, so the next line's `#` is found. The
 `#line` arm drained its own operands — it has to collect them for the macro expansion §6.10.4p5
@@ -89,12 +106,17 @@ this tree to compile a file with a directive in that position, and it failed at 
   (`#` must precede a parameter; `##` may not begin or end a replacement list).
 - An argument is **pre-expanded on a buffer of its own**, ended by a `\n#` sentinel that stops
   the scan; a function-like name at the argument's end is left for the rescan, which calls it
-  with a `(` from after the outer call (`S(F)(2)`), so the search for that `(` must not skip the
-  sentinel's newline. Until 2026-12-08 it did, and the rest of the file vanished into the
-  argument, with status 0. A `##` operand is the raw argument without its edge white space
-  (§6.10.3), which the argument-counting idiom's `, 4, 3, 2, 1` depends on.
+  with a `(` from after the outer call (`S(F)(2)`), so the search for that `(` must not reach the
+  sentinel (`at_argument_end`). Until 2026-12-08 it did, and the rest of the file vanished into
+  the argument, with status 0. An argument the body takes only for `#` or `##`, or not at all, is
+  not expanded. A `##` operand is the raw argument without its edge white space (§6.10.3), which
+  the argument-counting idiom's `, 4, 3, 2, 1` depends on.
+- **Directives inside a call's arguments** are obeyed, as in GCC (§6.10.3p11 leaves it
+  undefined), except `#include`, which is an error there.
 - **Rescanning with recursion prevention** — the "blue paint" rule of §6.10.3.4, so a macro
-  is never re-expanded within its own expansion. (`-R` overrides this.)
+  is never re-expanded within its own expansion. A name left unexpanded so never expands later,
+  also when passed on in an argument: a `NOEXPAND_MARK` byte goes before it. `##` makes a new
+  token, which may expand.
 - A wrong argument count to a function-like macro is an **error**. An identical redefinition
   is accepted silently; an incompatible redefinition is **warned**.
 
@@ -122,12 +144,11 @@ format and no complex type, no atomic instructions, and no threads. `__STDC_NO_V
 front end, which folds every array dimension to a literal and rejects one it cannot.
 
 All predefined macros are protected: `#define`/`#undef` of them (and `-D`/`-U` on them) is
-rejected per §6.10.8.4. Optional OS/architecture macros (`unix`, `vax`, …) exist as
-compile-time conditionals but are off in this build.
+rejected per §6.10.8.4. No macro names the operating system (`unix` and the like).
 
-**`besm6` is defined unconditionally**, and it is the one predefine that does not describe the
+**`besm6` and `__besm6__` are defined unconditionally**, and they do not describe the
 machine the preprocessor is *running* on: this tool always targets the BESM-6, whatever it was
-compiled for. It is an ordinary macro, freely `#undef`-able like `unix`, and it is what lets one
+compiled for. They are ordinary macros, freely `#undef`-able, and `besm6` is what lets one
 source tune itself to the target — the next section is the first user of it.
 
 ## `#if` expressions
@@ -136,8 +157,10 @@ source tune itself to the target — the next section is the first user of it.
 (recursive descent with precedence climbing, in `parser.c`/`yylex.c`). It supports the
 arithmetic, bitwise, shift, relational, equality, and logical operators, the ternary `?:`,
 and the comma operator, plus both `defined name` and `defined(name)`. Operands may be
-decimal, octal, or hexadecimal integer literals (with an `L` suffix) or character constants;
-an undefined identifier evaluates to `0`. Assignment (`=`) is rejected, and division or
+decimal, octal, or hexadecimal integer literals (with `u`, `l` and `ll` suffixes) or character
+constants; the arithmetic is in `intmax_t`, or `uintmax_t` when an operand is unsigned
+(§6.10.1p4) — 64 bits on the host, 41 and 48 on the BESM-6. Macros, function-like ones too, are
+expanded first; an undefined identifier evaluates to `0`. Assignment (`=`) is rejected, and division or
 modulo by zero is diagnosed.
 
 ## C11 conformance and limits
@@ -153,6 +176,7 @@ honors the C11 §5.2.4.1 translation-limit minimums; the relevant sizes (from
 | Macro parameters | up to 127 |
 | `#include` nesting depth | 10 |
 | `#if` nesting depth | 64 |
+| Macro pushback buffers in flight | 64 (14 in the BESM-6 build) |
 
 Trigraph translation (translation phase 1) is available via `-trigraphs`.
 
@@ -180,8 +204,9 @@ exceed 4,096 words. The C11 conformance results above are the **host** build's a
 
 | | host | BESM-6 | why |
 | --- | ---: | ---: | --- |
+| `MAXPAINT` (macros open one inside another) | 6151 | 255 | 1,021 words for a depth nothing reaches; past it, an error |
 | `BUFSIZ` (logical line / scan window) | 8192 | 1024 | address space |
-| `SBSIZE` (side buffer: every macro's name + body) | 65536 | 24576 | 4,096 words, the largest object in the program; measured — one kernel source's include closure is 315 macros and ~14 KB of them, and 8192 overflowed on `<sys/reg.h>` |
+| `SBSIZE` (side buffer: every macro's name + body) | 1048576 | 24576 | 4,096 words, the largest object in the program; measured — one kernel source's include closure is 315 macros and ~14 KB of them, and 8192 overflowed on `<sys/reg.h>` |
 | `SYMSIZ` (hash slots) | 6151 | 1021 | 315 macros is the measured load; 4095 would cost 12,285 words |
 | `MAXFRM` (macro parameters) | 127 | 31 | 254 words of **stack** per nesting level, against 4,096 |
 | `MAXARGDEPTH` (macro call inside a macro argument) | 200 | **1** | the stack; see below |
@@ -203,10 +228,9 @@ because **every v7 program of this shape meets the same wall**:
    on a path that recurses.
 3. **The startup phases are separate functions.** `main()` stays on the stack under every macro
    expansion; as one function its frame was **531 words**, split into `build_scan_tables()`,
-   `parse_args()` and `register_builtins()` it is **41**.
-4. **`#line`'s and `#error`'s buffers are `static`.** `process_directives()` is the top-level
-   loop, entered once and never recursively, and its four `BUFSIZ` automatics sat under
-   everything.
+   `parse_args()` and `register_builtins()` it is **36**.
+4. **`#line`'s and `#error`'s buffers are `static`**, as automatics they sat under everything.
+   They are three, `#line`'s file name and `#error`'s text sharing one.
 
 ### The measured frame chain
 
@@ -215,20 +239,36 @@ Read out of `build/cmd/cpp/rootfs/cpp.dis` — the `15 utm 0NNN` in each prologu
 
 | | words |
 | --- | ---: |
-| `main` | 41 |
-| `process_directives` | 372 |
-| `scan_token` | 656 |
-| `lookup_token` | 11 |
-| `expand_macro` | 442 |
-| `expand_text` | 120 |
+| `main` | 36 |
+| `process_directives` | 9 |
+| `do_directive` | 314 |
+| `scan_token` | 569 |
+| `refill_buffer` | 172 |
+| `lookup_token` | 25 |
+| `expand_macro` | 601 |
+| `expand_text` | 100 |
+| `eval_expr` + `eval_binary` + `eval_term` | 206 |
+| `lex_if_token` + `skip_blanks` | 140 |
 
 §6.10.3.1's argument prescan is a **recursion the input drives** —
-`expand_macro` → `expand_text` → `scan_token` → `expand_macro` — and it is the only one in this
-program. Resident before any expansion: 41 + 372 + 656 + 11 = **1,080 words**. Each further level
-costs `expand_macro` + `expand_text` + `scan_token` + `lookup_token` = **1,227**, and the inner
-macro's *argument collection* re-enters `scan_token` for another **1,106** before `expand_text`
-is even reached. So one level fits at ≈3,400 of the 4,096 and two do not — hence
-`MAXARGDEPTH 1`.
+`expand_macro` → `expand_text` → `scan_token` → `expand_macro`. Down to `expand_text` a call in
+the text takes 36 + 9 + 569 + 25 + 601 + 100 = **1,340 words**. A call in the argument takes
+`scan_token` + `lookup_token` + `expand_macro` = **1,195** more, and collecting its arguments
+another **741** (`scan_token`, `refill_buffer`): ≈3,280 of the 4,096. A second level would need
+1,295 more. Hence `MAXARGDEPTH 1`.
+
+**The other recursion is `#if`'s parentheses**, 206 words each, and macro calls are expanded on
+top of them. `#if ((F(G(1))))` needs more than there is; without a check it gave wrong
+output with status 0, and a deeper one hung. So `stack_room()` ([`diag.c`](diag.c)) asks, at
+the three places input can go one deeper, whether the words below them are there (`ROOM_*` in
+[`defs.h`](defs.h), **sums of this table: recompute them when the frames change**):
+
+* `expand_text` — substitutes the argument raw, with a warning, as past `MAXARGDEPTH`;
+* `lookup_token` — an error, and the call is not expanded;
+* `eval_term` — an error that ends the run: about ten parentheses, where C11 asks for 63.
+
+It compares against the end of memory and not against `main`'s frame, so the argv block is counted.
+`cmd_cpp_ifdeep` holds it.
 
 **What that costs.** Past the bound the argument is substituted **raw** instead of pre-expanded,
 with a warning (`-w` silences it) and **not** an error: the substituted text is rescanned in the
@@ -260,9 +300,11 @@ Two kinds, both in [`rootfs/test/`](rootfs/test):
   half: they pin the output and the exit status, which two cpps wrong in the same way would not.
 
 `rootfs_cpp_size` (registered by `b6_prog()`) is the third: it holds the program under 28,672
-words and its top symbol under 32,767. Today it links at **23,826** words, leaving ~4,800 for the
-heap — which is not slack but budget, since `malloc` grows a page at a time and one expansion
-level takes two pages.
+words and its top symbol under 32,767. Today it links at **24,421** words, leaving ~4,250 for the
+heap — which is not slack but budget: `malloc` takes 1,024-word pages, one level of nested calls
+needs four of them, and **past 24,568 words there are only three**. The size check does not see
+that; the program then links and answers `out of memory expanding macro`, which
+`rootfs_cpp_agree` and `cmd_cpp_nesting` catch.
 
 The stronger check, by hand, is the real workload:
 

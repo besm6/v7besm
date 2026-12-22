@@ -1,1 +1,1 @@
-cpp: 0: error: unknown flag -Z
+cpp: error: unknown option '-Z'

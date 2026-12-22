@@ -1,7 +1,7 @@
 //
 // C preprocessor: private declarations shared across the split source files
-// (cpp.c, buffer.c, scan.c, direct.c, macro.c, diag.c).  parser.c and yylex.c
-// only need defs.h.
+// (cpp.c, buffer.c, scan.c, direct.c, macro.c, diag.c, yylex.c).  parser.c only
+// needs defs.h.
 //
 #include "defs.h"
 
@@ -17,8 +17,8 @@
 #define IDENT  2   // char_class value: identifier character
 #define NUMBR  3   // char_class value: digit
 
-#define DROP   0xFE // special character not legal ASCII or EBCDIC
-#define SAME   0    // strcmp() returns this when two strings are equal
+#define DROP 0xFE // special character not legal ASCII or EBCDIC
+#define SAME 0    // strcmp() returns this when two strings are equal
 #ifdef besm6
 // Part of defs.h's non-conforming BESM-6 profile, and here rather than there
 // because it buys STACK and not address space: actual[] and expanded[] are two
@@ -28,11 +28,13 @@
 // measured chain.  (v7's own cpp stopped at 32.)
 #define MAXFRM 31
 #else
-#define MAXFRM 127  // max number of formals/actuals to a macro (§5.2.4.1 minimum; also the
-                    // encoding ceiling: the param-number byte and the VA_FLAG=0x80 params-count
-                    // byte both top out at 127, so a 128th formal is rejected, not misencoded)
+#define MAXFRM \
+    127 // max number of formals/actuals to a macro (§5.2.4.1 minimum; also the
+        // encoding ceiling: the param-number byte and the VA_FLAG=0x80 params-count
+        // byte both top out at 127, so a 128th formal is rejected, not misencoded)
 #endif
-#define VA_FLAG 0x80 // OR'd into a stored params byte: last formal is __VA_ARGS__ (absorbs trailing args)
+#define VA_FLAG \
+    0x80 // OR'd into a stored params byte: last formal is __VA_ARGS__ (absorbs trailing args)
 
 // scan-table selection and buffer-boundary predicates
 #define IN_SLOW_SCAN()  (cpp.scan_tab == cpp.slow_tab)        // scanning a #if expression?
@@ -78,8 +80,8 @@
 #define XMAC1(c, bit, op) // SCW1 disabled: no-op
 #endif
 
-// Marker bytes stored inside macro bodies (and, for PAINT_END_MARK, the live scan
-// buffer).  Their values sit outside legal ASCII/EBCDIC so they cannot collide with
+// Marker bytes stored inside macro bodies (and, for PAINT_END_MARK and NOEXPAND_MARK,
+// the live scan buffer).  Their values sit outside legal ASCII/EBCDIC so they cannot collide with
 // real source characters.  As an enum these constants are int-typed, so (char may be
 // signed on this host) writing one into a char buffer needs a (char) cast, and a byte
 // read back must be cast to (unsigned char) before comparing it; see scan.c/macro.c.
@@ -89,11 +91,13 @@ enum macro_mark {
     PASTE_MARK       = 0xFC, // '##' operand: insert the raw actual, fused to its neighbor
     PAINT_END_MARK   = 0xFB, // §6.10.3.4 end of a macro's expansion region (blue paint)
     COMMA_PASTE_MARK = 0xFA, // GNU ", ## __VA_ARGS__": raw actual, drop the comma if empty
+    NOEXPAND_MARK    = 0xF9, // §6.10.3.4p2 the identifier right after it never expands
 };
 
 // buffer.c -- scan-buffer refill/spill and output
 void emit_line_marker(void);  // write a "# line file" marker to the output
 void flush_output(void);      // write finished text from the buffer to the output file
+void put_newlines(void);      // write the newlines owed for spliced lines
 char *refill_buffer(char *p); // top the buffer up from pushback or the input file
 char *spill_buffer(char *p);  // save part of the buffer aside to make room for pushback
 
@@ -102,6 +106,7 @@ char *scan_token(char *p); // scan the next token, handling comments/strings/etc
 
 // direct.c -- directive dispatch and -D/-U/builtin setup
 char *process_directives(char *p);               // the main "handle each # line" loop
+char *call_directives(char *p);                  // the same inside a macro call's arguments
 struct symtab *define_symbol(const char *s);     // turn a "-D name=value" string into a macro
 struct symtab *install_directive(const char *s); // register a built-in like "#define"
 
@@ -109,7 +114,9 @@ struct symtab *install_directive(const char *s); // register a built-in like "#d
 char *do_define(char *p);                                    // parse and store a #define
 struct symtab *lookup_token(char *p1, char *p2, int enterf); // look up the token in [p1,p2)
 char *expand_macro(char *p, struct symtab *sp);              // expand a macro call in place
-char *expand_text(const char *a0, const char *a1, char *out, int cap); // fully expand [a0,a1) into out
+int directive_follows(char **p);                             // is the next line a directive?
+char *expand_text(const char *a0, const char *a1, char *out,
+                  int cap); // fully expand [a0,a1) into out
 
 // diag.c -- diagnostics and small string helpers
 char *dir_of(char *s);                   // reduce a path to its directory part

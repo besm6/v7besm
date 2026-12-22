@@ -11,22 +11,89 @@
 #include "intern.h"
 
 //
-// Print one diagnostic line "progname: [file:]line: label: message" to stderr,
-// in GNU/Clang style, using printf-style formatting (the message and its
-// arguments arrive as a va_list).  `label` is "error" or "warning".  Every error
-// bumps cpp.exit_code so the program can exit non-zero; the callers below wrap
-// this with the usual (const char *fmt, ...) interface.
+// Whether to color diagnostics, as vcc's passes decide it: by --color, else when
+// stderr is a terminal, NO_COLOR is unset or empty and TERM is not "dumb".  The test
+// is made once.  On the BESM-6 only --color=always does: a Consul has no colors.
 //
-static void vreport(const char *label, const char *s, va_list ap)
+static int use_color(void)
 {
-    fprintf(stderr, "%s: ", cpp.prog_name ? cpp.prog_name : "cpp");
-    if (cpp.inc_file[cpp.inc_level][0]) {
-        fprintf(stderr, "%s:", cpp.inc_file[cpp.inc_level]);
+#ifdef besm6
+    return cpp.opt_color > 0;
+#else
+    static int tty = -1;
+
+    if (cpp.opt_color)
+        return cpp.opt_color > 0;
+    if (tty < 0) {
+        const char *no_color = getenv("NO_COLOR");
+        const char *term     = getenv("TERM");
+        tty = isatty(2) && !(no_color && no_color[0]) && !(term && strcmp(term, "dumb") == 0);
     }
-    fprintf(stderr, "%d: %s: ", cpp.line_no[cpp.inc_level], label);
+    return tty;
+#endif
+}
+
+#ifdef besm6
+//
+// Are there this many words left on the stack?  It grows up, to the end of memory.
+//
+int stack_room(int words)
+{
+    int here = 0;
+
+    return (int)(unsigned)&here + words < 0100000;
+}
+#endif
+
+//
+// Print one diagnostic line "file:line: label: message" to stderr, as vcc's
+// passes do; with no line yet (a
+// command-line error), "progname: label: message".  `label` is "error" or
+// "warning".  Every error bumps cpp.exit_code so the program exits non-zero.
+//
+static void vreport_at(const char *file, int line, const char *label, const char *s, va_list ap)
+{
+    int color = use_color();
+
+    if (color)
+        fputs("\033[1m", stderr);
+    if (line > 0)
+        fprintf(stderr, "%s:%d:", (file && file[0]) ? file : "<stdin>", line);
+    else
+        fprintf(stderr, "%s:", cpp.prog_name ? cpp.prog_name : "cpp");
+    if (color)
+        fprintf(stderr, "\033[0m %s%s:\033[0m ",
+                strcmp(label, "warning") == 0 ? "\033[1;35m" : "\033[1;31m", label);
+    else
+        fprintf(stderr, " %s: ", label);
     vfprintf(stderr, s, ap);
     fprintf(stderr, "\n");
     ++cpp.exit_code;
+}
+
+//
+// Report at the current line: the line of the directive being processed, if any.
+//
+static void vreport(const char *label, const char *s, va_list ap)
+{
+    int line = cpp.line_no[cpp.inc_level];
+    if (cpp.dir_line > 0 && cpp.dir_level == cpp.inc_level)
+        line = cpp.dir_line;
+    vreport_at(cpp.inc_file[cpp.inc_level], line, label, s, ap);
+}
+
+void pperror_at(const char *file, int line, const char *s, ...)
+{
+    va_list ap;
+
+    va_start(ap, s);
+    vreport_at(file, line, "error", s, ap);
+    va_end(ap);
+}
+
+void exit_cpp(void)
+{
+    exit(cpp.exit_code ? 1 : 0);
 }
 
 //
