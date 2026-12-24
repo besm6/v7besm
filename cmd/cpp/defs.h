@@ -88,7 +88,7 @@ struct symtab {
 #ifdef besm6
 #define ROOM_PRESCAN 2050 // expand_text: a scan, a call in the argument, its arguments
 #define ROOM_CALL    1450 // lookup_token: expand_macro and the scan of its arguments
-#define ROOM_TERM    1400 // eval_term: one more level of a #if expression, its lexer, an error
+#define ROOM_TERM    1430 // eval_term: one more level of a #if expression, its lexer, an error
 int stack_room(int words);
 #else
 #define stack_room(words) 1
@@ -281,6 +281,8 @@ struct cppstate {
     int look_token;      // one-token lookahead: type of the next token
     intmax_t look_value; // value that went with the lookahead token
     int look_unsigned;   // ... and its signedness
+    int unevaluated;     // nonzero in an operand that is not evaluated (the right side of a
+                         // decided && or ||, the branch of ?: not taken): no error for x/0
 };
 
 extern struct cppstate cpp; // the single global instance, defined in cpp.c

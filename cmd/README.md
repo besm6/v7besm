@@ -235,7 +235,7 @@ place that makes no sense — never a diagnostic. So:
   `b6sim -d` measures the peak: `grep -o 'M17 = [0-7]*' trace | sort -u | tail -1`, less `070000`.
 
 `b6_prog()` registers `check-size.sh` for the first two ceilings as ctest `rootfs_<name>_size`. For
-scale, against the 28,672-word ceiling: `ld` 23,951 words, `cpp` 24,421, `fgrep` 20,019, `as`
+scale, against the 28,672-word ceiling: `ld` 23,951 words, `cpp` 24,469, `fgrep` 20,019, `as`
 19,824, `sed` 14,120, `fsck` 10,842, `sh` 9,008, `sort` 6,822. **The three toolchain programs are
 where the ceilings really bind** — each carries a `besm6` size profile, and `cpp`'s is below what
 C11 asks for. **What a program prints with dominates what it does**: everything that links stdio

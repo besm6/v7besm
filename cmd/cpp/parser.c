@@ -62,35 +62,36 @@ int precedence(int token)
     case ANDAND:
         return 5;
     case '|':
-    case '^':
         return 6;
-    case '&':
+    case '^':
         return 7;
+    case '&':
+        return 8;
     case EQ:
     case NE:
-        return 8;
+        return 9;
     case '<':
     case '>':
     case LE:
     case GE:
-        return 9;
+        return 10;
     case LS:
     case RS:
-        return 10;
+        return 11;
     case '+':
     case '-':
-        return 11;
+        return 12;
     case '*':
     case '/':
     case '%':
-        return 12;
+        return 13;
     case '!':
     case '~':
     case UMINUS:
-        return 13;
+        return 14;
     case '(':
     case '.':
-        return 14;
+        return 15;
     default:
         return 0;
     }
@@ -108,7 +109,8 @@ static Value apply_op(int op, Value a, Value b)
     case '/':
     case '%':
         if (sb == 0) {
-            pperror(op == '/' ? "division by zero in '#if'" : "remainder by zero in '#if'");
+            if (!cpp.unevaluated)
+                pperror(op == '/' ? "division by zero in '#if'" : "remainder by zero in '#if'");
             return value(0, u);
         }
         if (u)
@@ -175,18 +177,28 @@ static Value eval_binary(int min_prec)
         advance(); // consume the operator
 
         if (op == '?') {
+            int skip_mid = !val.v, skip_els = !skip_mid;
+
+            cpp.unevaluated += skip_mid;
             Value mid = eval_binary(precedence(','));
+            cpp.unevaluated -= skip_mid;
             if (!match(':'))
                 pperror("expected ':' in '#if'");
+            cpp.unevaluated += skip_els;
             Value els = eval_binary(prec);
-            val       = val.v ? mid : els;
-            val.u     = mid.u || els.u;
+            cpp.unevaluated -= skip_els;
+            val   = skip_mid ? els : mid;
+            val.u = mid.u || els.u;
         } else if (op == '=') {
             pperror("assignment is not allowed in '#if'");
             eval_binary(prec); // consume the right-hand side to stay in sync
         } else {
+            int skip = (op == ANDAND && !val.v) || (op == OROR && val.v);
+
+            cpp.unevaluated += skip;
             Value rhs = eval_binary(prec + 1);
-            val       = apply_op(op, val, rhs);
+            cpp.unevaluated -= skip;
+            val = apply_op(op, val, rhs);
         }
     }
 

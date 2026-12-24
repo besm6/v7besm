@@ -210,7 +210,7 @@ A user program here lives in 32 pages of 1 Kword. The top four are the stack, ba
 otherwise silent, since the link succeeds and only the running program misbehaves.
 
 `init` uses 1,207 words of the 28,672, so there is no pressure here. There is in a program the
-size of `cpp`, which links at 24,421 and had to have its C11 limits cut to get there; see
+size of `cpp`, which links at 24,469 and had to have its C11 limits cut to get there; see
 [`../cpp/README.md`](../cpp/README.md), "Building for the BESM-6".
 
 `init.8.umm` is the v7 manual page, kept as it was.

@@ -51,6 +51,31 @@ TEST_F(Conditional, Operators)
         "OK");
 }
 
+// '&' binds tighter than '^', and '^' tighter than '|'.
+TEST_F(Conditional, BitwisePrecedence)
+{
+    EXPECT_TOKENS("#if (1 | 1 ^ 1) == 1\nyes\n#else\nno\n#endif\n", "yes");
+    EXPECT_TOKENS("#if (1 ^ 1 | 1) == 1\nyes\n#else\nno\n#endif\n", "yes");
+    EXPECT_TOKENS("#if (1 ^ 1 & 0) == 1\nyes\n#else\nno\n#endif\n", "yes");
+}
+
+// Division by zero is an error only in an operand that is evaluated.
+TEST_F(Conditional, UnevaluatedDivisionByZero)
+{
+    for (const char *e :
+         { "!(0 && 1 / 0)", "1 || 1 % 0", "1 ? 1 : 1 / 0", "0 ? 1 / 0 : 1", "1 || (1 && 1 / 0)",
+           "1 || (0 ? 2 : 1 / 0)", "!(defined(N) && 100 / N > 5)" }) {
+        const Result r = Preprocess("#if " + std::string(e) + "\nyes\n#endif\n");
+        EXPECT_EQ(r.exit_code, 0) << e;
+        EXPECT_EQ(Normalize(r.out), "yes") << e;
+    }
+    for (const char *e : { "1 / 0", "1 && 1 / 0", "0 || 1 % 0", "1 ? 1 / 0 : 1", "0 ? 1 : 1 / 0",
+                           "(0 && 1 / 0) || 1 / 0", "(1 || 1 / 0) && 1 / 0" }) {
+        const Result r = Preprocess("#if " + std::string(e) + "\n#endif\n");
+        EXPECT_NE(r.exit_code, 0) << e;
+    }
+}
+
 // §6.10.1p4: character constants are permitted in the controlling expression.
 TEST_F(Conditional, CharacterConstant)
 {

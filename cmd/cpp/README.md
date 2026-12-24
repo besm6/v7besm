@@ -13,7 +13,7 @@ macros, and more (see below).
 
 The same sources, plus a choice of target, are the `vcpp` of
 [vcc](https://github.com/sergev/vcc/) (`cpp/` there), and this copy was brought up to it on
-2026-12-22 (vcc d678ea3f). **What differs here, and must survive the next such update:**
+2026-12-23 (vcc 32d681e4). **What differs here, and must survive the next such update:**
 `cpp.c` has no `-t` and no target table, defines `besm6` and `__besm6__` always, and searches
 `/usr/include` last; and what the native build needs — `stack_room()` and its `ROOM_*`,
 `MAXPAINT`, the one `text` buffer that `#line` and `#error` share, no automatic color — is in
@@ -161,7 +161,7 @@ decimal, octal, or hexadecimal integer literals (with `u`, `l` and `ll` suffixes
 constants; the arithmetic is in `intmax_t`, or `uintmax_t` when an operand is unsigned
 (§6.10.1p4) — 64 bits on the host, 41 and 48 on the BESM-6. Macros, function-like ones too, are
 expanded first; an undefined identifier evaluates to `0`. Assignment (`=`) is rejected, and division or
-modulo by zero is diagnosed.
+modulo by zero is diagnosed, unless `&&`, `||` or `?:` leaves the operand unevaluated.
 
 ## C11 conformance and limits
 
@@ -247,7 +247,7 @@ Read out of `build/cmd/cpp/rootfs/cpp.dis` — the `15 utm 0NNN` in each prologu
 | `lookup_token` | 25 |
 | `expand_macro` | 601 |
 | `expand_text` | 100 |
-| `eval_expr` + `eval_binary` + `eval_term` | 206 |
+| `eval_expr` + `eval_binary` + `eval_term` | 232 |
 | `lex_if_token` + `skip_blanks` | 140 |
 
 §6.10.3.1's argument prescan is a **recursion the input drives** —
@@ -257,7 +257,7 @@ the text takes 36 + 9 + 569 + 25 + 601 + 100 = **1,340 words**. A call in the ar
 another **741** (`scan_token`, `refill_buffer`): ≈3,280 of the 4,096. A second level would need
 1,295 more. Hence `MAXARGDEPTH 1`.
 
-**The other recursion is `#if`'s parentheses**, 206 words each, and macro calls are expanded on
+**The other recursion is `#if`'s parentheses**, 232 words each, and macro calls are expanded on
 top of them. `#if ((F(G(1))))` needs more than there is; without a check it gave wrong
 output with status 0, and a deeper one hung. So `stack_room()` ([`diag.c`](diag.c)) asks, at
 the three places input can go one deeper, whether the words below them are there (`ROOM_*` in
@@ -265,7 +265,7 @@ the three places input can go one deeper, whether the words below them are there
 
 * `expand_text` — substitutes the argument raw, with a warning, as past `MAXARGDEPTH`;
 * `lookup_token` — an error, and the call is not expanded;
-* `eval_term` — an error that ends the run: about ten parentheses, where C11 asks for 63.
+* `eval_term` — an error that ends the run: seven parentheses, where C11 asks for 63.
 
 It compares against the end of memory and not against `main`'s frame, so the argv block is counted.
 `cmd_cpp_ifdeep` holds it.
@@ -300,7 +300,7 @@ Two kinds, both in [`rootfs/test/`](rootfs/test):
   half: they pin the output and the exit status, which two cpps wrong in the same way would not.
 
 `rootfs_cpp_size` (registered by `b6_prog()`) is the third: it holds the program under 28,672
-words and its top symbol under 32,767. Today it links at **24,421** words, leaving ~4,250 for the
+words and its top symbol under 32,767. Today it links at **24,469** words, leaving ~4,200 for the
 heap — which is not slack but budget: `malloc` takes 1,024-word pages, one level of nested calls
 needs four of them, and **past 24,568 words there are only three**. The size check does not see
 that; the program then links and answers `out of memory expanding macro`, which
