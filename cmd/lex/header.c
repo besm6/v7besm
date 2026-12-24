@@ -77,7 +77,7 @@ void ptail(void)
     fprintf(fout, "case -1:\nbreak;\n"); // for reject
     fprintf(fout, "default:\n");
     fprintf(fout, "fprintf(YYOUT,\"bad switch yylook %%d\",nstr);\n");
-    fprintf(fout, "} return(0); }\n");
+    fprintf(fout, "}\nreturn(0); }\n");
     fprintf(fout, "/* end of yylex */\n");
 }
 
